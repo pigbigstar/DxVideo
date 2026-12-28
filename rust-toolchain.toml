@@ -1,0 +1,5 @@
+[toolchain]
+# 本机没有 MSVC Build Tools 且无管理员权限，统一使用 GNU 工具链。
+# 链接时需要 D:\tools\w64devkit\w64devkit\bin 在 PATH 中（见 docs/DEV.md）。
+channel = "stable-x86_64-pc-windows-gnu"
+components = ["rustfmt", "clippy"]

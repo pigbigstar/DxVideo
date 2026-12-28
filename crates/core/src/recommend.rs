@@ -1,0 +1,230 @@
+use serde::{Deserialize, Serialize};
+
+use crate::catalog::{Catalog, ModelKind};
+use crate::media::MediaInfo;
+use crate::preset::Card;
+
+/// 画面内容提示。P1 由命令行 `--content anime|live|auto` 传入；
+/// P2 可由界面让用户选（“这是动画还是实拍”），或以后用抽帧分类器自动判断。
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum ContentHint {
+    Auto,
+    Anime,
+    LiveAction,
+}
+
+impl Default for ContentHint {
+    fn default() -> Self {
+        ContentHint::Auto
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct Recommendation {
+    pub card: Card,
+    /// 0..1；规则命中越明确越高。
+    pub confidence: f32,
+    /// 给用户看的一句话理由（中文、不含术语）。
+    pub reasons: Vec<String>,
+    pub needs_clarity: bool,
+    pub needs_smoothness: bool,
+    pub suggested_upscale_model: Option<String>,
+    pub suggested_interp_model: Option<String>,
+    pub target_fps: Option<f64>,
+}
+
+/// 首版推荐规则（纯函数，便于单测）：
+/// - 画面偏小（高度 < 1080）→ 需要更清楚
+/// - 1080p 但码率偏低（< 2.5 Mbps）→ 需要更清楚
+/// - 帧率 < 50 且 > 1 → 需要更流畅
+/// - 两个都要 → “两个都要”；只有一个满足 → 对应卡片；都不满足 → 仍推荐“更清楚”但置信度低
+/// - 模型：动画优先动漫模型；实拍优先实拍模型（若未验证则回退到已验证的超分模型）
+pub fn recommend(media: &MediaInfo, hint: ContentHint, catalog: &Catalog) -> Recommendation {
+    let h = media.height;
+    let low_res = h < 1080;
+    let low_bitrate = media
+        .video_bitrate_bps
+        .map(|b| b > 0 && b < 2_500_000)
+        .unwrap_or(false);
+    let needs_clarity = h <= 1080 && (low_res || low_bitrate);
+    let needs_smoothness = media.fps > 1.0 && media.fps < 50.0;
+
+    let mut reasons = Vec::new();
+    if low_res {
+        reasons.push(format!("画面只有 {}×{}，放大后细节会更清楚", media.width, h));
+    } else if low_bitrate {
+        reasons.push("画面压缩得比较厉害，修复一下会更清楚".into());
+    }
+    if needs_smoothness {
+        reasons.push(format!(
+            "现在每秒 {} 帧，补到每秒 {} 帧后动作更顺滑",
+            media.fps.round() as u32,
+            (media.fps * 2.0).round() as u32
+        ));
+    }
+    if !needs_clarity && !needs_smoothness {
+        reasons.push("这个视频已经又清晰又流畅；想再提升也可以手动选择".into());
+    } else if !needs_clarity && needs_smoothness {
+        reasons.push("清晰度已经不错，主要提升流畅度".into());
+    } else if needs_clarity && !needs_smoothness {
+        reasons.push("帧率已经足够流畅，主要提升清晰度".into());
+    }
+
+    let (card, confidence) = match (needs_clarity, needs_smoothness) {
+        (true, true) => (Card::Both, 0.9),
+        (true, false) => (Card::Clarity, 0.85),
+        (false, true) => (Card::Smoothness, 0.8),
+        (false, false) => (Card::Clarity, 0.3),
+    };
+
+    let suggested_upscale_model = if needs_clarity {
+        suggest_upscale_model(catalog, hint)
+    } else {
+        None
+    };
+    let suggested_interp_model = if needs_smoothness {
+        catalog
+            .verified(ModelKind::Interp)
+            .first()
+            .map(|m| m.id.clone())
+    } else {
+        None
+    };
+    let target_fps = if needs_smoothness {
+        Some((media.fps * 2.0 * 1000.0).round() / 1000.0)
+    } else {
+        None
+    };
+
+    Recommendation {
+        card,
+        confidence,
+        reasons,
+        needs_clarity,
+        needs_smoothness,
+        suggested_upscale_model,
+        suggested_interp_model,
+        target_fps,
+    }
+}
+
+/// 按内容提示挑一个「已验证」的超分模型；实拍模型未就绪时回退到当前可用的。
+pub fn suggest_upscale_model(catalog: &Catalog, hint: ContentHint) -> Option<String> {
+    let verified = catalog.verified(ModelKind::Upscale);
+    let by_id = |id: &str| verified.iter().find(|m| m.id == id).map(|m| m.id.clone());
+    match hint {
+        ContentHint::Anime => by_id("esrgan-x4plus-anime")
+            .or_else(|| closing_anime(catalog))
+            .or_else(|| verified.first().map(|m| m.id.clone())),
+        ContentHint::LiveAction => by_id("span-4x-nomos8k")
+            .or_else(|| by_id("realesrgan-x4plus"))
+            .or_else(|| verified.first().map(|m| m.id.clone())),
+        ContentHint::Auto => by_id("esrgan-x4plus-anime")
+            .or_else(|| verified.first().map(|m| m.id.clone())),
+    }
+}
+
+fn closing_anime(catalog: &Catalog) -> Option<String> {
+    catalog
+        .verified(ModelKind::Upscale)
+        .into_iter()
+        .find(|m| m.id.contains("anime"))
+        .map(|m| m.id.clone())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn media(w: u32, h: u32, fps: f64, bitrate: Option<u64>) -> MediaInfo {
+        MediaInfo {
+            path: "x.mp4".into(),
+            width: w,
+            height: h,
+            fps,
+            duration_secs: 60.0,
+            video_codec: "h264".into(),
+            pix_fmt: None,
+            video_bitrate_bps: bitrate,
+            nb_frames: None,
+            has_audio: true,
+            audio_codec: Some("aac".into()),
+            container: Some("mp4".into()),
+            size_bytes: None,
+        }
+    }
+
+    #[test]
+    fn low_res_30fps_recommends_both() {
+        let c = Catalog::builtin().unwrap();
+        let r = recommend(&media(1280, 720, 30.0, None), ContentHint::Auto, &c);
+        assert_eq!(r.card, Card::Both);
+        assert!(r.needs_clarity && r.needs_smoothness);
+        assert_eq!(r.suggested_upscale_model.as_deref(), Some("esrgan-x4plus-anime"));
+        assert_eq!(r.suggested_interp_model.as_deref(), Some("rife-4.26"));
+        assert_eq!(r.target_fps, Some(60.0));
+    }
+
+    #[test]
+    fn hd_30_no_low_bitrate_recommends_smoothness_only() {
+        let c = Catalog::builtin().unwrap();
+        let r = recommend(&media(1920, 1080, 30.0, Some(8_000_000)), ContentHint::Auto, &c);
+        assert_eq!(r.card, Card::Smoothness);
+        assert!(!r.needs_clarity && r.needs_smoothness);
+        assert!(r.suggested_upscale_model.is_none());
+    }
+
+    #[test]
+    fn hd_low_bitrate_needs_clarity() {
+        let c = Catalog::builtin().unwrap();
+        let r = recommend(&media(1920, 1080, 60.0, Some(1_800_000)), ContentHint::Auto, &c);
+        assert_eq!(r.card, Card::Clarity);
+        assert!(r.needs_clarity && !r.needs_smoothness);
+    }
+
+    #[test]
+    fn uhd_60_falls_back_to_clarity_with_low_confidence() {
+        let c = Catalog::builtin().unwrap();
+        let r = recommend(&media(3840, 2160, 60.0, Some(20_000_000)), ContentHint::Auto, &c);
+        assert_eq!(r.card, Card::Clarity);
+        assert!(!r.needs_clarity && !r.needs_smoothness);
+        assert!(r.confidence < 0.5);
+        assert!(r.suggested_upscale_model.is_none());
+    }
+
+    #[test]
+    fn live_action_uses_verified_live_model_and_anime_uses_anime_model() {
+        let c = Catalog::builtin().unwrap();
+        let r = recommend(&media(640, 360, 24.0, None), ContentHint::LiveAction, &c);
+        // span-4x-nomos8k 仍是 pending，回退到已可用的实拍模型 realesrgan-x4plus
+        assert_eq!(r.suggested_upscale_model.as_deref(), Some("realesrgan-x4plus"));
+        assert_eq!(r.target_fps, Some(48.0));
+        assert_eq!(
+            suggest_upscale_model(&c, ContentHint::LiveAction).as_deref(),
+            Some("realesrgan-x4plus")
+        );
+        assert_eq!(
+            suggest_upscale_model(&c, ContentHint::Anime).as_deref(),
+            Some("esrgan-x4plus-anime")
+        );
+        assert_eq!(
+            suggest_upscale_model(&c, ContentHint::Auto).as_deref(),
+            Some("esrgan-x4plus-anime")
+        );
+    }
+
+    #[test]
+    fn recommend_never_suggests_pending_models() {
+        let c = Catalog::builtin().unwrap();
+        for hint in [ContentHint::Auto, ContentHint::Anime, ContentHint::LiveAction] {
+            let r = recommend(&media(720, 480, 24.0, None), hint, &c);
+            for id in [&r.suggested_upscale_model, &r.suggested_interp_model]
+                .into_iter()
+                .flatten()
+            {
+                assert!(c.get(id).unwrap().is_ready(), "{id} 未验证却被推荐");
+            }
+        }
+    }
+}

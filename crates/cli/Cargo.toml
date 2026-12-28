@@ -1,0 +1,18 @@
+[package]
+name = "tenve-cli"
+description = "10VE 命令行：探测、模型管理、预设与端到端处理"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[[bin]]
+name = "10ve-cli"
+path = "src/main.rs"
+
+[dependencies]
+tenve-core.workspace = true
+tenve-inference.workspace = true
+tenve-engine.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+ctrlc = "3.4"

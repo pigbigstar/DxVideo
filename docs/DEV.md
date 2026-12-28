@@ -4,7 +4,7 @@
 
 - **项目总负责人（AI）**：负责技术选型、实现、文档、自测；每阶段交付可运行版本或截图给用户验收。
 - **用户**：只给“好不好看、好不好用”的判断；不参与技术细节。
-- 每轮先写清楚“这次要做什么、验收标准是什么”，完成后把结果写回 ROADMAP 与 CHANGELOG。
+- 每轮先写清楚“这次要做什么、验收标准是什么”，完成后把结果写回 ROADMAP、验收报告与 CHANGELOG。
 
 ## 2. Git 规范
 
@@ -17,20 +17,21 @@
 ```
 feat(core): add preset schema with built-in presets
 ```
-- 每个阶段结束打 tag：`v0.0.1-p0`、`v0.1.0-p1`…（P0 用预发布号）。
-- 每日工作结束前提交一次（WIP 提交写 `wip(p0): ...` 标明未完成），保证可回滚。
+- 每个阶段结束打 tag：`v0.0.1-p0`、`v0.1.0-p1`…
+- 每日工作结束前提交一次（WIP 提交写 `wip(p1): ...` 标明未完成），保证可回滚。
 - 不提交密钥、token、个人路径（日志/截图脱敏）。**不主动 push 到远端**，除非用户明确要求并给出仓库地址。
 
 ## 3. 文档规范
 
 - `docs/` 下文档与代码同仓库、同提交更新；改架构必须先改 ADR/ARCHITECTURE 再改代码。
 - 任何影响用户可见行为的改动都要写 CHANGELOG 的 `[Unreleased]`。
-- 验证记录（POC 数据、基准、失败尝试）写 `docs/poc/`，带日期与命令。
+- 验证记录（POC 数据、基准、失败尝试）写 `docs/poc/` 或 `docs/p1/`，带日期与命令。
+- `models/catalog.json` 是模型数据的唯一来源；`docs/MODELS.md` 是决策说明，两边同步改。
 - ADR 一经接受不修改正文，只能追加新 ADR 作废旧的。
 
 ## 4. 质量底线
 
-- Rust：`cargo fmt` + `cargo clippy -- -D warnings`；核心逻辑（预设 schema、推荐规则、tile 计算）必须有单测。
+- Rust：`cargo fmt` + `cargo clippy -- -D warnings`（当前以 `cargo test --workspace` 为回归门禁；fmt/clippy 在 P2 前补齐）；核心逻辑必须有单测。
 - 前端：TypeScript strict；组件先写状态再写视觉。
 - 每阶段提交前自查：能否从零复现（命令写进 README 或脚本）。
 - 性能改动必须带前后数据；不自欺“感觉变快了”。
@@ -39,12 +40,59 @@ feat(core): add preset schema with built-in presets
 
 | 工具 | 位置/版本 | 说明 |
 |---|---|---|
-| Rust | `C:\Users\zxc\.cargo\bin`（stable，默认 msvc 主机） | 本机无 MSVC 链接器且无管理员权限，实际用 `cargo +stable-x86_64-pc-windows-gnu` 构建 |
-| MinGW | `D:\tools\w64devkit\w64devkit\bin` | 便携 gcc 16.2；需在 PATH 最前；补了一个空 `libgcc_eh.a` 占位（w64devkit 未自带） |
-| ORT 运行时 | `docs/poc/cache/ort-runtime/`（gitignored） | onnxruntime.dll(DirectML) + DirectML.dll，来自 `pip install onnxruntime-directml` 的 capi 目录 |
-| Python | 3.13.14（本机） | 只用于模型导出/对照脚本，不是运行依赖；已装 torch 2.16.0+cpu、spandrel 0.4.2、onnx 1.24、onnxruntime-directml 1.24.4、onnxconverter-common 1.16、ncnn 1.0.20261020 |
+| Rust | `C:\Users\zxc\.cargo\bin` | 默认 host 是 msvc，但本机无 MSVC 链接器且无管理员权限；`rust-toolchain.toml` 已把本仓库固定到 `stable-x86_64-pc-windows-gnu` |
+| MinGW | `D:\tools\w64devkit\w64devkit\bin` | 便携 gcc 16.2；构建前放到 PATH 最前；已补一个空 `libgcc_eh.a` 占位 |
+| 构建脚本 | `scripts/build.sh` / `scripts/test.sh` | 自动设置 PATH 与工具链，仓库根目录执行 |
+| ORT 运行时 | `docs/poc/cache/ort-runtime/`（gitignored） | `onnxruntime.dll` + `DirectML.dll`；开发时用 `--runtime` 指向，正式安装放 `%LOCALAPPDATA%\10VE\runtime\` |
+| ffmpeg / ffprobe | 系统 PATH（n7.1.1） | 开发机已有；命令行用 `--ffmpeg` / `--ffprobe` 或环境变量覆盖。上游 RVE 目录只有 ffmpeg 没有 ffprobe，不要混用 |
+| Python | 3.13.14（本机） | 只用于模型导出/对照脚本，不是运行依赖；已装 torch 2.16.0+cpu、spandrel 0.4.2、onnx、onnxruntime-directml、onnxconverter-common、ncnn |
 | Node / npm | v22.23.4 / 10.9.9 | 前端构建（P2 起） |
-| POC 二进制 | `spikes/ort-poc/target/release/{ort-poc,rife,pipe}.exe` | 构建：`cargo +stable-x86_64-pc-windows-gnu build --release` |
-| ffmpeg | `%LOCALAPPDATA%\REAL-Video-Enhancer\bin\ffmpeg.exe` | POC 暂用；打包时改为随包或首次下载 |
+| 模型资产（开发） | `docs/poc/cache/`（gitignored） | `esrgan_x4plus_anime_fp16.onnx`、`esrgan_x4plus_fp16.onnx`、`rife/rife426.onnx` 等；用 `--models-dir docs/poc/cache` |
+| 模型资产（正式） | `%LOCALAPPDATA%\10VE\models\` | 与 catalog 的 `file` 相对路径一致 |
 | 参考安装 | `C:\Program Files (x86)\REAL Video Enhancer` | 上游 2.4.1 只读参考，不修改 |
-| POC 缓存 | `docs/poc/cache/`（gitignored） | 导出的 onnx、测试视频 |
+
+> 构建命令（Git Bash）：`bash scripts/build.sh` → 产物 `target/release/10ve-cli.exe` 与 `target/release/10ve-worker.exe`（必须两个一起存在；CLI 默认在同目录找 worker）。
+
+## 6. 工作区结构（P1 起）
+
+```
+Cargo.toml                 workspace 根
+rust-toolchain.toml        固定 GNU 工具链
+crates/
+  core/        tenve-core      领域模型：catalog、preset、recommend、media、settings、task
+  inference/   tenve-inference 推理：runtime、upscale（分块+OOM 降档）、interp（RIFE）、models（校验/导入/下载）
+  worker/      tenve-worker    协议 + 客户端 + 二进制 10ve-worker
+  engine/      tenve-engine    probe、output、control、progress、pipeline
+  cli/         tenve-cli       二进制 10ve-cli
+models/catalog.json         9 个模型（3 个 verified：x4plus / x4plus-anime / rife-4.26）
+scripts/build.sh, test.sh   构建与回归
+docs/p1/P1-report.md        P1 验收报告（实测数据与复现命令）
+spikes/ort-poc/             P0 遗留 POC，仅作参考，不参与 workspace 构建
+```
+
+## 7. 命令行速查（P1）
+
+```bash
+C=docs/poc/cache; B=target/release/10ve-cli.exe
+$B doctor --runtime "$C/ort-runtime/onnxruntime.dll" --models-dir "$C"
+$B probe "$C/sample_720p30.mp4"
+$B models list --models-dir "$C"
+$B presets list
+$B run "$C/sample_720p30.mp4" --dry-run --models-dir "$C"
+$B run "$C/sample_720p30.mp4" --card both --out "$C/out.mp4" \
+   --models-dir "$C" --runtime "$C/ort-runtime/onnxruntime.dll"
+```
+
+- 不写 `--card` / `--preset`：按推荐规则自动选卡片；`--content live` 时内置预设改用实拍模型 `realesrgan-x4plus`。
+- `--json`：最终结果 JSON 到 stdout；`--json-progress`：进度按 JSON 行写 stderr。
+- 环境变量：`10VE_FFMPEG`、`10VE_FFPROBE`、`10VE_ORT_DLL`、`10VE_MODELS_DIR`、`10VE_WORKER`、`10VE_DATA_DIR`。
+- 设置文件：`%LOCALAPPDATA%\10VE\settings.json`（目前命令行只读，以后界面写）。
+- **QA 钩子（不写进帮助，仅供验收脚本）**：`--qa-cancel-after-ms N`、`--qa-pause-after-ms N`、`--qa-resume-after-ms N`；用于验证取消清理半成品、暂停/继续。
+- 手工下载测试：`cargo test -p tenve-inference download_local_http -- --ignored --nocapture`（需要 python 与 curl）。
+
+## 8. 已知约束与下一步
+
+- 推理 worker 是独立进程；别在 CLI 运行中手动结束它（除非是在测崩溃恢复）。
+- 单帧请求超时默认 180s；`--timeout` 可调。取消/暂停在帧边界生效（通常 1 秒内）。
+- Tauri 2 在 Windows 官方只支持 MSVC；P2 第一件事是验证 GNU 能否编译，不行就找用户决策（UAC 安装 Build Tools 或改壳方案）。
+- 前端设计验收：先做静态 HTML 原型让用户确认观感，再接真实引擎。

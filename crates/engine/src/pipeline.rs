@@ -1,0 +1,897 @@
+use std::ffi::OsString;
+use std::fs;
+use std::io::{self, BufReader, BufWriter, Read, Write};
+use std::path::PathBuf;
+use std::process::{Child, ChildStderr, ChildStdin, Command, ExitStatus, Stdio};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+
+use serde::{Deserialize, Serialize};
+use tenve_core::{AudioMode, MediaInfo};
+use tenve_inference::scene_mad;
+use tenve_worker::{InitRequest, InterpInit, UpscaleInit, WorkerClient, WorkerConfig, WorkerError};
+
+use crate::control::Control;
+use crate::error::{EngineError, EngineResult};
+use crate::job::{PipelineJob, RunPaths};
+use crate::probe::probe;
+use crate::progress::{Progress, Stage};
+
+const PROGRESS_INTERVAL: Duration = Duration::from_millis(200);
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct RunSummary {
+    pub input_path: String,
+    pub output_path: String,
+    pub input_frames: u64,
+    pub output_frames: u64,
+    pub output_width: usize,
+    pub output_height: usize,
+    pub output_fps: f64,
+    pub scene_cuts: u64,
+    pub worker_restarts: u32,
+    pub elapsed_secs: f64,
+    pub input_media: MediaInfo,
+}
+
+/// 跑完整管线：ffprobe → ffmpeg 解码 → [RIFE + 切镜守卫] → [分块超分] → ffmpeg 编码（音频直通/转 AAC）。
+///
+/// - 任何失败/取消都会杀掉子进程并删除半成品输出。
+/// - 推理在独立 worker 进程；worker 崩溃或超时会重启并重试当前帧（有次数上限）。
+/// - `progress` 在准备、每 ≥200ms、收尾、完成时被调用。
+pub fn run_pipeline(
+    job: &PipelineJob,
+    paths: &RunPaths,
+    control: &Control,
+    progress: &mut dyn FnMut(&Progress),
+) -> EngineResult<RunSummary> {
+    job.validate().map_err(EngineError::Unsupported)?;
+    if !job.input.is_file() {
+        return Err(EngineError::InputNotFound(job.input.display().to_string()));
+    }
+    if let Some(u) = &job.upscale {
+        if !u.path.is_file() {
+            return Err(EngineError::Pipeline(format!(
+                "超分模型文件不存在：{}",
+                u.path.display()
+            )));
+        }
+    }
+    if let Some(i) = &job.interp {
+        if !i.path.is_file() {
+            return Err(EngineError::Pipeline(format!(
+                "补帧模型文件不存在：{}",
+                i.path.display()
+            )));
+        }
+    }
+    if job.output.exists() {
+        return Err(EngineError::Output(format!(
+            "输出文件已存在：{}",
+            job.output.display()
+        )));
+    }
+    let (needs_upscale, needs_interp) = (job.upscale.is_some(), job.interp.is_some());
+    let media = probe(&paths.ffprobe, &job.input)?;
+    let w = media.width as usize;
+    let h = media.height as usize;
+    let scale = job.upscale.as_ref().map(|u| u.scale as usize).unwrap_or(1);
+    let (ow, oh) = (w * scale, h * scale);
+    let mult = job.fps_multiplier() as u64;
+    let out_fps = media.fps * mult as f64;
+
+    let planned_in = match job.max_frames {
+        Some(n) => n,
+        None => media.expected_input_frames().max(1),
+    };
+    let total_out_est = planned_in.saturating_mul(mult).max(1);
+    let work_stage = match (needs_upscale, needs_interp) {
+        (true, true) => Stage::UpscalingAndInterpolating,
+        (true, false) => Stage::Upscaling,
+        (false, true) => Stage::Interpolating,
+        (false, false) => Stage::Preparing,
+    };
+
+    if let Some(parent) = job.output.parent() {
+        if !parent.as_os_str().is_empty() {
+            fs::create_dir_all(parent).map_err(|e| {
+                EngineError::Output(format!("无法创建输出目录 {}：{e}", parent.display()))
+            })?;
+        }
+    }
+
+    let t_start = Instant::now();
+    let mut scene_cuts = 0u64;
+    let mut worker_restarts = 0u32;
+
+    // 准备阶段进度
+    let prep = build_progress(
+        Stage::Preparing,
+        0.0,
+        0,
+        planned_in,
+        0,
+        total_out_est,
+        t_start.elapsed().as_secs_f64(),
+        0,
+        0,
+    );
+    progress(&prep);
+    control.checkpoint()?;
+
+    // 启动推理 worker（独立进程）
+    let mut worker: Option<WorkerClient> = if needs_upscale || needs_interp {
+        let init = InitRequest {
+            runtime_dll: paths.runtime_dll.to_string_lossy().into_owned(),
+            device_id: paths.device_id,
+            upscale: job.upscale.as_ref().map(|u| UpscaleInit {
+                model_path: u.path.to_string_lossy().into_owned(),
+                scale: u.scale,
+                tile: u.tile,
+                tile_pad: u.tile_pad,
+            }),
+            interp: job.interp.as_ref().map(|i| InterpInit {
+                model_path: i.path.to_string_lossy().into_owned(),
+                pad_multiple: i.pad_multiple,
+            }),
+        };
+        let mut cfg = WorkerConfig::new(paths.worker_exe.clone(), init);
+        cfg.request_timeout = Duration::from_secs(paths.request_timeout_secs.max(5));
+        cfg.max_restarts = paths.max_worker_restarts;
+        let mut c = WorkerClient::new(cfg);
+        c.start().map_err(map_worker_error)?;
+        worker_restarts = c.restarts_used();
+        Some(c)
+    } else {
+        None
+    };
+
+    // 半成品输出守卫：失败/取消自动删除
+    let mut out_guard = OutputGuard {
+        path: job.output.clone(),
+        armed: true,
+    };
+
+    // 解码进程：rawvideo rgb24 到 stdout
+    let mut dcmd = Command::new(&paths.ffmpeg);
+    dcmd.args([
+        "-hide_banner",
+        "-loglevel",
+        "error",
+        "-nostdin",
+        "-i",
+    ])
+    .arg(&job.input)
+    .args([
+        "-map",
+        "0:v:0",
+        "-an",
+        "-sn",
+        "-dn",
+        "-fps_mode",
+        "passthrough",
+        "-f",
+        "rawvideo",
+        "-pix_fmt",
+        "rgb24",
+        "pipe:1",
+    ])
+    .stdin(Stdio::null())
+    .stdout(Stdio::piped())
+    .stderr(Stdio::piped());
+    no_window(&mut dcmd);
+    let mut dec = dcmd.spawn().map_err(|e| {
+        EngineError::Ffmpeg(format!("无法启动 ffmpeg 解码（{}）：{e}", paths.ffmpeg.display()))
+    })?;
+    let dec_stdout = dec.stdout.take().expect("piped stdout");
+    let dec_err = drain_stderr(dec.stderr.take());
+    let mut dec_guard = ChildGuard(Some(dec));
+    let mut dec_out = BufReader::with_capacity(1 << 20, dec_stdout);
+
+    // 编码进程：stdin rawvideo → libx264 mp4（+ 原文件音轨）
+    let audio_plan = audio_plan(job.audio_mode, &media);
+    let enc_args = encoder_args(job, &media, ow, oh, out_fps, audio_plan);
+    let mut ecmd = Command::new(&paths.ffmpeg);
+    ecmd.args(&enc_args)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::null())
+        .stderr(Stdio::piped());
+    no_window(&mut ecmd);
+    let mut enc = ecmd.spawn().map_err(|e| {
+        EngineError::Ffmpeg(format!("无法启动 ffmpeg 编码（{}）：{e}", paths.ffmpeg.display()))
+    })?;
+    let enc_stdin = enc.stdin.take().expect("piped stdin");
+    let enc_err = drain_stderr(enc.stderr.take());
+    let mut enc_guard = ChildGuard(Some(enc));
+
+    let dec_tail = Arc::clone(&dec_err);
+    let frame_bytes = w * h * 3;
+    let mut fa = vec![0u8; frame_bytes];
+    let mut fb = vec![0u8; frame_bytes];
+    let limit = job.max_frames.unwrap_or(u64::MAX);
+    let mut last_emit = Instant::now();
+    let mut hit_limit = false;
+    let mut n_in: u64 = 0;
+    let mut n_out: u64 = 0;
+
+    // 闭包外先把需要反复用的进度构建逻辑写成小闭包
+    let emit_progress = |progress: &mut dyn FnMut(&Progress),
+                         stage: Stage,
+                         frac_override: Option<f32>,
+                         in_done: u64,
+                         out_done: u64,
+                         restarts: u32,
+                         cuts: u64| {
+        let elapsed = t_start.elapsed().as_secs_f64();
+        let frac = frac_override.unwrap_or_else(|| {
+            if total_out_est == 0 {
+                0.0
+            } else {
+                ((out_done as f64) / (total_out_est as f64)).min(0.985) as f32
+            }
+        });
+        let p = build_progress(
+            stage,
+            frac,
+            in_done,
+            planned_in,
+            out_done,
+            total_out_est,
+            elapsed,
+            restarts,
+            cuts,
+        );
+        progress(&p);
+    };
+
+    // 核心处理；用闭包包住以便统一收尾/清理
+    let work_result: EngineResult<()> = (|| {
+        let mut sink = Sink {
+            worker: worker.as_mut(),
+            enc_in: BufWriter::with_capacity(1 << 20, enc_stdin),
+            enc_tail: Arc::clone(&enc_err),
+            do_upscale: needs_upscale,
+            last_out: Vec::new(),
+            has_last: false,
+            n_out: 0,
+        };
+
+        if needs_interp {
+            // —— 需要补帧：每次取相邻两帧 a、b，先出 a，再出中间帧或复制帧 ——
+            match read_frame(&mut dec_out, &mut fa)? {
+                FrameRead::Frame => {}
+                FrameRead::Eof => return Err(EngineError::Ffmpeg("视频里没有可解码的画面".into())),
+                FrameRead::Truncated => {
+                    return Err(EngineError::Ffmpeg(format!(
+                        "解码出的帧不完整（首帧）；{}",
+                        tail_text(&dec_tail)
+                    )))
+                }
+            }
+            n_in = 1;
+            loop {
+                if n_in >= limit {
+                    hit_limit = true;
+                    break;
+                }
+                control.checkpoint()?;
+                match read_frame(&mut dec_out, &mut fb)? {
+                    FrameRead::Frame => {}
+                    FrameRead::Eof => break,
+                    FrameRead::Truncated => {
+                        return Err(EngineError::Ffmpeg(format!(
+                            "解码出的帧不完整（第 {} 帧）；{}",
+                            n_in + 1,
+                            tail_text(&dec_tail)
+                        )))
+                    }
+                }
+                // 输出当前帧 a
+                sink.emit(&fa, w, h)?;
+                n_out = sink.n_out;
+                let mad = scene_mad(&fa, &fb, w, h);
+                if mad >= job.scene_cut_threshold {
+                    // 切镜：不跨镜头插值，复制 a（同时复用已超分的结果）
+                    scene_cuts += 1;
+                    sink.emit_repeat()?;
+                } else {
+                    let mid = {
+                        let wc = sink.worker.as_mut().expect("interp 需要 worker");
+                        wc.interp(&fa, &fb, w, h, 0.5)
+                            .map_err(map_worker_error)?
+                    };
+                    sink.emit(&mid, w, h)?;
+                }
+                n_out = sink.n_out;
+                n_in += 1;
+                std::mem::swap(&mut fa, &mut fb);
+                if n_out <= 2 || last_emit.elapsed() >= PROGRESS_INTERVAL {
+                    emit_progress(
+                        progress,
+                        work_stage,
+                        None,
+                        n_in.saturating_sub(1),
+                        n_out,
+                        worker_restarts,
+                        scene_cuts,
+                    );
+                    last_emit = Instant::now();
+                }
+            }
+            // 最后一帧：补一帧复制，使输出帧数 = 2 × 输入帧数，时长与音轨严格对齐
+            control.checkpoint()?;
+            sink.emit(&fa, w, h)?;
+            sink.emit_repeat()?;
+            n_out = sink.n_out;
+            emit_progress(progress, work_stage, None, n_in, n_out, worker_restarts, scene_cuts);
+        } else {
+            // —— 不补帧：逐帧处理 ——
+            loop {
+                if n_in >= limit {
+                    hit_limit = true;
+                    break;
+                }
+                control.checkpoint()?;
+                match read_frame(&mut dec_out, &mut fa)? {
+                    FrameRead::Frame => {}
+                    FrameRead::Eof => break,
+                    FrameRead::Truncated => {
+                        return Err(EngineError::Ffmpeg(format!(
+                            "解码出的帧不完整（第 {} 帧）；{}",
+                            n_in + 1,
+                            tail_text(&dec_tail)
+                        )))
+                    }
+                }
+                n_in += 1;
+                sink.emit(&fa, w, h)?;
+                n_out = sink.n_out;
+                if n_out <= 2 || last_emit.elapsed() >= PROGRESS_INTERVAL {
+                    emit_progress(progress, work_stage, None, n_in, n_out, worker_restarts, scene_cuts);
+                    last_emit = Instant::now();
+                }
+            }
+        }
+        if n_in == 0 {
+            return Err(EngineError::Ffmpeg(format!(
+                "视频里没有可解码的画面；{}",
+                tail_text(&dec_tail)
+            )));
+        }
+        n_out = sink.n_out;
+        // 关闭编码器 stdin（drop Sink），让编码器 flush
+        drop(sink);
+        Ok(())
+    })();
+
+    // 收尾：无论成功失败都要处理子进程（顺序有讲究：失败时先杀进程再删文件）
+    if let Err(e) = work_result {
+        dec_guard.kill();
+        let _ = enc_guard.kill();
+        return Err(e);
+    }
+
+    // 检查解码器是否正常结束（达到 max_frames 时主动终止是合法的）
+    if hit_limit {
+        dec_guard.kill();
+    } else {
+        let mut dg = dec_guard;
+        match dg.wait_status() {
+            Ok(st) if st.success() => {}
+            Ok(st) => {
+                let _ = enc_guard.kill();
+                return Err(EngineError::Ffmpeg(format!(
+                    "视频解码失败（退出码 {}）：{}",
+                    st.code().unwrap_or(-1),
+                    tail_text(&dec_tail)
+                )));
+            }
+            Err(e) => {
+                let _ = enc_guard.kill();
+                return Err(EngineError::Ffmpeg(format!("等待解码进程失败：{e}")));
+            }
+        }
+    }
+
+    // 等待编码器完成
+    let enc_status = enc_guard.wait_status();
+    match enc_status {
+        Ok(st) if st.success() => {}
+        Ok(st) => {
+            return Err(EngineError::Ffmpeg(format!(
+                "视频编码失败（退出码 {}）：{}",
+                st.code().unwrap_or(-1),
+                tail_text(&enc_err)
+            )));
+        }
+        Err(e) => return Err(EngineError::Ffmpeg(format!("等待编码进程失败：{e}"))),
+    }
+    if !job.output.is_file() {
+        return Err(EngineError::Output("编码器没有生成输出文件".into()));
+    }
+    out_guard.armed = false;
+    worker_restarts = worker.as_ref().map(|c| c.restarts_used()).unwrap_or(0);
+
+    let elapsed = t_start.elapsed().as_secs_f64();
+    emit_progress(
+        progress,
+        Stage::Finalizing,
+        Some(0.985),
+        n_in,
+        n_out,
+        worker_restarts,
+        scene_cuts,
+    );
+    emit_progress(progress, Stage::Done, Some(1.0), n_in, n_out, worker_restarts, scene_cuts);
+
+    // 先停 worker（drop 时自动 shutdown）
+    drop(worker);
+
+    Ok(RunSummary {
+        input_path: job.input.display().to_string(),
+        output_path: job.output.display().to_string(),
+        input_frames: n_in,
+        output_frames: n_out,
+        output_width: ow,
+        output_height: oh,
+        output_fps: out_fps,
+        scene_cuts,
+        worker_restarts,
+        elapsed_secs: elapsed,
+        input_media: media,
+    })
+}
+
+fn build_progress(
+    stage: Stage,
+    fraction: f32,
+    in_done: u64,
+    in_total: u64,
+    out_done: u64,
+    out_total: u64,
+    elapsed: f64,
+    restarts: u32,
+    cuts: u64,
+) -> Progress {
+    let eta_secs = if stage == Stage::Done {
+        Some(0.0)
+    } else if out_done > 0 && elapsed > 0.05 {
+        let remaining = out_total.saturating_sub(out_done) as f64;
+        Some((elapsed / out_done as f64) * remaining)
+    } else {
+        None
+    };
+    Progress {
+        stage,
+        fraction: fraction.clamp(0.0, 1.0),
+        input_frames_done: in_done,
+        input_frames_total: in_total,
+        output_frames_done: out_done,
+        output_frames_total_est: out_total,
+        elapsed_secs: elapsed,
+        eta_secs,
+        output_fps: if elapsed > 0.0 {
+            out_done as f64 / elapsed
+        } else {
+            0.0
+        },
+        message: stage.label_zh().to_string(),
+        worker_restarts: restarts,
+        scene_cuts: cuts,
+    }
+}
+
+// ---------------------------------------------------------------------------
+// 输出守卫 / 子进程守卫
+// ---------------------------------------------------------------------------
+
+struct OutputGuard {
+    path: PathBuf,
+    armed: bool,
+}
+
+impl Drop for OutputGuard {
+    fn drop(&mut self) {
+        if self.armed {
+            let _ = fs::remove_file(&self.path);
+        }
+    }
+}
+
+struct ChildGuard(Option<Child>);
+
+impl ChildGuard {
+    fn kill(&mut self) {
+        if let Some(mut c) = self.0.take() {
+            let _ = c.kill();
+            let _ = c.wait();
+        }
+    }
+
+    fn wait_status(&mut self) -> io::Result<ExitStatus> {
+        let mut c = self
+            .0
+            .take()
+            .ok_or_else(|| io::Error::new(io::ErrorKind::Other, "进程已被回收"))?;
+        c.wait()
+    }
+}
+
+impl Drop for ChildGuard {
+    fn drop(&mut self) {
+        self.kill();
+    }
+}
+
+// ---------------------------------------------------------------------------
+// 帧读取
+// ---------------------------------------------------------------------------
+
+enum FrameRead {
+    Frame,
+    Eof,
+    Truncated,
+}
+
+fn read_frame<R: Read>(r: &mut R, buf: &mut [u8]) -> io::Result<FrameRead> {
+    let mut filled = 0usize;
+    while filled < buf.len() {
+        match r.read(&mut buf[filled..]) {
+            Ok(0) => {
+                return Ok(if filled == 0 {
+                    FrameRead::Eof
+                } else {
+                    FrameRead::Truncated
+                })
+            }
+            Ok(n) => filled += n,
+            Err(e) if e.kind() == io::ErrorKind::Interrupted => continue,
+            Err(e) => return Err(e),
+        }
+    }
+    Ok(FrameRead::Frame)
+}
+
+fn drain_stderr(stderr: Option<ChildStderr>) -> Arc<Mutex<String>> {
+    let buf = Arc::new(Mutex::new(String::new()));
+    let Some(mut s) = stderr else {
+        return buf;
+    };
+    let b2 = Arc::clone(&buf);
+    std::thread::spawn(move || {
+        let mut chunk = [0u8; 4096];
+        loop {
+            match s.read(&mut chunk) {
+                Ok(0) => break,
+                Ok(n) => {
+                    if let Ok(mut g) = b2.lock() {
+                        if g.len() < 64 * 1024 {
+                            g.push_str(&String::from_utf8_lossy(&chunk[..n]));
+                        }
+                    }
+                }
+                Err(_) => break,
+            }
+        }
+    });
+    buf
+}
+
+fn tail_text(t: &Arc<Mutex<String>>) -> String {
+    let g = t.lock().unwrap();
+    let s = g.trim();
+    if s.is_empty() {
+        "无更多信息".into()
+    } else {
+        let lines: Vec<&str> = s.lines().collect();
+        lines[lines.len().saturating_sub(3)..].join(" | ")
+    }
+}
+
+fn no_window(cmd: &mut Command) {
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        cmd.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
+    }
+    #[cfg(not(windows))]
+    let _ = cmd;
+}
+
+fn map_worker_error(e: WorkerError) -> EngineError {
+    if e.is_oom() {
+        return EngineError::Inference(format!("显存不足：{e}"));
+    }
+    EngineError::Inference(e.to_string())
+}
+
+// ---------------------------------------------------------------------------
+// ffmpeg 参数
+// ---------------------------------------------------------------------------
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum AudioPlan {
+    /// 直接复制音轨。
+    Copy,
+    /// 重新编码为 AAC（源音频编码不适合放进 MP4，或用户要求）。
+    Aac,
+}
+
+fn audio_plan(mode: AudioMode, media: &MediaInfo) -> Option<AudioPlan> {
+    if !media.has_audio || mode == AudioMode::None {
+        return None;
+    }
+    match mode {
+        AudioMode::None => None,
+        AudioMode::Aac => Some(AudioPlan::Aac),
+        AudioMode::Copy => {
+            let codec = media.audio_codec.as_deref().unwrap_or("").to_ascii_lowercase();
+            // MP4 兼容性好的音轨直接复制；其余（pcm/flac/opus/vorbis/wmav2…）转 AAC 兜底
+            if matches!(codec.as_str(), "aac" | "mp3" | "ac3" | "eac3" | "alac") {
+                Some(AudioPlan::Copy)
+            } else {
+                Some(AudioPlan::Aac)
+            }
+        }
+    }
+}
+
+fn encoder_args(
+    job: &PipelineJob,
+    _media: &MediaInfo,
+    ow: usize,
+    oh: usize,
+    out_fps: f64,
+    audio: Option<AudioPlan>,
+) -> Vec<OsString> {
+    let mut a: Vec<OsString> = Vec::new();
+    macro_rules! push {
+        ($s:expr) => {
+            a.push(OsString::from($s))
+        };
+    }
+    for s in [
+        "-hide_banner",
+        "-loglevel",
+        "error",
+        "-y",
+        "-f",
+        "rawvideo",
+        "-pix_fmt",
+        "rgb24",
+        "-s",
+    ] {
+        push!(s);
+    }
+    a.push(OsString::from(format!("{ow}x{oh}")));
+    push!("-r");
+    a.push(OsString::from(format!("{out_fps:.6}")));
+    push!("-i");
+    push!("-");
+    if audio.is_some() {
+        push!("-i");
+        a.push(job.input.clone().into_os_string());
+    }
+    push!("-map");
+    push!("0:v:0");
+    if audio.is_some() {
+        push!("-map");
+        push!("1:a?");
+        push!("-map_metadata");
+        push!("1");
+    }
+    push!("-c:v");
+    push!("libx264");
+    push!("-preset");
+    a.push(OsString::from(&job.encoder_preset));
+    push!("-crf");
+    a.push(OsString::from(job.crf.to_string()));
+    push!("-pix_fmt");
+    push!("yuv420p");
+    if ow % 2 != 0 || oh % 2 != 0 {
+        // yuv420p 要求偶数宽高；奇数尺寸边缘补 1 像素
+        push!("-vf");
+        push!("pad=ceil(iw/2)*2:ceil(ih/2)*2");
+    }
+    match audio {
+        Some(AudioPlan::Copy) => {
+            push!("-c:a");
+            push!("copy");
+        }
+        Some(AudioPlan::Aac) => {
+            push!("-c:a");
+            push!("aac");
+            push!("-b:a");
+            push!("192k");
+        }
+        None => {
+            push!("-an");
+        }
+    }
+    push!("-movflags");
+    push!("+faststart");
+    a.push(job.output.clone().into_os_string());
+    a
+}
+
+// ---------------------------------------------------------------------------
+// 编码写入器
+// ---------------------------------------------------------------------------
+
+struct Sink<'a> {
+    worker: Option<&'a mut WorkerClient>,
+    enc_in: BufWriter<ChildStdin>,
+    enc_tail: Arc<Mutex<String>>,
+    do_upscale: bool,
+    last_out: Vec<u8>,
+    has_last: bool,
+    n_out: u64,
+}
+
+impl<'a> Sink<'a> {
+    fn write_enc(&mut self, bytes: &[u8]) -> EngineResult<()> {
+        let res = self.enc_in.write_all(bytes);
+        if let Err(e) = res {
+            let tail = tail_text(&self.enc_tail);
+            return Err(EngineError::Ffmpeg(format!("写入编码器失败：{e}；{tail}")));
+        }
+        Ok(())
+    }
+
+    /// 写入一帧（需要时先超分）。成功后 `last_out` 保存这一帧的最终输出，供 `emit_repeat` 复用。
+    fn emit(&mut self, rgb: &[u8], w: usize, h: usize) -> EngineResult<()> {
+        if self.do_upscale {
+            let wc = self
+                .worker
+                .as_deref_mut()
+                .ok_or_else(|| EngineError::Pipeline("需要超分但 worker 未启动".into()))?;
+            let out = wc.upscale(rgb, w, h).map_err(map_worker_error)?;
+            self.write_enc(&out)?;
+            self.last_out = out;
+        } else {
+            self.write_enc(rgb)?;
+            self.last_out.clear();
+            self.last_out.extend_from_slice(rgb);
+        }
+        self.has_last = true;
+        self.n_out += 1;
+        Ok(())
+    }
+
+    /// 再写一次上一帧的最终输出（不重新推理）。
+    fn emit_repeat(&mut self) -> EngineResult<()> {
+        if !self.has_last {
+            return Err(EngineError::Pipeline("没有可重复的帧".into()));
+        }
+        // 先把缓冲移出来再写，避免 &mut self 与 &self.last_out 的借用冲突（不拷贝）
+        let last = std::mem::take(&mut self.last_out);
+        let res = self.write_enc(&last);
+        self.last_out = last;
+        res?;
+        self.n_out += 1;
+        Ok(())
+    }
+}
+
+// 供测试访问的纯函数
+#[allow(dead_code)]
+pub(crate) fn encoder_args_for_test(
+    job: &PipelineJob,
+    media: &MediaInfo,
+    ow: usize,
+    oh: usize,
+    fps: f64,
+) -> Vec<String> {
+    let plan = audio_plan(job.audio_mode, media);
+    encoder_args(job, media, ow, oh, fps, plan)
+        .into_iter()
+        .map(|s| s.to_string_lossy().into_owned())
+        .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use tenve_core::AudioMode;
+
+    fn media(audio: Option<&str>) -> MediaInfo {
+        MediaInfo {
+            path: "in.mp4".into(),
+            width: 1280,
+            height: 720,
+            fps: 30.0,
+            duration_secs: 3.0,
+            video_codec: "h264".into(),
+            pix_fmt: Some("yuv420p".into()),
+            video_bitrate_bps: None,
+            nb_frames: Some(90),
+            has_audio: audio.is_some(),
+            audio_codec: audio.map(str::to_string),
+            container: Some("mp4".into()),
+            size_bytes: None,
+        }
+    }
+
+    fn job(audio_mode: AudioMode) -> PipelineJob {
+        PipelineJob {
+            input: PathBuf::from("D:/in/clip.mp4"),
+            output: PathBuf::from("D:/out/clip_clear.mp4"),
+            upscale: None,
+            interp: None,
+            crf: 18,
+            encoder_preset: "veryfast".into(),
+            audio_mode,
+            scene_cut_threshold: 20.0,
+            max_frames: None,
+        }
+    }
+
+    #[test]
+    fn audio_plan_copies_compatible_and_transcodes_others() {
+        assert_eq!(audio_plan(AudioMode::Copy, &media(Some("aac"))), Some(AudioPlan::Copy));
+        assert_eq!(audio_plan(AudioMode::Copy, &media(Some("pcm_s16le"))), Some(AudioPlan::Aac));
+        assert_eq!(audio_plan(AudioMode::Copy, &media(Some("opus"))), Some(AudioPlan::Aac));
+        assert_eq!(audio_plan(AudioMode::Aac, &media(Some("aac"))), Some(AudioPlan::Aac));
+        assert_eq!(audio_plan(AudioMode::Copy, &media(None)), None);
+        assert_eq!(audio_plan(AudioMode::None, &media(Some("aac"))), None);
+    }
+
+    #[test]
+    fn encoder_args_include_audio_copy_and_faststart() {
+        let j = job(AudioMode::Copy);
+        let m = media(Some("aac"));
+        let args = encoder_args_for_test(&j, &m, 2560, 1440, 30.0);
+        let s = args.join(" ");
+        assert!(s.contains("-s 2560x1440 -r 30.000000 -i - -i D:/in/clip.mp4"));
+        assert!(s.contains("-map 0:v:0 -map 1:a?"));
+        assert!(s.contains("-c:v libx264 -preset veryfast -crf 18 -pix_fmt yuv420p"));
+        assert!(s.contains("-c:a copy"));
+        assert!(s.ends_with("+faststart D:/out/clip_clear.mp4"));
+        assert!(!s.contains("-vf pad="));
+    }
+
+    #[test]
+    fn encoder_args_transcode_aac_for_pcm_and_skip_audio_when_none() {
+        let j = job(AudioMode::Copy);
+        let args = encoder_args_for_test(&j, &media(Some("pcm_s16le")), 1280, 720, 60.0);
+        let s = args.join(" ");
+        assert!(s.contains("-c:a aac -b:a 192k"));
+        assert!(s.contains("-r 60.000000"));
+
+        let j = job(AudioMode::None);
+        let args = encoder_args_for_test(&j, &media(Some("aac")), 1280, 720, 30.0);
+        let s = args.join(" ");
+        assert!(!s.contains(" -i D:/in/clip.mp4"));
+        assert!(!s.contains("-map 1:a?"));
+        assert!(s.contains("-an"));
+    }
+
+    #[test]
+    fn odd_output_dimensions_get_even_padding_filter() {
+        let j = job(AudioMode::None);
+        let args = encoder_args_for_test(&j, &media(None), 1281, 721, 30.0);
+        let s = args.join(" ");
+        assert!(s.contains("-vf pad=ceil(iw/2)*2:ceil(ih/2)*2"));
+    }
+
+    #[test]
+    fn progress_eta_and_fraction_are_sane() {
+        let p = build_progress(Stage::Upscaling, 0.5, 45, 90, 45, 90, 10.0, 0, 0);
+        assert_eq!(p.fraction_percent(), 50.0);
+        assert_eq!(p.eta_secs, Some(10.0));
+        assert_eq!(p.output_fps, 4.5);
+        let done = build_progress(Stage::Done, 1.0, 90, 90, 180, 180, 20.0, 1, 2);
+        assert_eq!(done.eta_secs, Some(0.0));
+        assert_eq!(done.eta_text(), "0 秒");
+    }
+
+    #[test]
+    fn read_frame_reports_truncation() {
+        let mut data = std::io::Cursor::new(vec![1u8, 2, 3, 4, 5]);
+        let mut buf = [0u8; 4];
+        assert!(matches!(read_frame(&mut data, &mut buf).unwrap(), FrameRead::Frame));
+        assert_eq!(buf, [1, 2, 3, 4]);
+        assert!(matches!(read_frame(&mut data, &mut buf).unwrap(), FrameRead::Truncated));
+        assert!(matches!(read_frame(&mut data, &mut buf).unwrap(), FrameRead::Eof));
+    }
+}

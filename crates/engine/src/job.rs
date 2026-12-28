@@ -1,0 +1,153 @@
+use std::path::PathBuf;
+
+use serde::{Deserialize, Serialize};
+use tenve_core::AudioMode;
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct UpscaleModelConfig {
+    pub id: String,
+    pub path: PathBuf,
+    pub scale: u32,
+    pub tile: u32,
+    pub tile_pad: u32,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct InterpModelConfig {
+    pub id: String,
+    pub path: PathBuf,
+    /// 输入宽高对齐倍数（RIFE 为 64）。
+    pub pad_multiple: u32,
+    /// 首版只支持 2。
+    pub fps_multiplier: u32,
+}
+
+/// 一次已解析好模型路径的任务。
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct PipelineJob {
+    pub input: PathBuf,
+    pub output: PathBuf,
+    pub upscale: Option<UpscaleModelConfig>,
+    pub interp: Option<InterpModelConfig>,
+    pub crf: u8,
+    pub encoder_preset: String,
+    pub audio_mode: AudioMode,
+    /// 切镜阈值：相邻帧低分辨率平均绝对差 ≥ 该值时不插帧，直接复制当前帧。
+    pub scene_cut_threshold: f32,
+    /// 只处理前 N 个输入帧（冒烟测试/预览用）；None = 全片。
+    pub max_frames: Option<u64>,
+}
+
+impl PipelineJob {
+    pub fn validate(&self) -> Result<(), String> {
+        if self.upscale.is_none() && self.interp.is_none() {
+            return Err("没有选择任何增强步骤".into());
+        }
+        if let Some(u) = &self.upscale {
+            if u.scale == 0 || u.scale > 8 {
+                return Err(format!("不支持的放大倍率：{}", u.scale));
+            }
+            if u.tile < 32 || u.tile_pad * 2 >= u.tile {
+                return Err(format!("tile 参数不合法：tile={} pad={}", u.tile, u.tile_pad));
+            }
+        }
+        if let Some(i) = &self.interp {
+            if i.fps_multiplier != 2 {
+                return Err(format!(
+                    "首版补帧只支持 2 倍帧率，收到 {}",
+                    i.fps_multiplier
+                ));
+            }
+            if i.pad_multiple == 0 || i.pad_multiple > 256 {
+                return Err(format!("pad_multiple 不合法：{}", i.pad_multiple));
+            }
+        }
+        if self.crf > 51 {
+            return Err("crf 必须在 0..=51".into());
+        }
+        if self.scene_cut_threshold < 1.0 || self.scene_cut_threshold > 255.0 {
+            return Err("切镜阈值需在 1..=255".into());
+        }
+        if self.max_frames == Some(0) {
+            return Err("max_frames 不能为 0".into());
+        }
+        Ok(())
+    }
+
+    pub fn fps_multiplier(&self) -> u32 {
+        self.interp
+            .as_ref()
+            .map(|i| i.fps_multiplier.max(1))
+            .unwrap_or(1)
+    }
+}
+
+/// 外部可执行文件与运行库位置。
+#[derive(Debug, Clone)]
+pub struct RunPaths {
+    pub ffmpeg: PathBuf,
+    pub ffprobe: PathBuf,
+    pub worker_exe: PathBuf,
+    pub runtime_dll: PathBuf,
+    pub device_id: i32,
+    /// 单帧推理等待超时（秒）；超时杀 worker 重启。
+    pub request_timeout_secs: u64,
+    pub max_worker_restarts: u32,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn job() -> PipelineJob {
+        PipelineJob {
+            input: "in.mp4".into(),
+            output: "out.mp4".into(),
+            upscale: Some(UpscaleModelConfig {
+                id: "u".into(),
+                path: "u.onnx".into(),
+                scale: 4,
+                tile: 512,
+                tile_pad: 16,
+            }),
+            interp: None,
+            crf: 18,
+            encoder_preset: "veryfast".into(),
+            audio_mode: AudioMode::Copy,
+            scene_cut_threshold: 20.0,
+            max_frames: None,
+        }
+    }
+
+    #[test]
+    fn validates_common_cases() {
+        assert!(job().validate().is_ok());
+        let mut j = job();
+        j.upscale = None;
+        assert!(j.validate().is_err());
+        let mut j = job();
+        j.interp = Some(InterpModelConfig {
+            id: "r".into(),
+            path: "r.onnx".into(),
+            pad_multiple: 64,
+            fps_multiplier: 3,
+        });
+        assert!(j.validate().is_err());
+        let mut j = job();
+        j.crf = 60;
+        assert!(j.validate().is_err());
+    }
+
+    #[test]
+    fn fps_multiplier_defaults_to_one() {
+        assert_eq!(job().fps_multiplier(), 1);
+        let mut j = job();
+        j.interp = Some(InterpModelConfig {
+            id: "r".into(),
+            path: "r.onnx".into(),
+            pad_multiple: 64,
+            fps_multiplier: 2,
+        });
+        assert_eq!(j.fps_multiplier(), 2);
+    }
+}

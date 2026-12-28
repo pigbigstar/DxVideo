@@ -1,0 +1,37 @@
+[workspace]
+resolver = "2"
+members = [
+    "crates/core",
+    "crates/inference",
+    "crates/worker",
+    "crates/engine",
+    "crates/cli",
+]
+default-members = ["crates/cli"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+license = "MIT OR Apache-2.0"
+
+[workspace.dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha2 = "0.10"
+thiserror = "2"
+ort = { version = "=2.0.0-rc.15", default-features = false, features = ["std", "load-dynamic", "directml", "api-24"] }
+
+tenve-core = { path = "crates/core" }
+tenve-inference = { path = "crates/inference" }
+tenve-worker = { path = "crates/worker" }
+tenve-engine = { path = "crates/engine" }
+
+# 优化：开发时依赖也开少量优化，推理帧循环不至于慢到不可用
+[profile.dev.package."*"]
+opt-level = 2
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 1
+strip = true

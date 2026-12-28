@@ -1,0 +1,202 @@
+use std::path::Path;
+
+use serde::{Deserialize, Serialize};
+
+use crate::error::{CoreError, Result};
+
+pub const BUILTIN_CATALOG_JSON: &str = include_str!("../../../models/catalog.json");
+
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum ModelKind {
+    Upscale,
+    Interp,
+}
+
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum ModelStatus {
+    Verified,
+    Pending,
+}
+
+impl ModelStatus {
+    pub fn is_verified(self) -> bool {
+        matches!(self, ModelStatus::Verified)
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct ModelSpec {
+    pub id: String,
+    pub kind: ModelKind,
+    /// 界面上给普通用户看的友好名（不含技术术语）。
+    pub name: String,
+    pub role: String,
+    pub status: ModelStatus,
+    /// 相对 models 目录的 ONNX 路径；pending 模型为空。
+    #[serde(default)]
+    pub file: Option<String>,
+    #[serde(default)]
+    pub sha256: Option<String>,
+    #[serde(default)]
+    pub size_bytes: Option<u64>,
+    /// 超分倍率（仅 upscale）。
+    #[serde(default)]
+    pub scale: Option<u32>,
+    #[serde(default)]
+    pub tile: Option<u32>,
+    #[serde(default)]
+    pub tile_pad: Option<u32>,
+    /// 补帧输入对齐倍数（RIFE 为 64）。
+    #[serde(default)]
+    pub pad_multiple: Option<u32>,
+    /// 补帧一次插帧的倍率（仅 interp）。
+    #[serde(default)]
+    pub fps_multiplier: Option<u32>,
+    #[serde(default)]
+    pub source: Option<String>,
+    #[serde(default)]
+    pub license: Option<String>,
+    #[serde(default)]
+    pub download_url: Option<String>,
+    #[serde(default)]
+    pub notes: Option<String>,
+}
+
+impl ModelSpec {
+    pub fn is_ready(&self) -> bool {
+        self.status.is_verified() && self.file.is_some() && self.sha256.is_some()
+    }
+
+    pub fn upscale_scale(&self) -> Result<u32> {
+        if self.kind != ModelKind::Upscale {
+            return Err(CoreError::Validation(format!("{} 不是超分模型", self.id)));
+        }
+        self.scale
+            .filter(|s| *s >= 1)
+            .ok_or_else(|| CoreError::Validation(format!("{} 缺少 scale", self.id)))
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Catalog {
+    #[serde(default = "default_schema")]
+    pub schema: u32,
+    pub models: Vec<ModelSpec>,
+}
+
+fn default_schema() -> u32 {
+    1
+}
+
+impl Catalog {
+    /// 解析仓库内嵌的 `models/catalog.json`。
+    pub fn builtin() -> Result<Self> {
+        let c: Catalog = serde_json::from_str(BUILTIN_CATALOG_JSON)?;
+        c.validate()?;
+        Ok(c)
+    }
+
+    pub fn load(path: &Path) -> Result<Self> {
+        let raw = std::fs::read_to_string(path)?;
+        let c: Catalog = serde_json::from_str(&raw)?;
+        c.validate()?;
+        Ok(c)
+    }
+
+    fn validate(&self) -> Result<()> {
+        let mut seen = std::collections::HashSet::new();
+        for m in &self.models {
+            if m.id.trim().is_empty() {
+                return Err(CoreError::Validation("模型缺少 id".into()));
+            }
+            if !seen.insert(m.id.as_str()) {
+                return Err(CoreError::Validation(format!("模型 id 重复：{}", m.id)));
+            }
+            if m.status == ModelStatus::Verified {
+                let file = m
+                    .file
+                    .as_deref()
+                    .ok_or_else(|| CoreError::Validation(format!("{} 已验证但缺少 file", m.id)))?;
+                if file.contains("..") || Path::new(file).is_absolute() {
+                    return Err(CoreError::Validation(format!(
+                        "{} 的 file 必须是 models 目录内的相对路径",
+                        m.id
+                    )));
+                }
+                let sha = m
+                    .sha256
+                    .as_deref()
+                    .ok_or_else(|| CoreError::Validation(format!("{} 已验证但缺少 sha256", m.id)))?;
+                if sha.len() != 64 || !sha.bytes().all(|b| b.is_ascii_hexdigit()) {
+                    return Err(CoreError::Validation(format!("{} 的 sha256 格式不正确", m.id)));
+                }
+                match m.kind {
+                    ModelKind::Upscale => {
+                        if m.scale.unwrap_or(0) == 0 {
+                            return Err(CoreError::Validation(format!(
+                                "{} 超分模型缺少 scale",
+                                m.id
+                            )));
+                        }
+                    }
+                    ModelKind::Interp => {
+                        if m.pad_multiple.unwrap_or(0) == 0 || m.fps_multiplier.unwrap_or(0) < 2 {
+                            return Err(CoreError::Validation(format!(
+                                "{} 补帧模型缺少 pad_multiple/fps_multiplier",
+                                m.id
+                            )));
+                        }
+                    }
+                }
+            }
+        }
+        Ok(())
+    }
+
+    pub fn get(&self, id: &str) -> Result<&ModelSpec> {
+        self.models
+            .iter()
+            .find(|m| m.id == id)
+            .ok_or_else(|| CoreError::NotFound(format!("模型 {id}")))
+    }
+
+    pub fn verified(&self, kind: ModelKind) -> Vec<&ModelSpec> {
+        self.models
+            .iter()
+            .filter(|m| m.kind == kind && m.is_ready())
+            .collect()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn builtin_catalog_is_valid_and_has_nine_curated_models() {
+        let c = Catalog::builtin().unwrap();
+        assert_eq!(c.models.len(), 9);
+        assert_eq!(c.models.iter().filter(|m| m.is_ready()).count(), 3);
+        let up = c.get("esrgan-x4plus-anime").unwrap();
+        assert_eq!(up.kind, ModelKind::Upscale);
+        assert_eq!(up.scale, Some(4));
+        let rife = c.get("rife-4.26").unwrap();
+        assert_eq!(rife.kind, ModelKind::Interp);
+        assert_eq!(rife.pad_multiple, Some(64));
+    }
+
+    #[test]
+    fn unknown_model_is_not_found() {
+        let c = Catalog::builtin().unwrap();
+        assert!(matches!(c.get("nope"), Err(CoreError::NotFound(_))));
+    }
+
+    #[test]
+    fn bad_sha_is_rejected() {
+        let mut c = Catalog::builtin().unwrap();
+        c.models[1].sha256 = Some("xyz".into());
+        assert!(c.validate().is_err());
+    }
+}
