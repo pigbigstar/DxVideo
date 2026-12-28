@@ -1,0 +1,32 @@
+# Rust
+/target/
+**/target/
+*.rs.bk
+
+# Node / 前端
+node_modules/
+dist/
+.vite/
+
+# 本地工具与缓存
+.poc-cache/
+*.onnx.tmp
+*.part
+
+# 模型权重（体积大，不进 git；catalog 进）
+/models/*/
+!/models/catalog.json
+!/models/README.md
+
+# 构建产物与日志
+/build/
+*.log
+*.tmp
+
+# 编辑器
+.idea/
+.vscode/*
+!.vscode/extensions.json
+!.vscode/settings.json
+.DS_Store
+Thumbs.db
