@@ -58,7 +58,7 @@
         </section>
 
         <!-- B · 已载入 -->
-        <section class="screen loaded" data-screen="loaded" aria-label="选择增强方式">
+        <section class="screen loaded" data-screen="loaded" aria-label="选择怎么处理">
           <div class="file-head">
             <img class="file-thumb" id="fileThumb" src="assets/demo_beach.jpg" alt="">
             <div class="file-text">
@@ -71,34 +71,99 @@
           </div>
 
           <div class="loaded-main">
-            <div class="cards" role="radiogroup" aria-label="增强方式">
-              <button class="card" type="button" role="radio" aria-checked="false" data-card="clarity">
-                <span class="card-icon"><svg class="icon" aria-hidden="true"><use href="#i-clarity"/></svg></span>
-                <span class="card-body">
-                  <span class="card-title">更清楚</span>
-                  <span class="card-desc">让画面更清晰，细节更多</span>
-                </span>
-              </button>
-              <button class="card" type="button" role="radio" aria-checked="false" data-card="smoothness">
-                <span class="card-icon"><svg class="icon" aria-hidden="true"><use href="#i-smooth"/></svg></span>
-                <span class="card-body">
-                  <span class="card-title">更流畅</span>
-                  <span class="card-desc">让动作更顺滑，像高帧率一样</span>
-                </span>
-              </button>
-              <button class="card" type="button" role="radio" aria-checked="true" data-card="both">
-                <span class="badge"><svg class="icon" aria-hidden="true"><use href="#i-sparkle"/></svg>推荐</span>
-                <span class="card-icon"><svg class="icon" aria-hidden="true"><use href="#i-both"/></svg></span>
-                <span class="card-body">
-                  <span class="card-title">两个都要</span>
-                  <span class="card-desc">又清晰又流畅，会慢一点</span>
-                </span>
-              </button>
+            <div class="modes">
+              <div class="modes-head">
+                <span class="modes-title" id="modesLabel">选择怎么处理</span>
+                <span class="modes-rec"><svg class="icon" aria-hidden="true"><use href="#i-sparkle"/></svg>按视频信息推荐「一起做」</span>
+              </div>
+              <div class="cards" role="radiogroup" aria-labelledby="modesLabel">
+                <button class="card" type="button" role="radio" aria-checked="false" data-card="clarity">
+                  <span class="card-icon"><svg class="icon" aria-hidden="true"><use href="#i-clarity"/></svg></span>
+                  <span class="card-body">
+                    <span class="card-title">高清放大</span>
+                    <span class="card-desc">画面更大，细节更清楚</span>
+                    <span class="card-result" id="resultClarity">1280×720 → 5120×2880</span>
+                  </span>
+                </button>
+                <button class="card" type="button" role="radio" aria-checked="false" data-card="smoothness">
+                  <span class="card-icon"><svg class="icon" aria-hidden="true"><use href="#i-smooth"/></svg></span>
+                  <span class="card-body">
+                    <span class="card-title">补帧</span>
+                    <span class="card-desc">帧率翻倍，动作更顺滑</span>
+                    <span class="card-result" id="resultSmooth">30 帧 → 60 帧</span>
+                  </span>
+                </button>
+                <button class="card" type="button" role="radio" aria-checked="true" data-card="both">
+                  <span class="badge"><svg class="icon" aria-hidden="true"><use href="#i-sparkle"/></svg>推荐</span>
+                  <span class="card-icon"><svg class="icon" aria-hidden="true"><use href="#i-both"/></svg></span>
+                  <span class="card-body">
+                    <span class="card-title">一起做</span>
+                    <span class="card-desc">放大画面，同时补帧；慢一些</span>
+                    <span class="card-result" id="resultBoth">5120×2880 · 60 帧</span>
+                  </span>
+                </button>
+              </div>
+            </div>
+
+            <div class="config" role="group" aria-label="处理选项">
+              <div class="config-row" id="upscaleRow">
+                <label class="config-label" for="clarityModel">放大模型</label>
+                <div class="select-wrap config-select">
+                  <select id="clarityModel">
+                    <option value="auto">自动（按画面推荐）</option>
+                    <option value="realesrgan-x4plus">实拍通用 · 4×</option>
+                    <option value="esrgan-x4plus-anime">动漫高清 · 4×</option>
+                    <option value="openproteus-2x">老片修复 · 2×</option>
+                    <option value="span-4x-nomos8k">实拍快速 · 4×</option>
+                    <option value="animejanai-v3-sharp-2x">动漫锐利 · 2×</option>
+                    <option value="deh264">去压缩块 · 保持原大小</option>
+                    <option value="drunet">通用降噪 · 保持原大小</option>
+                  </select>
+                  <svg class="icon chevron" aria-hidden="true"><use href="#i-chevron"/></svg>
+                </div>
+                <span class="config-hint" id="upscaleHint">输出 5120×2880</span>
+              </div>
+
+              <div class="config-row" id="interpRow">
+                <label class="config-label" for="interpModel">补帧方案</label>
+                <div class="select-wrap config-select">
+                  <select id="interpModel">
+                    <option value="auto">自动（推荐）</option>
+                    <option value="rife-4.26">质量优先 · 动作自然</option>
+                    <option value="rife-4.22-lite">速度优先 · 更快</option>
+                  </select>
+                  <svg class="icon chevron" aria-hidden="true"><use href="#i-chevron"/></svg>
+                </div>
+                <span class="config-hint" id="interpHint">30 帧 → 60 帧</span>
+              </div>
+
+              <div class="config-row" id="presetRow">
+                <label class="config-label" for="presetSelect">预设</label>
+                <div class="select-wrap config-select">
+                  <select id="presetSelect"></select>
+                  <svg class="icon chevron" aria-hidden="true"><use href="#i-chevron"/></svg>
+                </div>
+                <span class="config-hint"></span>
+                <div class="config-actions">
+                  <button class="btn btn-secondary btn-sm" id="savePresetBtn" type="button" title="把当前这一整套选择存成预设，下次点一下就用">另存为…</button>
+                  <button class="btn btn-ghost btn-sm btn-danger-text" id="deletePresetBtn" type="button" hidden>删除</button>
+                </div>
+              </div>
+
+              <div class="config-row config-save" id="presetSaveRow" hidden>
+                <label class="config-label" for="presetNameInput">名称</label>
+                <input class="input" id="presetNameInput" type="text" maxlength="12" placeholder="给预设起个名字" aria-label="预设名称">
+                <span class="config-hint"></span>
+                <div class="config-actions">
+                  <button class="btn btn-primary btn-sm" id="presetSaveConfirm" type="button">保存</button>
+                  <button class="btn btn-ghost btn-sm" id="presetSaveCancel" type="button">取消</button>
+                </div>
+              </div>
             </div>
 
             <div class="start-wrap">
               <button class="btn btn-primary btn-start" id="startBtn" type="button">开始</button>
-              <span class="eta" id="etaText">预计约 3 分钟</span>
+              <span class="eta" id="etaText">预计约 2 分 39 秒</span>
             </div>
           </div>
         </section>
@@ -108,7 +173,7 @@
           <div class="proc-head">
             <span class="proc-status">
               <span class="pulse-dot" aria-hidden="true"></span>
-              <span id="procStage" aria-live="polite">正在让画面更清楚、更流畅</span>
+              <span id="procStage" aria-live="polite">正在高清放大、补帧</span>
             </span>
             <button class="btn-cancel" id="cancelBtn" type="button">取消</button>
           </div>
@@ -157,7 +222,7 @@
             <img class="compare-before" id="compareBefore" src="assets/demo_beach.jpg" alt="原片">
             <span class="compare-divider" aria-hidden="true"></span>
             <span class="compare-tag left" id="tagBefore">原片</span>
-            <span class="compare-tag right" id="tagAfter">增强后</span>
+            <span class="compare-tag right" id="tagAfter">处理后</span>
             <span class="compare-handle" aria-hidden="true"><svg class="icon"><use href="#i-compare"/></svg></span>
           </div>
 
@@ -225,48 +290,7 @@
         </header>
 
         <div class="sheet-body">
-          <div class="field">
-            <label class="label" for="clarityModel">画面更清楚</label>
-            <div class="select-wrap">
-              <select id="clarityModel">
-                <option value="auto">自动推荐</option>
-                <option value="realesrgan-x4plus">实拍通用 · 4×</option>
-                <option value="esrgan-x4plus-anime">动漫高清 · 4×</option>
-                <option value="openproteus-2x">老片修复 · 2×</option>
-                <option value="span-4x-nomos8k">实拍快速 · 4×</option>
-                <option value="animejanai-v3-sharp-2x">动漫锐利 · 2×</option>
-                <option value="deh264">去压缩块 · 1×</option>
-                <option value="drunet">通用降噪 · 1×</option>
-              </select>
-              <svg class="icon chevron" aria-hidden="true"><use href="#i-chevron"/></svg>
-            </div>
-            <p class="help">不知道怎么选就用「自动推荐」，它会按画面内容来挑。</p>
-          </div>
-
-          <div class="field">
-            <span class="label" id="scaleLabel">放大倍率</span>
-            <div class="seg" id="scaleSeg" role="radiogroup" aria-labelledby="scaleLabel">
-              <button type="button" role="radio" data-scale="2" aria-checked="false">2×</button>
-              <button type="button" role="radio" data-scale="4" aria-checked="true" class="is-on">4×</button>
-            </div>
-            <p class="help" id="scaleHelp">4× 更清晰，处理时间也更长；2× 更快一些。</p>
-          </div>
-
-          <div class="field">
-            <div class="field-head">
-              <span class="label">动作更流畅</span>
-              <button class="switch" id="smoothSwitch" type="button" role="switch" aria-checked="true" aria-label="动作更流畅"></button>
-            </div>
-            <div class="select-wrap" id="interpBox">
-              <select id="interpModel" aria-label="流畅方案">
-                <option value="auto">自动选择</option>
-                <option value="rife-4.26">质量优先</option>
-                <option value="rife-4.22-lite">速度优先</option>
-              </select>
-              <svg class="icon chevron" aria-hidden="true"><use href="#i-chevron"/></svg>
-            </div>
-            <p class="help">把 30 帧变成 60 帧，动作更顺滑；画面已经够顺可以关掉。</p>
-          </div>
+          <p class="sheet-note">放大模型、补帧方案和预设在载入视频后的页面里选择。</p>
 
           <div class="field-grid">
             <div class="field">
@@ -296,26 +320,6 @@
               <button class="btn btn-secondary btn-sm" id="changeDirBtn" type="button">更改…</button>
             </div>
             <p class="help">原视频不会被改动，结果会另存一份。</p>
-          </div>
-
-          <hr class="divider">
-
-          <div class="field">
-            <label class="label" for="presetSelect">预设</label>
-            <div class="select-wrap">
-              <select id="presetSelect"></select>
-              <svg class="icon chevron" aria-hidden="true"><use href="#i-chevron"/></svg>
-            </div>
-            <p class="help" id="presetHelp">把这一整套设置存下来，下次点一下就用。</p>
-            <div class="preset-actions" id="presetActions">
-              <button class="btn btn-secondary btn-sm" id="savePresetBtn" type="button">另存为预设…</button>
-              <button class="btn btn-ghost btn-sm btn-danger-text" id="deletePresetBtn" type="button" hidden>删除</button>
-            </div>
-            <div class="preset-save" id="presetSaveRow" hidden>
-              <input class="input" id="presetNameInput" type="text" maxlength="12" placeholder="给预设起个名字" aria-label="预设名称">
-              <button class="btn btn-primary btn-sm" id="presetSaveConfirm" type="button">保存</button>
-              <button class="btn btn-ghost btn-sm" id="presetSaveCancel" type="button">取消</button>
-            </div>
           </div>
         </div>
       </aside>

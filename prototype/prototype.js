@@ -9,11 +9,19 @@
   const $$ = (s, r = document) => Array.from(r.querySelectorAll(s));
 
   /* ---------- 演示数据 ---------- */
-  const DEMO_FILE = { name: '海边的小狗.mp4', meta: '2 分 13 秒 · 1280×720 · 30 帧', base: '海边的小狗' };
+  const DEMO_FILE = {
+    name: '海边的小狗.mp4',
+    base: '海边的小狗',
+    width: 1280,
+    height: 720,
+    fps: 30,
+    duration: '2 分 13 秒',
+    recommend: 'both',
+  };
 
-  // 与 models/catalog.json 一致的友好名（不出现文件名）
+  // 与 models/catalog.json 一致的友好名（不出现文件名）；scale 为模型固定倍率
   const UPSCALE_MODELS = [
-    { id: 'auto', scale: 0 },                       // 0 = 2× / 4× 都可选
+    { id: 'auto', scale: 4 },                 // 自动：当前已验证方案按 4× 估算
     { id: 'realesrgan-x4plus', scale: 4 },
     { id: 'esrgan-x4plus-anime', scale: 4 },
     { id: 'openproteus-2x', scale: 2 },
@@ -24,27 +32,17 @@
   ];
 
   const CARD_STAGE = {
-    clarity: '正在让画面更清楚',
-    smoothness: '正在让动作更流畅',
-    both: '正在让画面更清楚、更流畅',
+    clarity: '正在高清放大',
+    smoothness: '正在补帧',
+    both: '正在高清放大、补帧',
   };
-  const CARD_ETA = {
-    clarity: '预计约 2 分钟',
-    smoothness: '预计约 40 秒',
-    both: '预计约 3 分钟',
-  };
-  const DONE_INFO = {
-    clarity: { suffix: '_clear', meta: '5120×2880 · 30 帧', time: '2 分 05 秒' },
-    smoothness: { suffix: '_smooth', meta: '1280×720 · 60 帧', time: '48 秒' },
-    both: { suffix: '_enhanced', meta: '5120×2880 · 60 帧', time: '2 分 39 秒' },
-  };
+  const CARD_SUFFIX = { clarity: '_clear', smoothness: '_smooth', both: '_enhanced' };
   const BUILTIN_PRESETS = {
-    'builtin-clarity': { name: '更清楚（内置）', card: 'clarity' },
-    'builtin-smoothness': { name: '更流畅（内置）', card: 'smoothness' },
-    'builtin-both': { name: '两个都要（内置）', card: 'both' },
+    'builtin-clarity': { name: '高清放大（内置）', card: 'clarity' },
+    'builtin-smoothness': { name: '补帧（内置）', card: 'smoothness' },
+    'builtin-both': { name: '一起做（内置）', card: 'both' },
   };
-  const PROC_TOTAL = 12000;      // 原型模拟的总时长（毫秒）
-  const DONE_TOTAL_SEC = 159;    // 完成后展示的“用时”（与实际处理时间一致）
+  const PROC_TOTAL = 12000;   // 原型模拟的处理总时长（毫秒）
 
   /* ---------- 状态 ---------- */
   const state = {
@@ -55,8 +53,6 @@
     file: { ...DEMO_FILE },
     settings: {
       clarityModel: 'auto',
-      scale: 4,
-      smooth: true,
       interpModel: 'auto',
       quality: 'high',
       speed: 'auto',
@@ -67,6 +63,8 @@
     sheetOpen: false,
   };
   const proc = { raf: 0, start: 0, elapsed: 0, phase: 'run', saveStart: 0 };
+  // 开始处理时把当时的方案固定下来，处理中/完成页都以它为准
+  const run = { card: 'both', clarityModel: 'auto', interpModel: 'auto', seconds: 159 };
 
   /* ---------- DOM ---------- */
   const screens = $$('.screen');
@@ -107,25 +105,59 @@
   const reviewBtns = $$('.review-btn');
 
   const el = {
+    resultClarity: $('#resultClarity'),
+    resultSmooth: $('#resultSmooth'),
+    resultBoth: $('#resultBoth'),
+    upscaleRow: $('#upscaleRow'),
+    interpRow: $('#interpRow'),
+    upscaleHint: $('#upscaleHint'),
+    interpHint: $('#interpHint'),
     clarityModel: $('#clarityModel'),
-    scaleSeg: $('#scaleSeg'),
-    scaleHelp: $('#scaleHelp'),
-    smoothSwitch: $('#smoothSwitch'),
-    interpBox: $('#interpBox'),
     interpModel: $('#interpModel'),
     qualitySeg: $('#qualitySeg'),
     speedSeg: $('#speedSeg'),
     outDir: $('#outDir'),
     changeDirBtn: $('#changeDirBtn'),
     presetSelect: $('#presetSelect'),
-    presetActions: $('#presetActions'),
-    deletePresetBtn: $('#deletePresetBtn'),
     savePresetBtn: $('#savePresetBtn'),
+    deletePresetBtn: $('#deletePresetBtn'),
     presetSaveRow: $('#presetSaveRow'),
     presetNameInput: $('#presetNameInput'),
     presetSaveConfirm: $('#presetSaveConfirm'),
     presetSaveCancel: $('#presetSaveCancel'),
   };
+
+  /* ---------- 小工具 ---------- */
+  function modelScale(id) {
+    const m = UPSCALE_MODELS.find((x) => x.id === id);
+    return m ? m.scale : 4;
+  }
+
+  function outSize(scale) {
+    return { w: state.file.width * scale, h: state.file.height * scale };
+  }
+
+  function hasUpscale() { return state.card !== 'smoothness'; }
+  function hasInterp() { return state.card !== 'clarity'; }
+
+  function fmtDuration(sec) {
+    const s = Math.max(0, Math.round(sec));
+    if (s < 60) return s + ' 秒';
+    const m = Math.floor(s / 60);
+    const r = s % 60;
+    return r ? `${m} 分 ${String(r).padStart(2, '0')} 秒` : `${m} 分钟`;
+  }
+
+  // 演示用的耗时估算：随处理方式、放大倍率、补帧方案变化
+  function etaSeconds(card, clarityModel, interpModel) {
+    const scale = modelScale(clarityModel);
+    const upFactor = scale === 4 ? 1 : scale === 2 ? 0.55 : 0.35;
+    const up = 125 * upFactor;
+    const ip = interpModel === 'rife-4.22-lite' ? 34 : 48;
+    if (card === 'clarity') return Math.round(up);
+    if (card === 'smoothness') return Math.round(ip);
+    return Math.round(up + ip - 14);
+  }
 
   /* ---------- 轻提示 ---------- */
   let toastTimer = 0;
@@ -139,6 +171,7 @@
   /* ---------- 屏幕切换 ---------- */
   function setScreen(name) {
     if (name !== 'processing') stopProcessing();
+    if (name !== 'loaded') showPresetSave(false);
     state.screen = name;
     screens.forEach((s) => s.classList.toggle('is-active', s.dataset.screen === name));
     if (name === 'empty') resetDropzone();
@@ -148,10 +181,19 @@
   }
 
   function renderLoaded() {
-    fileThumb.src = previewImg.src;
+    fileThumb.src = previewImg.getAttribute('src');
     fileNameEl.textContent = state.file.name;
-    fileMetaEl.textContent = state.file.meta;
+    const f = state.file;
+    fileMetaEl.textContent = `${f.duration} · ${f.width}×${f.height} · ${f.fps} 帧`;
+    renderAll();
+  }
+
+  /* ---------- 已载入页渲染 ---------- */
+  function renderAll() {
     renderCards();
+    renderConfig();
+    renderSheet();
+    rebuildPresetOptions();
   }
 
   function renderCards() {
@@ -160,30 +202,117 @@
       c.classList.toggle('is-selected', on);
       c.setAttribute('aria-checked', String(on));
     });
-    etaText.textContent = CARD_ETA[state.card];
+    const s = state.settings;
+    const f = state.file;
+    const scale = modelScale(s.clarityModel);
+    const o = outSize(scale);
+    const fpsOut = f.fps * 2;
+
+    el.resultClarity.textContent = scale === 1
+      ? `${f.width}×${f.height}（保持原大小）`
+      : `${f.width}×${f.height} → ${o.w}×${o.h}`;
+    el.resultSmooth.textContent = `${f.fps} 帧 → ${fpsOut} 帧`;
+    el.resultBoth.textContent = `${o.w}×${o.h} · ${fpsOut} 帧`;
+    etaText.textContent = '预计约 ' + fmtDuration(etaSeconds(state.card, s.clarityModel, s.interpModel));
   }
 
-  function selectCard(card, opts = {}) {
-    const { syncPreset = true } = opts;
+  function renderConfig() {
+    const s = state.settings;
+    const f = state.file;
+    el.upscaleRow.hidden = !hasUpscale();
+    el.interpRow.hidden = !hasInterp();
+
+    el.clarityModel.value = s.clarityModel;
+    el.interpModel.value = s.interpModel;
+
+    const scale = modelScale(s.clarityModel);
+    const o = outSize(scale);
+    el.upscaleHint.textContent = scale === 1
+      ? `保持 ${f.width}×${f.height}，只修复画质`
+      : `输出 ${o.w}×${o.h}`;
+    el.interpHint.textContent = `${f.fps} 帧 → ${f.fps * 2} 帧`;
+  }
+
+  function renderSheet() {
+    const s = state.settings;
+    toggleSeg(el.qualitySeg, 'quality', s.quality);
+    toggleSeg(el.speedSeg, 'speed', s.speed);
+    el.outDir.textContent = s.outDir;
+  }
+
+  /* ---------- 预设 ---------- */
+  // 设置全是默认值（自动模型 + 高画质 + 自动速度）时，预设就是当前卡片对应的内置预设；否则是自定义
+  function refreshPresetId() {
+    const s = state.settings;
+    const clean = s.clarityModel === 'auto' && s.interpModel === 'auto'
+      && s.quality === 'high' && s.speed === 'auto';
+    state.presetId = clean ? 'builtin-' + state.card : 'custom';
+  }
+
+  function rebuildPresetOptions() {
+    const sel = el.presetSelect;
+    const list = [];
+    Object.keys(BUILTIN_PRESETS).forEach((id) => list.push({ id, name: BUILTIN_PRESETS[id].name }));
+    if (state.presetId === 'custom') list.push({ id: 'custom', name: '自定义设置' });
+    state.userPresets.forEach((p) => list.push({ id: p.id, name: p.name }));
+    sel.innerHTML = '';
+    list.forEach((o) => {
+      const op = document.createElement('option');
+      op.value = o.id;
+      op.textContent = o.name;
+      sel.appendChild(op);
+    });
+    sel.value = state.presetId;
+    const isUser = state.userPresets.some((p) => p.id === state.presetId);
+    el.deletePresetBtn.hidden = !isUser;
+  }
+
+  function applyBuiltin(card) {
     state.card = card;
-    if (syncPreset) {
-      state.settings.clarityModel = 'auto';
-      state.settings.scale = 4;
-      state.settings.smooth = card !== 'clarity';
-      state.settings.interpModel = 'auto';
-      state.presetId = 'builtin-' + card;
-      syncSettingsUI();
-    }
-    renderCards();
+    Object.assign(state.settings, {
+      clarityModel: 'auto', interpModel: 'auto', quality: 'high', speed: 'auto',
+    });
+  }
+
+  function selectCard(card) {
+    if (state.card === card) return;
+    state.card = card;
+    refreshPresetId();
+    renderAll();
   }
 
   cards.forEach((c) => c.addEventListener('click', () => selectCard(c.dataset.card)));
+
+  // 单选组（卡片、分段控件）支持方向键切换
+  $$('[role="radiogroup"]').forEach((group) => {
+    group.addEventListener('keydown', (e) => {
+      const back = e.key === 'ArrowLeft' || e.key === 'ArrowUp';
+      const fwd = e.key === 'ArrowRight' || e.key === 'ArrowDown';
+      if (!back && !fwd) return;
+      const btns = $$('[role="radio"]', group).filter((b) => !b.disabled);
+      const idx = btns.indexOf(document.activeElement);
+      if (idx < 0) return;
+      e.preventDefault();
+      const next = btns[(idx + (back ? -1 : 1) + btns.length) % btns.length];
+      next.focus();
+      next.click();
+    });
+  });
+
+  function changeSetting(patch) {
+    Object.assign(state.settings, patch);
+    refreshPresetId();
+    renderAll();
+  }
+
+  el.clarityModel.addEventListener('change', () => changeSetting({ clarityModel: el.clarityModel.value }));
+  el.interpModel.addEventListener('change', () => changeSetting({ interpModel: el.interpModel.value }));
 
   /* ---------- 载入文件（原型：点击 = 选一段演示视频；拖入 = 用真实文件名） ---------- */
   function loadFile(name) {
     const clean = (name || DEMO_FILE.name).trim() || DEMO_FILE.name;
     const base = clean.replace(/\.[^.]+$/, '') || '视频';
-    state.file = { name: clean, meta: DEMO_FILE.meta, base };
+    state.file = { ...DEMO_FILE, name: clean, base };
     setScreen('loaded');
   }
 
@@ -230,6 +359,11 @@
   /* ---------- 处理中（模拟） ---------- */
   function startProcessing() {
     if (state.sheetOpen) openSheet(false, { silent: true });
+    showPresetSave(false);
+    run.card = state.card;
+    run.clarityModel = state.settings.clarityModel;
+    run.interpModel = state.settings.interpModel;
+    run.seconds = etaSeconds(run.card, run.clarityModel, run.interpModel);
     state.paused = false;
     state.progress = 0;
     proc.elapsed = 0;
@@ -304,11 +438,10 @@
   }
 
   function updateProcUI() {
-    previewImg.src = fileThumb.src || previewImg.src; // 保持同一张演示画面
     const finalizing = proc.phase === 'finalize';
     const paused = state.paused && !finalizing;
 
-    procStage.textContent = finalizing ? '正在保存…' : paused ? '已暂停' : CARD_STAGE[state.card];
+    procStage.textContent = finalizing ? '正在保存…' : paused ? '已暂停' : CARD_STAGE[run.card];
     procScreen.classList.toggle('is-paused', paused);
 
     const shown = finalizing ? 1 : state.progress;
@@ -319,7 +452,7 @@
 
     if (finalizing) procEta.textContent = '马上就好';
     else if (paused) procEta.textContent = '点「继续」接着处理';
-    else procEta.textContent = '还剩 ' + fmtRemain((1 - state.progress) * DONE_TOTAL_SEC);
+    else procEta.textContent = '还剩 ' + fmtRemain((1 - state.progress) * run.seconds);
 
     pauseBtn.disabled = finalizing;
     const mode = finalizing || !paused ? 'pause' : 'play';
@@ -340,13 +473,20 @@
 
   /* ---------- 完成 ---------- */
   function renderDone() {
-    const info = DONE_INFO[state.card];
-    const outName = state.file.base + info.suffix + '.mp4';
-    doneSub.textContent = outName + ' · ' + info.meta + ' · 用时 ' + info.time;
+    const f = state.file;
+    const isClear = run.card !== 'smoothness';
+    const isSmooth = run.card !== 'clarity';
+    const o = outSize(isClear ? modelScale(run.clarityModel) : 1);
+    const res = `${o.w}×${o.h}`;
+    const fps = isSmooth ? f.fps * 2 : f.fps;
+    const outName = f.base + CARD_SUFFIX[run.card] + '.mp4';
+    const meta = `${res} · ${fps} 帧`;
+
+    doneSub.textContent = outName + ' · ' + meta + ' · 用时 ' + fmtDuration(run.seconds);
     const nameEl = recentFirst.querySelector('.recent-name');
     const metaEl = recentFirst.querySelector('.recent-meta');
     if (nameEl) nameEl.textContent = outName;
-    if (metaEl) metaEl.textContent = info.meta + ' · 刚刚';
+    if (metaEl) metaEl.textContent = meta + ' · 刚刚';
     setComparePos(0.5);
   }
 
@@ -412,7 +552,6 @@
     sheet.inert = !open;
     sheet.setAttribute('aria-hidden', String(!open));
     gearBtn.setAttribute('aria-expanded', String(open));
-    if (!open) showPresetSave(false);
     if (open) {
       if (!silent) {
         lastFocus = document.activeElement;
@@ -444,115 +583,23 @@
     });
   }
 
-  function markCustom() {
-    if (state.presetId !== 'custom') {
-      state.presetId = 'custom';
-      rebuildPresetOptions();
-    }
-  }
-
-  function rebuildPresetOptions() {
-    const sel = el.presetSelect;
-    const list = [];
-    Object.keys(BUILTIN_PRESETS).forEach((id) => list.push({ id, name: BUILTIN_PRESETS[id].name }));
-    if (state.presetId === 'custom') list.push({ id: 'custom', name: '自定义设置' });
-    state.userPresets.forEach((p) => list.push({ id: p.id, name: p.name }));
-    sel.innerHTML = '';
-    list.forEach((o) => {
-      const op = document.createElement('option');
-      op.value = o.id;
-      op.textContent = o.name;
-      sel.appendChild(op);
-    });
-    sel.value = state.presetId;
-    const isUser = state.userPresets.some((p) => p.id === state.presetId);
-    el.deletePresetBtn.hidden = !isUser;
-  }
-
-  function syncSettingsUI() {
-    const s = state.settings;
-    el.clarityModel.value = s.clarityModel;
-
-    // 倍率：由所选方案支持的倍率决定
-    const model = UPSCALE_MODELS.find((m) => m.id === s.clarityModel);
-    const fixed = model ? model.scale : 0;
-    $$('button', el.scaleSeg).forEach((b) => {
-      const v = Number(b.dataset.scale);
-      const allowed = fixed === 0 || fixed === v;
-      b.disabled = !allowed;
-      const on = allowed && v === s.scale;
-      b.classList.toggle('is-on', on);
-      b.setAttribute('aria-checked', String(on));
-    });
-    el.scaleHelp.textContent =
-      fixed === 1 ? '这个方案只改善画质，不改变画面大小。'
-        : fixed === 2 ? '这个方案固定为 2× 放大。'
-          : fixed === 4 ? '这个方案固定为 4× 放大。'
-            : '4× 更清晰，处理时间也更长；2× 更快一些。';
-
-    // 流畅
-    el.smoothSwitch.setAttribute('aria-checked', String(s.smooth));
-    el.interpBox.classList.toggle('is-hidden', !s.smooth);
-    el.interpModel.value = s.interpModel;
-
-    // 质量 / 速度
-    toggleSeg(el.qualitySeg, 'quality', s.quality);
-    toggleSeg(el.speedSeg, 'speed', s.speed);
-
-    el.outDir.textContent = s.outDir;
-    rebuildPresetOptions();
-  }
-
-  el.clarityModel.addEventListener('change', () => {
-    state.settings.clarityModel = el.clarityModel.value;
-    const m = UPSCALE_MODELS.find((x) => x.id === state.settings.clarityModel);
-    if (m && (m.scale === 2 || m.scale === 4)) state.settings.scale = m.scale;
-    markCustom();
-    syncSettingsUI();
-  });
-
-  el.scaleSeg.addEventListener('click', (e) => {
-    const b = e.target.closest('button[data-scale]');
-    if (!b || b.disabled) return;
-    state.settings.scale = Number(b.dataset.scale);
-    markCustom();
-    syncSettingsUI();
-  });
-
-  el.smoothSwitch.addEventListener('click', () => {
-    state.settings.smooth = !state.settings.smooth;
-    markCustom();
-    syncSettingsUI();
-  });
-
-  el.interpModel.addEventListener('change', () => {
-    state.settings.interpModel = el.interpModel.value;
-    markCustom();
-    syncSettingsUI();
-  });
-
   el.qualitySeg.addEventListener('click', (e) => {
     const b = e.target.closest('button[data-quality]');
     if (!b || b.disabled) return;
-    state.settings.quality = b.dataset.quality;
-    markCustom();
-    syncSettingsUI();
+    changeSetting({ quality: b.dataset.quality });
   });
 
   el.speedSeg.addEventListener('click', (e) => {
     const b = e.target.closest('button[data-speed]');
     if (!b || b.disabled) return;
-    state.settings.speed = b.dataset.speed;
-    markCustom();
-    syncSettingsUI();
+    changeSetting({ speed: b.dataset.speed });
   });
 
   el.changeDirBtn.addEventListener('click', () => toast('静态原型：正式版会在这里选择文件夹'));
 
-  /* ---------- 预设 ---------- */
+  /* ---------- 预设管理（在已载入页） ---------- */
   function showPresetSave(show) {
     el.presetSaveRow.hidden = !show;
-    el.presetActions.hidden = show;
     if (show) {
       el.presetNameInput.value = '';
       el.presetNameInput.classList.remove('is-error');
@@ -564,8 +611,8 @@
   function savePreset() {
     const input = el.presetNameInput;
     const name = input.value.trim();
-    const taken = Object.values(BUILTIN_PRESETS).some((p) => p.name.replace('（内置）', '') === name)
-      || state.userPresets.some((p) => p.name === name);
+    const builtinNames = Object.values(BUILTIN_PRESETS).map((p) => p.name.replace('（内置）', ''));
+    const taken = builtinNames.includes(name) || state.userPresets.some((p) => p.name === name);
     if (!name || taken) {
       input.classList.add('is-error');
       input.value = '';
@@ -573,21 +620,19 @@
       input.focus({ preventScroll: true });
       return;
     }
+    const s = state.settings;
     const snapshot = {
       card: state.card,
-      clarityModel: state.settings.clarityModel,
-      scale: state.settings.scale,
-      smooth: state.settings.smooth,
-      interpModel: state.settings.interpModel,
-      quality: state.settings.quality,
-      speed: state.settings.speed,
+      clarityModel: s.clarityModel,
+      interpModel: s.interpModel,
+      quality: s.quality,
+      speed: s.speed,
     };
     const id = 'user-' + Date.now();
     state.userPresets.push({ id, name, snapshot });
     state.presetId = id;
     showPresetSave(false);
-    syncSettingsUI();
-    el.presetSelect.value = id;
+    renderAll();
     toast('已保存为预设「' + name + '」');
   }
 
@@ -608,8 +653,8 @@
     if (idx < 0) return;
     const name = state.userPresets[idx].name;
     state.userPresets.splice(idx, 1);
-    state.presetId = 'custom';
-    syncSettingsUI();
+    refreshPresetId();
+    renderAll();
     toast('已删除预设「' + name + '」');
   });
 
@@ -618,26 +663,20 @@
     if (id === 'custom') return;
     state.presetId = id;
     if (BUILTIN_PRESETS[id]) {
-      const card = BUILTIN_PRESETS[id].card;
-      state.card = card;
-      state.settings.clarityModel = 'auto';
-      state.settings.scale = 4;
-      state.settings.smooth = card !== 'clarity';
-      state.settings.interpModel = 'auto';
+      applyBuiltin(BUILTIN_PRESETS[id].card);
     } else {
       const p = state.userPresets.find((x) => x.id === id);
       if (p) {
         state.card = p.snapshot.card;
-        state.settings.clarityModel = p.snapshot.clarityModel;
-        state.settings.scale = p.snapshot.scale;
-        state.settings.smooth = p.snapshot.smooth;
-        state.settings.interpModel = p.snapshot.interpModel;
-        state.settings.quality = p.snapshot.quality;
-        state.settings.speed = p.snapshot.speed;
+        Object.assign(state.settings, {
+          clarityModel: p.snapshot.clarityModel,
+          interpModel: p.snapshot.interpModel,
+          quality: p.snapshot.quality,
+          speed: p.snapshot.speed,
+        });
       }
     }
-    renderCards();
-    syncSettingsUI();
+    renderAll();
   });
 
   /* ---------- 主题与演示条 ---------- */
@@ -679,12 +718,11 @@
   });
 
   /* ---------- 初始化 ---------- */
-  syncSettingsUI();
-  renderCards();
+  renderAll();
   renderDone();
   updateReviewBar();
 
-  // 支持 ?state=loaded|processing|done&theme=dark&sheet=1&p=37&paused=1&phase=finalize 便于走查与截图
+  // 支持 ?state=loaded|processing|done&theme=dark&sheet=1&p=37&paused=1 便于走查与截图
   const q = new URLSearchParams(location.search);
   if (q.get('theme') === 'dark') setTheme('dark');
   const st = q.get('state') || 'empty';
