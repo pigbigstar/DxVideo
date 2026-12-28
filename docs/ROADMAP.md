@@ -2,15 +2,17 @@
 
 > 每个阶段完成才有资格进入下一阶段；P0 不通过则整体方案回退。
 
-## P0 · 可行性门禁（当前）
+## P0 · 可行性门禁（已通过 · 2025-12-29）
 
 目标：证明“Rust + ONNX Runtime(DirectML) + ffmpeg”能达到上游质量与可用速度。
 
 - [x] 环境就绪：Rust 工具链、ffmpeg、onnxruntime DirectML、测试视频
-- [x] 导出 Real-ESRGAN x4plus-anime 为 ONNX，用 `ort`（DirectML）推理单帧（PSNR 92.39dB，512 tile 216ms）
-- [ ] 导出 RIFE 4.26 为 ONNX，插 1 帧
-- [ ] 最小管线：ffmpeg 解码 → 超分 → ffmpeg 编码，3 秒 720p 测试片
-- [ ] 对比报告写进 `docs/poc/P0-report.md`
+- [x] 导出 Real-ESRGAN x4plus-anime 为 ONNX，用 `ort`（DirectML）推理单帧（PSNR 92.39dB，512 tile 216ms；fp16 后 119.6ms）
+- [x] 导出 RIFE 4.26 为 ONNX，插 1 帧（PSNR 100.28dB，1280×768 29.0ms/帧；要求 64 对齐 pad）
+- [x] 最小管线：ffmpeg 解码 → [RIFE+切镜守卫] → 分块超分 → ffmpeg 编码，90 帧 720p → 179 帧 5K@60fps，158s
+- [x] 对比报告写进 `docs/poc/P0-report.md`；上游 ncnn 基准 188.1ms/512tile vs DML fp16 119.6ms
+
+> 结论：三条门禁全过，进入 P1。遗留（不阻塞 P1）：其余 7 个模型导出；Tauri 需 MSVC 或 GNU 构建方案。
 
 **过关标准（三条全过）**
 1. 同一帧超分输出 vs 上游 PyTorch 输出：PSNR ≥ 45dB（fp32 对照 fp16 允许微差）
@@ -19,7 +21,7 @@
 
 **不过怎么办**：记录原因，评估 (a) 换模型/换 EP (b) 降级到“Tauri 壳 + 原 Python 后端”备选方案，找用户重新决策。
 
-## P1 · 核心
+## P1 · 核心（下一步）
 
 - [ ] `crates/core`：任务/预设/设置模型 + 推荐规则 + 单测
 - [ ] `crates/engine`：probe、解码/编码管线、进度事件、取消/暂停、错误归类

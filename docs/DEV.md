@@ -42,9 +42,9 @@ feat(core): add preset schema with built-in presets
 | Rust | `C:\Users\zxc\.cargo\bin`（stable，默认 msvc 主机） | 本机无 MSVC 链接器且无管理员权限，实际用 `cargo +stable-x86_64-pc-windows-gnu` 构建 |
 | MinGW | `D:\tools\w64devkit\w64devkit\bin` | 便携 gcc 16.2；需在 PATH 最前；补了一个空 `libgcc_eh.a` 占位（w64devkit 未自带） |
 | ORT 运行时 | `docs/poc/cache/ort-runtime/`（gitignored） | onnxruntime.dll(DirectML) + DirectML.dll，来自 `pip install onnxruntime-directml` 的 capi 目录 |
-| Python | 3.13.14（本机） | 只用于模型导出/对比脚本，不是运行依赖；已装 torch 2.16.0+cpu、spandrel 0.4.2、onnxscript、onnxruntime-directml |
+| Python | 3.13.14（本机） | 只用于模型导出/对照脚本，不是运行依赖；已装 torch 2.16.0+cpu、spandrel 0.4.2、onnx 1.24、onnxruntime-directml 1.24.4、onnxconverter-common 1.16、ncnn 1.0.20261020 |
 | Node / npm | v22.23.4 / 10.9.9 | 前端构建（P2 起） |
-| Python | 3.13（本机） | 只用于模型导出/对比脚本，不是运行依赖 |
+| POC 二进制 | `spikes/ort-poc/target/release/{ort-poc,rife,pipe}.exe` | 构建：`cargo +stable-x86_64-pc-windows-gnu build --release` |
 | ffmpeg | `%LOCALAPPDATA%\REAL-Video-Enhancer\bin\ffmpeg.exe` | POC 暂用；打包时改为随包或首次下载 |
 | 参考安装 | `C:\Program Files (x86)\REAL Video Enhancer` | 上游 2.4.1 只读参考，不修改 |
 | POC 缓存 | `docs/poc/cache/`（gitignored） | 导出的 onnx、测试视频 |
