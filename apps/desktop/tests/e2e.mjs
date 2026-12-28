@@ -59,6 +59,9 @@ function prepare() {
     ['esrgan_x4plus_anime_fp16.onnx', 'data/models/esrgan_x4plus_anime_fp16.onnx'],
     ['span4x_fp16.onnx', 'data/models/span4x_fp16.onnx'],
     ['deh264_fp16.onnx', 'data/models/deh264_fp16.onnx'],
+    ['openproteus2x_fp16.onnx', 'data/models/openproteus2x_fp16.onnx'],
+    ['animejanai_sharp2x_fp16.onnx', 'data/models/animejanai_sharp2x_fp16.onnx'],
+    ['drunet_fp32.onnx', 'data/models/drunet_fp32.onnx'],
     ['rife/rife426.onnx', 'data/models/rife/rife426.onnx'],
     ['rife/rife422lite.onnx', 'data/models/rife/rife422lite.onnx'],
   ]) {
@@ -198,7 +201,7 @@ async function main() {
     ok(/160×90/.test(boot.meta), '视频信息含 160×90', boot.meta);
     ok(boot.thumb.startsWith('data:image/jpeg'), '缩略图已生成', boot.thumb);
     ok(/显卡编码/.test(boot.hw) && /DirectML/.test(boot.hw), '硬件加速信息', boot.hw);
-    ok(boot.upOpts.length === 5 && boot.upOpts[1] === 'realesrgan-x4plus', '放大模型列表', JSON.stringify(boot.upOpts));
+    ok(boot.upOpts.length === 8 && boot.upOpts[1] === 'realesrgan-x4plus', '放大模型列表', JSON.stringify(boot.upOpts));
     ok(boot.ipOpts.length === 3 && boot.ipOpts[1] === 'rife-4.26', '补帧方案列表', JSON.stringify(boot.ipOpts));
     ok(boot.cards.some(c => c.badge), '有推荐角标');
     ok(/MP4/.test(boot.summary), '输出摘要含 MP4', boot.summary);
@@ -309,6 +312,35 @@ async function main() {
     const probeOut = execFileSync(FFPROBE, ['-v', 'error', '-select_streams', 'v:0',
       '-show_entries', 'stream=width,height,r_frame_rate,nb_frames', '-of', 'csv=p=0', OUT_CLEAR]).toString().trim();
     ok(/^640,360,16\/1,8$/.test(probeOut), '放大产物 640×360 · 16fps · 8 帧', probeOut);
+
+    // ---------- G. 其余模型逐个跑通（放大 6 个 + 补帧 2 个已测，新增的都要过一遍） ----------
+    const smokeModel = async (card, selectSel, model, outFile, expectRe) => {
+      try { fs.unlinkSync(outFile); } catch (_) {}
+      await ev(`document.querySelector('#switchPlanBtn').click()`);
+      await waitFor(`document.querySelector('.screen.loaded.is-active') !== null`, 5000, `back to loaded (${model})`);
+      await ev(`document.querySelector('.card[data-card="${card}"]').click()`);
+      await sleep(150);
+      await ev(`(() => { const s = document.querySelector('${selectSel}'); s.value = ${JSON.stringify(model)}; s.dispatchEvent(new Event('change', { bubbles: true })); })()`);
+      await sleep(200);
+      const disabled = await ev(`document.querySelector('#startBtn').disabled`);
+      if (disabled) {
+        const hint = await ev(`(document.querySelector('#${card === 'clarity' ? 'upscale' : 'interp'}Hint').textContent || '')`);
+        ok(false, `模型 ${model} 可开始`, hint);
+        return;
+      }
+      const t0 = Date.now();
+      await ev(`document.querySelector('#startBtn').click()`);
+      await waitFor(`document.querySelector('.screen.done.is-active') !== null`, 180000, `done (${model})`);
+      const sub = await ev(`document.querySelector('#doneSub').textContent`);
+      const ms = Date.now() - t0;
+      ok(fs.existsSync(outFile) && expectRe.test(sub), `模型 ${model} 跑通`, `${ms}ms sub=${sub}`);
+    };
+    await smokeModel('clarity', '#clarityModel', 'span-4x-nomos8k', OUT_CLEAR, /640×360/);
+    await smokeModel('clarity', '#clarityModel', 'openproteus-2x', OUT_CLEAR, /320×180/);
+    await smokeModel('clarity', '#clarityModel', 'animejanai-v3-sharp-2x', OUT_CLEAR, /320×180/);
+    await smokeModel('clarity', '#clarityModel', 'deh264', OUT_CLEAR, /160×90/);
+    await smokeModel('clarity', '#clarityModel', 'drunet', OUT_CLEAR, /160×90/);
+    await smokeModel('smoothness', '#interpModel', 'rife-4.22-lite', OUT_SMOOTH, /32 帧/);
 
     console.log('console:', consoleMsgs.slice(-10));
   } finally {

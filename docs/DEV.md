@@ -74,7 +74,7 @@ apps/desktop/               tenve-desktop    Tauri 2 桌面应用（独立 [work
   tests/e2e.mjs             端到端自测（驱动真实 exe + WebView2 远程调试；`TENVE_E2E_BUNDLED=1` 可测绿色版）
 packaging/README.txt        绿色版包内说明
 dist/                       打包产物（gitignored）
-models/catalog.json         9 个模型（6 个 verified：x4plus / x4plus-anime / span 4x / deh264 / rife-4.26 / rife-4.22-lite）
+models/catalog.json         9 个模型（全部 verified：x4plus / x4plus-anime / openproteus 2x / span 4x / animejanai 2x / deh264 / drunet / rife-4.26 / rife-4.22-lite）
 scripts/build.sh, test.sh   构建与回归；build-desktop.sh / run-desktop.sh 桌面应用
 docs/p1/P1-report.md        P1 验收报告（实测数据与复现命令）
 spikes/ort-poc/             P0 遗留 POC，仅作参考，不参与 workspace 构建
@@ -107,7 +107,7 @@ $B run "$C/sample_720p30.mp4" --card both --out "$C/out.mp4" \
 bash scripts/build-desktop.sh          # 产物 apps/desktop/target/release/tenve-desktop.exe
 bash scripts/run-desktop.sh            # 开发方式启动（仓库内模型/运行库）；可带视频路径参数
 apps/desktop/target/release/tenve-desktop.exe "D://Videos//a.mp4"   # 正式方式：也可把视频拖到 exe 上
-node apps/desktop/tests/e2e.mjs        # 端到端自测（约 1 分钟，34 项断言 + 截图）
+node apps/desktop/tests/e2e.mjs        # 端到端自测（约 2 分钟，40 项断言 + 截图；含 9 个模型逐个跑通）
 bash scripts/package.sh                # 绿色版：dist/10VE-<版本>-win-x64/ 与同名 zip
 TENVE_E2E_BUNDLED=1 TENVE_APP="D:/AI-project/10VideoEnhancer/dist/10VE-0.2.0-win-x64/10VE.exe" \
   TENVE_E2E_DIR="C:/Users/zxc/AppData/Local/Temp/10ve-e2e-pkg" node apps/desktop/tests/e2e.mjs   # 验证绿色版

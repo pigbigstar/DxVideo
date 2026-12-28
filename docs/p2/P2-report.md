@@ -12,8 +12,8 @@
 | 接真实引擎 | ✅ probe/推荐、缩略图、start_run、进度、暂停/继续、取消、完成后对比、预设、设置、最近处理、打开文件夹/文件 |
 | 默认走显卡 | ✅ 推理 DirectML；编码自动探测 NVENC → QSV → AMF → libx264 |
 | 默认导出 MP4 | ✅ 输出容器 mp4 / `.mp4` / H.264 yuv420p / faststart |
-| 绿色版 | ✅ `bash scripts/package.sh` → `dist/10VE-0.2.0-win-x64/`（146.9MB）+ 同名 zip（107.6MB，含 6 个已验证模型） |
-| 端到端自测 | ✅ `node apps/desktop/tests/e2e.mjs`：开发布局 34/34、绿色版布局 34/34 |
+| 绿色版 | ✅ `bash scripts/package.sh` → `dist/10VE-0.2.0-win-x64/`（274MB）+ 同名 zip（225.5MB，含全部 9 个已验证模型） |
+| 端到端自测 | ✅ `node apps/desktop/tests/e2e.mjs`：开发布局 40/40、绿色版布局 40/40（含 9 个模型逐个跑通） |
 
 ## 2. 硬件编码实测
 
@@ -34,8 +34,8 @@
 
 做法：启动真实 `tenve-desktop.exe`（命令行带一个 160×90 / 16fps / 0.5s 的测试视频），打开 WebView2 远程调试端口，用 CDP 驱动界面点击并断言 DOM 状态与产物。
 
-- 34 项断言覆盖：启动即载入、元信息、缩略图、硬件信息两行、模型列表（放大 4 个 + 自动、补帧 2 个 + 自动）、推荐角标、输出摘要含 MP4、设置面板、模型文件夹路径、诊断信息（含编码器/模型/版本且不含用户名）、卡片切换隐藏不相关配置行、预设跟随内置、另存为/删除用户预设、处理中阶段文案、按时间抽帧（preview_frame）、完成页输出信息与“显卡加速”、前后对比图加载、最近处理记录 + 真实缩略图、补帧与放大产物存在、ffprobe 核对放大产物为 `640×360 / 16fps / 8 帧`。
-- 绿色版模式（`TENVE_E2E_BUNDLED=1`，不设模型/运行库环境变量、数据目录为空）：34/34 通过，证明 `10VE.exe` 能从自身目录找到 `models/`、`onnxruntime.dll`、`DirectML.dll`、`10ve-worker.exe`、`WebView2Loader.dll`。
+- 40 项断言覆盖：启动即载入、元信息、缩略图、硬件信息两行、模型列表（放大 7 个 + 自动、补帧 2 个 + 自动）、推荐角标、输出摘要含 MP4、设置面板、模型文件夹路径、诊断信息（含编码器/模型/版本且不含用户名）、卡片切换隐藏不相关配置行、预设跟随内置、另存为/删除用户预设、处理中阶段文案、按时间抽帧（preview_frame）、完成页输出信息与“显卡加速”、前后对比图加载、最近处理记录 + 真实缩略图、补帧与放大产物存在、ffprobe 核对放大产物为 `640×360 / 16fps / 8 帧`；以及 6 个新增模型（SPAN / OpenProteus / AnimeJaNai / DeH264 / DRUNet / RIFE 4.22-lite）逐个在界面选中跑通并核对输出尺寸。
+- 绿色版模式（`TENVE_E2E_BUNDLED=1`，不设模型/运行库环境变量、数据目录为空）：40/40 通过，证明 `10VE.exe` 能从自身目录找到 `models/`、`onnxruntime.dll`、`DirectML.dll`、`10ve-worker.exe`、`WebView2Loader.dll`。
 
 ### 踩到的坑（都已解决/记录）
 
@@ -59,8 +59,11 @@ dist/10VE-0.2.0-win-x64/
   onnxruntime_providers_shared.dll
   models/esrgan_x4plus_fp16.onnx         36.3MB  实拍 4×
   models/esrgan_x4plus_anime_fp16.onnx    9.7MB  动漫 4×
+  models/openproteus2x_fp16.onnx          1.2MB  实拍高画质 2×
   models/span4x_fp16.onnx                 0.9MB  实拍快速 4×（SPAN）
+  models/animejanai_sharp2x_fp16.onnx     1.2MB  动漫锐利 2×
   models/deh264_fp16.onnx                15.1MB  去压缩块 1×
+  models/drunet_fp32.onnx               130.6MB  通用降噪 1×（fp32）
   models/rife/rife426.onnx               22.8MB  质量优先补帧
   models/rife/rife422lite.onnx           19.6MB  速度优先补帧
   README.txt / NOTICE.txt
@@ -71,7 +74,7 @@ dist/10VE-0.2.0-win-x64/
 
 ## 5. 已知限制（留到下一步）
 
-- 规划中的 3 个模型（`openproteus-2x`、`animejanai-v3-sharp-2x`、`drunet`）暂未找到公开 ONNX 权重源，仍未提供；界面只列出可用模型，选不到缺的。
+- 9 个模型全部就绪；其中 `drunet` 因 fp16 转换失败保持 fp32（130.6MB），是绿色版体积的大头；发布前需复核 `openproteus-2x` 许可与 `animejanai-v3-sharp-2x` 的 CC BY-NC-SA 4.0（非商用）条款。
 - 没有安装包（MSI/NSIS）：GNU 工具链 + 无 MSVC，首版以绿色版分发。
 - “首次下载模型”引导未做（没有公开下载地址；绿色版直接内置已验证模型）。
 - DPI 缩放、长时间运行内存、4K 以上视频的显存占用未系统实测。

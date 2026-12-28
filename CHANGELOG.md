@@ -33,16 +33,17 @@
 - 阶段文案与完成页标签随“显卡加速”更新：完成页副标题追加“· 显卡加速”；`Stage::Finalizing` → “正在保存…”
 - `docs/DEV.md` 增补桌面应用构建/运行/自测、路径解析顺序与编码器说明
 
-- **模型补齐第一批（新增 3 个已验证模型，累计 6 个）**：
+- **模型补齐（两批共新增 6 个，9/9 全部 verified）**：
   - `span-4x-nomos8k`（实拍快速 4×，SPAN，ONNX fp16 0.9MB，512 tile 23.6ms / 43.9 tiles/s，PyTorch 对照 PSNR 59.8dB，CC BY 4.0）
   - `deh264`（去压缩块 1×，RealPLKSR，ONNX fp16 15.1MB，512 tile 155ms，PSNR 54.2dB，CC BY 4.0）
   - `rife-4.22-lite`（速度优先补帧，ONNX 19.6MB，1280×768 26.8ms/帧，PSNR 101.37dB，MIT）
   - 新增导出/对照脚本 `scripts/poc/export_spandrel_onnx.py`、`check_spandrel_parity.py`；`export_rife_onnx.py` 支持 `--scales`（4.22-lite 为 8/4/2/1）
   - 推荐规则：“真人 / 实拍”优先 `realesrgan-x4plus`，回退 `span-4x-nomos8k`
-  - 单测更新：catalog 就绪 6 个；`preset` 的待验证样本改用 `openproteus-2x`
-- **P4 绿色版**：`scripts/package.sh` 生成 `dist/10VE-0.2.0-win-x64/`（146.9MB）+ zip（107.6MB）：`10VE.exe`、`10ve-worker.exe`、`10ve-cli.exe`、`WebView2Loader.dll`、`onnxruntime.dll` + `DirectML.dll`、6 个已验证模型、`README.txt`、`NOTICE.txt`
-  - 绿色版验证：`TENVE_E2E_BUNDLED=1` 模式 e2e 34/34（空数据目录，从 exe 同目录自动找到模型/运行库/worker）
-  - `apps/desktop/tests/e2e.mjs` 增加 `TENVE_E2E_BUNDLED` 模式；新增 `apps/desktop/tests/` 与 `packaging/README.txt`；模型列表断言随 6 个模型更新（放大 4 + 自动、补帧 2 + 自动），开发布局与绿色版均 34/34 通过
+  - 第二批：`openproteus-2x`（实拍高画质 2×，Compact，ONNX fp16 1.2MB，512 tile 14.9ms / 67 tiles/s，PSNR 63.2dB）、`animejanai-v3-sharp-2x`（动漫锐利 2×，Compact，ONNX fp16 1.2MB，512 tile 14.9ms，PSNR 66.95dB，CC BY-NC-SA 4.0）、`drunet`（通用降噪 1×，ONNX fp32 130.6MB，512 tile 43.3ms，PSNR 95.95dB，固定噪声 15/255；fp16 转换失败保留 fp32）
+  - `export_spandrel_onnx.py` 修正 fp16 转换（对 spandrel 描述符调用 `half()`）；单测：catalog 就绪 9 个、Upscale verified 7 个；`preset` 的待验证校验测试改为临时把 `drunet` 标为 pending
+- **P4 绿色版**：`scripts/package.sh` 生成 `dist/10VE-0.2.0-win-x64/`（274MB）+ zip（225.5MB）：`10VE.exe`、`10ve-worker.exe`、`10ve-cli.exe`、`WebView2Loader.dll`、`onnxruntime.dll` + `DirectML.dll`、9 个已验证模型、`README.txt`、`NOTICE.txt`
+  - 绿色版验证：`TENVE_E2E_BUNDLED=1` 模式 e2e 40/40（空数据目录，从 exe 同目录自动找到模型/运行库/worker；9 个模型逐个跑通）
+  - `apps/desktop/tests/e2e.mjs` 增加 `TENVE_E2E_BUNDLED` 模式；新增 `apps/desktop/tests/` 与 `packaging/README.txt`；e2e 扩展为 40 项：模型列表断言（放大 7 + 自动、补帧 2 + 自动）+ 新增的 6 个模型逐个在界面选模型跑通并核对输出尺寸；开发布局与绿色版均 40/40 通过
 - **P5 开源准备**：`LICENSE`（MIT，ADR-0004）、`NOTICE`（模型与第三方组件许可）、重写 `README.md`（含 4 张真实界面截图）、`docs/p2/P2-report.md`（Tauri/编码器/绿色版实测与踩坑记录）
 - `.gitignore`：忽略 `apps/desktop/gen/`、`dist/`
 
@@ -51,7 +52,7 @@
 - `resolution_text` 去掉无意义的分支；`build_progress` 标注 `allow(too_many_arguments)` 等 clippy 清理
 
 ### 计划
-- 其余 3 个模型（openproteus-2x、animejanai-v3-sharp-2x、drunet）导出与验证（公开 ONNX 权重源暂未找到）
+- 发布前复核 OpenProteus 许可与 AnimeJaNai 非商用条款；为 9 个模型补公开下载地址
 - 发布前复核 RIFE 4.26 权重来源；上传 GitHub / Release（待用户给仓库地址）
 
 ## [0.1.0] - 2026-12-29（P1 核心）

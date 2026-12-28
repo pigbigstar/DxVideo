@@ -410,9 +410,11 @@ mod tests {
 
     #[test]
     fn pending_or_wrong_kind_model_is_rejected() {
-        let c = Catalog::builtin().unwrap();
+        let mut c = Catalog::builtin().unwrap();
+        let drunet = c.models.iter_mut().find(|m| m.id == "drunet").unwrap();
+        drunet.status = crate::catalog::ModelStatus::Pending;
         let mut p = preset_for_card(Card::Clarity);
-        p.upscale_model = Some("openproteus-2x".into()); // pending
+        p.upscale_model = Some("drunet".into()); // 临时标记为 pending
         assert!(p.validate(&c).iter().any(|e| e.contains("尚未验证")));
         p.upscale_model = Some("rife-4.26".into()); // interp
         assert!(p.validate(&c).iter().any(|e| e.contains("不是超分模型")));

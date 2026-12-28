@@ -42,7 +42,9 @@ def main():
     n = args.size
     x = torch.rand(1, 3, n, n, dtype=torch.float32)
     if args.fp16:
-        net = net.half()
+        # 注意：Wrap 持有的是 spandrel 描述符（不是 nn.Module 子模块），
+        # 必须对描述符本身调 half()，否则权重仍是 fp32 而输入是 fp16。
+        desc.half()
         x = x.half()
     y = net(x)
     print("out", tuple(y.shape), y.dtype, float(y.min()), float(y.max()))
