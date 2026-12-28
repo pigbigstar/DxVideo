@@ -20,17 +20,17 @@ pub enum Card {
 impl Card {
     pub fn title_zh(self) -> &'static str {
         match self {
-            Card::Clarity => "更清楚",
-            Card::Smoothness => "更流畅",
-            Card::Both => "两个都要",
+            Card::Clarity => "高清放大",
+            Card::Smoothness => "补帧",
+            Card::Both => "一起做",
         }
     }
 
     pub fn description_zh(self) -> &'static str {
         match self {
-            Card::Clarity => "让画面更清晰、细节更多",
-            Card::Smoothness => "让动作更顺滑，像高帧率一样",
-            Card::Both => "又清晰又流畅（慢一点）",
+            Card::Clarity => "画面更大，细节更清楚",
+            Card::Smoothness => "帧率翻倍，动作更顺滑",
+            Card::Both => "放大画面，同时补帧；慢一些",
         }
     }
 
@@ -86,7 +86,7 @@ fn default_cut() -> f32 {
     20.0
 }
 fn default_encoder() -> String {
-    "libx264".into()
+    "auto".into()
 }
 
 /// 一次视频处理的全部可保存参数。只描述“怎么处理”，不含路径等环境设置。
@@ -200,8 +200,15 @@ impl Preset {
         if !ENC_PRESETS.contains(&self.encoder_preset.as_str()) {
             errs.push(format!("未知的编码速度档：{}", self.encoder_preset));
         }
-        if self.video_encoder != "libx264" {
-            errs.push("首版只支持 libx264 视频编码".into());
+        const VIDEO_ENCODERS: [&str; 5] = [
+            "auto",
+            "h264_nvenc",
+            "h264_qsv",
+            "h264_amf",
+            "libx264",
+        ];
+        if !VIDEO_ENCODERS.contains(&self.video_encoder.as_str()) {
+            errs.push(format!("未知的视频编码器：{}", self.video_encoder));
         }
         if self.container != "mp4" {
             errs.push("首版只支持 mp4 输出".into());
@@ -231,15 +238,15 @@ pub fn builtin_presets() -> Vec<Preset> {
         Preset {
             schema: PRESET_SCHEMA,
             id: Card::Clarity.builtin_id().into(),
-            name: "更清楚".into(),
-            description: "把画面放大、补出更多细节".into(),
+            name: "高清放大".into(),
+            description: "画面更大，细节更清楚".into(),
             card: Some(Card::Clarity),
             upscale_model: Some("esrgan-x4plus-anime".into()),
             interp_model: None,
             fps_multiplier: 1,
             crf: 18,
             encoder_preset: "veryfast".into(),
-            video_encoder: "libx264".into(),
+            video_encoder: "auto".into(),
             container: "mp4".into(),
             output_suffix: "_clear".into(),
             scene_cut_threshold: 20.0,
@@ -249,15 +256,15 @@ pub fn builtin_presets() -> Vec<Preset> {
         Preset {
             schema: PRESET_SCHEMA,
             id: Card::Smoothness.builtin_id().into(),
-            name: "更流畅".into(),
-            description: "把帧率提高一倍，动作更顺滑".into(),
+            name: "补帧".into(),
+            description: "帧率翻倍，动作更顺滑".into(),
             card: Some(Card::Smoothness),
             upscale_model: None,
             interp_model: Some("rife-4.26".into()),
             fps_multiplier: 2,
             crf: 18,
             encoder_preset: "veryfast".into(),
-            video_encoder: "libx264".into(),
+            video_encoder: "auto".into(),
             container: "mp4".into(),
             output_suffix: "_smooth".into(),
             scene_cut_threshold: 20.0,
@@ -267,15 +274,15 @@ pub fn builtin_presets() -> Vec<Preset> {
         Preset {
             schema: PRESET_SCHEMA,
             id: Card::Both.builtin_id().into(),
-            name: "两个都要".into(),
-            description: "又清楚又流畅（慢一点）".into(),
+            name: "一起做".into(),
+            description: "放大画面，同时补帧；慢一些".into(),
             card: Some(Card::Both),
             upscale_model: Some("esrgan-x4plus-anime".into()),
             interp_model: Some("rife-4.26".into()),
             fps_multiplier: 2,
             crf: 18,
             encoder_preset: "veryfast".into(),
-            video_encoder: "libx264".into(),
+            video_encoder: "auto".into(),
             container: "mp4".into(),
             output_suffix: "_enhanced".into(),
             scene_cut_threshold: 20.0,

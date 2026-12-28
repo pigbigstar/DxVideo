@@ -1,6 +1,7 @@
 //! 10VE 引擎层：探测、端到端管线、进度事件与暂停/取消。
 
 pub mod control;
+pub mod encoder;
 pub mod error;
 pub mod job;
 pub mod output;
@@ -9,6 +10,7 @@ pub mod probe;
 pub mod progress;
 
 pub use control::{Control, ControlState};
+pub use encoder::{encoder_display_zh, resolve_video_encoder};
 pub use error::{EngineError, EngineResult};
 pub use job::{InterpModelConfig, PipelineJob, RunPaths, UpscaleModelConfig};
 pub use output::{resolve_output_path, unique_output_path};

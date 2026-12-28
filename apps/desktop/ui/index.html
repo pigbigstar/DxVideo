@@ -1,0 +1,311 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="light">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>10VE</title>
+  <link rel="stylesheet" href="app.css">
+</head>
+<body>
+
+  <!-- 图标（Lucide 风格，1.5 描边，24 网格） -->
+  <svg xmlns="http://www.w3.org/2000/svg" style="display:none" aria-hidden="true">
+    <symbol id="i-sparkle" viewBox="0 0 24 24"><path d="M12 3.8c.5 4.7 2.9 7.1 7.6 7.6-4.7.5-7.1 2.9-7.6 7.6-.5-4.7-2.9-7.1-7.6-7.6 4.7-.5 7.1-2.9 7.6-7.6Z"/></symbol>
+    <symbol id="i-clarity" viewBox="0 0 24 24"><path d="M4 8.5V6.5A2.5 2.5 0 0 1 6.5 4h2"/><path d="M15.5 4h2A2.5 2.5 0 0 1 20 6.5v2"/><path d="M20 15.5v2a2.5 2.5 0 0 1-2.5 2.5h-2"/><path d="M8.5 20h-2A2.5 2.5 0 0 1 4 17.5v-2"/><path d="M12 7.6c.42 2.5 1.9 3.98 4.4 4.4-2.5.42-3.98 1.9-4.4 4.4-.42-2.5-1.9-3.98-4.4-4.4 2.5-.42 3.98-1.9 4.4-4.4Z"/></symbol>
+    <symbol id="i-smooth" viewBox="0 0 24 24"><path d="M17.7 7.7a2.5 2.5 0 1 1 1.8 4.3H2"/><path d="M9.6 4.6A2 2 0 1 1 11 8H2"/><path d="M12.6 19.4A2 2 0 1 0 14 16H2"/></symbol>
+    <symbol id="i-both" viewBox="0 0 24 24"><path d="M12 3.5 3.5 8 12 12.5 20.5 8 12 3.5Z"/><path d="m3.5 12 8.5 4.5 8.5-4.5"/><path d="m3.5 16 8.5 4.5 8.5-4.5"/></symbol>
+    <symbol id="i-gear" viewBox="0 0 24 24"><path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/><circle cx="12" cy="12" r="3"/></symbol>
+    <symbol id="i-film" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M7.5 4v16M16.5 4v16M3 9h4.5M3 15h4.5M16.5 9H21M16.5 15H21"/><path d="M10.2 9.3 14 12l-3.8 2.7V9.3Z"/></symbol>
+    <symbol id="i-lock" viewBox="0 0 24 24"><rect x="4.5" y="10.5" width="15" height="10" rx="2.5"/><path d="M8 10.5V7.5a4 4 0 0 1 8 0v3"/><path d="M12 14.5v2.5"/></symbol>
+    <symbol id="i-arrow-left" viewBox="0 0 24 24"><path d="M19 12H5"/><path d="m11 18-6-6 6-6"/></symbol>
+    <symbol id="i-pause" viewBox="0 0 24 24"><rect x="6.75" y="5" width="3.5" height="14" rx="1.3" fill="currentColor" stroke="none"/><rect x="13.75" y="5" width="3.5" height="14" rx="1.3" fill="currentColor" stroke="none"/></symbol>
+    <symbol id="i-play" viewBox="0 0 24 24"><path d="M8 5.6v12.8l10.5-6.4L8 5.6Z" fill="currentColor" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/></symbol>
+    <symbol id="i-x" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></symbol>
+    <symbol id="i-check" viewBox="0 0 24 24"><path d="m5 12.5 4.5 4.5L19 7.5"/></symbol>
+    <symbol id="i-chevron" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
+    <symbol id="i-folder" viewBox="0 0 24 24"><path d="M3 7.5A2.5 2.5 0 0 1 5.5 5h3.2a2 2 0 0 1 1.6.8l.9 1.2h7.3A2.5 2.5 0 0 1 21 9.5v7A2.5 2.5 0 0 1 18.5 19h-13A2.5 2.5 0 0 1 3 16.5v-9Z"/></symbol>
+    <symbol id="i-again" viewBox="0 0 24 24"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/></symbol>
+    <symbol id="i-swap" viewBox="0 0 24 24"><path d="M8 3.5 4.5 7 8 10.5"/><path d="M4.5 7h15"/><path d="m16 13.5 3.5 3.5-3.5 3.5"/><path d="M19.5 17h-15"/></symbol>
+    <symbol id="i-compare" viewBox="0 0 24 24"><path d="m9.5 7-5 5 5 5"/><path d="m14.5 7 5 5-5 5"/></symbol>
+    <symbol id="i-zap" viewBox="0 0 24 24"><path d="M13 2 4 14h6l-1 8 9-12h-6l1-8Z"/></symbol>
+  </svg>
+
+  <div class="window" role="application" aria-label="10VE 视频高清放大与补帧">
+
+    <header class="appbar">
+      <div class="brand">
+        <span class="brand-mark"><svg class="icon icon-fill" aria-hidden="true"><use href="#i-sparkle"/></svg></span>
+        <span>10VE</span>
+      </div>
+      <span class="appbar-sub">本地高清放大 · 补帧 · 不上传</span>
+    </header>
+
+    <main class="content">
+
+      <!-- A · 空状态 -->
+      <section class="screen empty" data-screen="empty" aria-label="选择视频">
+        <button class="dropzone" id="dropzone" type="button">
+          <span class="drop-icon"><svg class="icon" aria-hidden="true"><use href="#i-film"/></svg></span>
+          <span class="drop-title" id="dropTitle">把视频拖到这里</span>
+          <span class="drop-sub">或 <span class="drop-link">点击选择</span></span>
+        </button>
+        <p class="privacy"><svg class="icon" aria-hidden="true"><use href="#i-lock"/></svg>视频只在这台电脑上处理，不会上传 · 支持常见视频格式</p>
+      </section>
+
+      <!-- B · 已载入 -->
+      <section class="screen loaded" data-screen="loaded" aria-label="选择怎么处理">
+        <div class="file-head">
+          <div class="file-thumb-wrap"><img class="file-thumb" id="fileThumb" alt=""></div>
+          <div class="file-text">
+            <span class="file-name" id="fileName">—</span>
+            <span class="file-meta" id="fileMeta"></span>
+          </div>
+          <button class="btn-change" id="changeFileBtn" type="button">
+            <svg class="icon" aria-hidden="true"><use href="#i-arrow-left"/></svg>换一个
+          </button>
+        </div>
+
+        <div class="loaded-main">
+          <div class="modes">
+            <div class="modes-head">
+              <span class="modes-title" id="modesLabel">选择怎么处理</span>
+              <span class="modes-rec"><svg class="icon" aria-hidden="true"><use href="#i-sparkle"/></svg><span id="recNote">按视频信息推荐「一起做」</span></span>
+            </div>
+            <div class="cards" role="radiogroup" aria-labelledby="modesLabel">
+              <button class="card" type="button" role="radio" aria-checked="false" data-card="clarity">
+                <span class="badge" hidden><svg class="icon" aria-hidden="true"><use href="#i-sparkle"/></svg>推荐</span>
+                <span class="card-icon"><svg class="icon" aria-hidden="true"><use href="#i-clarity"/></svg></span>
+                <span class="card-body">
+                  <span class="card-title">高清放大</span>
+                  <span class="card-desc">画面更大，细节更清楚</span>
+                  <span class="card-result" id="resultClarity">—</span>
+                </span>
+              </button>
+              <button class="card" type="button" role="radio" aria-checked="false" data-card="smoothness">
+                <span class="badge" hidden><svg class="icon" aria-hidden="true"><use href="#i-sparkle"/></svg>推荐</span>
+                <span class="card-icon"><svg class="icon" aria-hidden="true"><use href="#i-smooth"/></svg></span>
+                <span class="card-body">
+                  <span class="card-title">补帧</span>
+                  <span class="card-desc">帧率翻倍，动作更顺滑</span>
+                  <span class="card-result" id="resultSmooth">—</span>
+                </span>
+              </button>
+              <button class="card" type="button" role="radio" aria-checked="true" data-card="both">
+                <span class="badge" hidden><svg class="icon" aria-hidden="true"><use href="#i-sparkle"/></svg>推荐</span>
+                <span class="card-icon"><svg class="icon" aria-hidden="true"><use href="#i-both"/></svg></span>
+                <span class="card-body">
+                  <span class="card-title">一起做</span>
+                  <span class="card-desc">放大画面，同时补帧；慢一些</span>
+                  <span class="card-result" id="resultBoth">—</span>
+                </span>
+              </button>
+            </div>
+          </div>
+
+          <div class="config" role="group" aria-label="处理选项">
+            <div class="config-row" id="upscaleRow">
+              <label class="config-label" for="clarityModel">放大模型</label>
+              <div class="select-wrap config-select">
+                <select id="clarityModel"></select>
+                <svg class="icon chevron" aria-hidden="true"><use href="#i-chevron"/></svg>
+              </div>
+              <span class="config-hint" id="upscaleHint"></span>
+            </div>
+
+            <div class="config-row" id="interpRow">
+              <label class="config-label" for="interpModel">补帧方案</label>
+              <div class="select-wrap config-select">
+                <select id="interpModel"></select>
+                <svg class="icon chevron" aria-hidden="true"><use href="#i-chevron"/></svg>
+              </div>
+              <span class="config-hint" id="interpHint"></span>
+            </div>
+
+            <div class="config-row" id="presetRow">
+              <label class="config-label" for="presetSelect">预设</label>
+              <div class="select-wrap config-select">
+                <select id="presetSelect"></select>
+                <svg class="icon chevron" aria-hidden="true"><use href="#i-chevron"/></svg>
+              </div>
+              <span class="config-hint"></span>
+              <div class="config-actions">
+                <button class="btn btn-secondary btn-sm" id="savePresetBtn" type="button" title="把当前这一整套选择存成预设，下次点一下就用">另存为…</button>
+                <button class="btn btn-ghost btn-sm btn-danger-text" id="deletePresetBtn" type="button" hidden>删除</button>
+              </div>
+            </div>
+
+            <div class="config-row config-save" id="presetSaveRow" hidden>
+              <label class="config-label" for="presetNameInput">名称</label>
+              <input class="input" id="presetNameInput" type="text" maxlength="12" placeholder="给预设起个名字" aria-label="预设名称">
+              <span class="config-hint"></span>
+              <div class="config-actions">
+                <button class="btn btn-primary btn-sm" id="presetSaveConfirm" type="button">保存</button>
+                <button class="btn btn-ghost btn-sm" id="presetSaveCancel" type="button">取消</button>
+              </div>
+            </div>
+          </div>
+
+          <div class="start-wrap">
+            <button class="btn btn-primary btn-start" id="startBtn" type="button">开始</button>
+            <span class="out-summary" id="outSummary">—</span>
+          </div>
+        </div>
+      </section>
+
+      <!-- C · 处理中 -->
+      <section class="screen processing" data-screen="processing" aria-label="正在处理">
+        <div class="proc-head">
+          <span class="proc-status">
+            <span class="pulse-dot" aria-hidden="true"></span>
+            <span id="procStage" aria-live="polite">正在准备…</span>
+          </span>
+          <button class="btn-cancel" id="cancelBtn" type="button">取消</button>
+        </div>
+
+        <div class="preview">
+          <img id="previewImg" alt="正在处理的画面">
+          <span class="preview-chip">画面预览</span>
+          <div class="paused-overlay" aria-hidden="true">
+            <span class="paused-badge"><svg class="icon"><use href="#i-pause"/></svg></span>
+          </div>
+        </div>
+
+        <div class="progress-zone">
+          <div class="progress-track" id="progressTrack" role="progressbar" aria-label="处理进度" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
+            <div class="progress-fill" id="progressFill"></div>
+          </div>
+          <div class="progress-info">
+            <span id="procEta">正在读取视频信息…</span>
+            <span class="progress-pct" id="procPct">0%</span>
+          </div>
+        </div>
+
+        <div class="proc-actions">
+          <button class="btn btn-secondary pause-btn" id="pauseBtn" type="button" data-mode="pause">
+            <svg class="icon" aria-hidden="true"><use href="#i-pause"/></svg><span>暂停</span>
+          </button>
+        </div>
+      </section>
+
+      <!-- D · 完成 -->
+      <section class="screen done" data-screen="done" aria-label="处理完成">
+        <div class="done-head">
+          <span class="done-check"><svg class="icon" aria-hidden="true"><use href="#i-check"/></svg></span>
+          <div class="done-titles">
+            <h1 class="done-title">处理好了</h1>
+            <div class="done-sub" id="doneSub">—</div>
+          </div>
+          <button class="btn-change" id="doneChangeFileBtn" type="button">
+            <svg class="icon" aria-hidden="true"><use href="#i-arrow-left"/></svg>换一个
+          </button>
+        </div>
+
+        <div class="compare" id="compare" role="slider" tabindex="0" aria-label="原片与处理后对比"
+             aria-valuemin="0" aria-valuemax="100" aria-valuenow="50">
+          <div class="compare-after-wrap"><img id="compareAfter" alt="处理后"></div>
+          <img class="compare-before" id="compareBefore" alt="原片">
+          <div class="compare-loading" id="compareLoading">正在生成对比画面…</div>
+          <span class="compare-divider" aria-hidden="true"></span>
+          <span class="compare-tag left" id="tagBefore">原片</span>
+          <span class="compare-tag right" id="tagAfter">处理后</span>
+          <span class="compare-handle" aria-hidden="true"><svg class="icon"><use href="#i-compare"/></svg></span>
+        </div>
+
+        <div class="done-actions">
+          <button class="btn btn-primary btn-compact" id="openFolderBtn" type="button">
+            <svg class="icon" aria-hidden="true"><use href="#i-folder"/></svg>打开所在文件夹
+          </button>
+          <button class="btn btn-secondary" id="againBtn" type="button">
+            <svg class="icon" aria-hidden="true"><use href="#i-again"/></svg>再做一次
+          </button>
+          <button class="btn btn-secondary" id="switchPlanBtn" type="button">
+            <svg class="icon" aria-hidden="true"><use href="#i-swap"/></svg>换个方案
+          </button>
+        </div>
+
+        <div class="recent" id="recentSection" hidden>
+          <div class="recent-head"><span>最近处理</span></div>
+          <div class="recent-list" id="recentList"></div>
+        </div>
+      </section>
+
+    </main>
+
+    <!-- 右下角齿轮 -->
+    <button class="gear" id="gearBtn" type="button" aria-label="更多设置" aria-controls="sheet" aria-expanded="false">
+      <svg class="icon" aria-hidden="true"><use href="#i-gear"/></svg>
+    </button>
+
+    <!-- 轻提示 -->
+    <div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+    <!-- 更多设置 Sheet -->
+    <div class="scrim" id="scrim"></div>
+    <aside class="sheet" id="sheet" aria-label="更多设置" aria-hidden="true" inert>
+      <header class="sheet-head">
+        <h2>更多设置</h2>
+        <button class="icon-btn" id="sheetClose" type="button" aria-label="关闭">
+          <svg class="icon" aria-hidden="true"><use href="#i-x"/></svg>
+        </button>
+      </header>
+
+      <div class="sheet-body">
+        <p class="sheet-note">放大模型、补帧方案和预设在载入视频后的页面里选择。</p>
+
+        <div class="field-grid">
+          <div class="field">
+            <span class="label" id="qualityLabel">输出质量</span>
+            <div class="seg" id="qualitySeg" role="radiogroup" aria-labelledby="qualityLabel">
+              <button type="button" role="radio" data-quality="standard" aria-checked="false">标准</button>
+              <button type="button" role="radio" data-quality="high" aria-checked="true" class="is-on">高</button>
+              <button type="button" role="radio" data-quality="max" aria-checked="false">极高</button>
+            </div>
+            <p class="help">越高越清晰，文件也越大。</p>
+          </div>
+          <div class="field">
+            <span class="label" id="speedLabel">处理速度</span>
+            <div class="seg" id="speedSeg" role="radiogroup" aria-labelledby="speedLabel">
+              <button type="button" role="radio" data-speed="auto" aria-checked="true" class="is-on">自动</button>
+              <button type="button" role="radio" data-speed="faster" aria-checked="false">更快</button>
+              <button type="button" role="radio" data-speed="better" aria-checked="false">更好</button>
+            </div>
+            <p class="help">更快省时间，更好更精细。</p>
+          </div>
+        </div>
+
+        <div class="field">
+          <span class="label">保存位置</span>
+          <div class="path-row">
+            <span class="path-box" id="outDir">与原视频放在一起</span>
+            <button class="btn btn-secondary btn-sm" id="changeDirBtn" type="button">更改…</button>
+            <button class="btn btn-ghost btn-sm" id="resetDirBtn" type="button" hidden>默认</button>
+          </div>
+          <p class="help">原视频不会被改动，结果另存为 MP4。</p>
+        </div>
+
+        <div class="field">
+          <span class="label" id="themeLabel">外观</span>
+          <div class="seg" id="themeSeg" role="radiogroup" aria-labelledby="themeLabel">
+            <button type="button" role="radio" data-theme-option="light" aria-checked="true" class="is-on">浅色</button>
+            <button type="button" role="radio" data-theme-option="dark" aria-checked="false">深色</button>
+          </div>
+        </div>
+
+        <hr class="divider">
+
+        <div class="field">
+          <span class="label">硬件加速</span>
+          <div class="info-box" id="hwInfo">
+            <svg class="icon" aria-hidden="true"><use href="#i-zap"/></svg>
+            <span>推理：显卡（DirectML） · 编码：自动（优先显卡）</span>
+          </div>
+          <p class="help">默认用显卡处理；只有显卡不支持时才自动改用 CPU。导出格式为 MP4。</p>
+        </div>
+      </div>
+    </aside>
+
+  </div>
+
+  <script src="app.js"></script>
+</body>
+</html>

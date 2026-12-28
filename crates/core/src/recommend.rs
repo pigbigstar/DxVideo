@@ -109,7 +109,8 @@ pub fn recommend(media: &MediaInfo, hint: ContentHint, catalog: &Catalog) -> Rec
     }
 }
 
-/// 按内容提示挑一个「已验证」的超分模型；实拍模型未就绪时回退到当前可用的。
+/// 按内容提示挑一个「已验证」的超分模型；Auto 默认用通用实拍模型（兼容面最广），
+/// 指定「动漫」时优先动漫模型；目标模型未就绪时回退到当前可用的。
 pub fn suggest_upscale_model(catalog: &Catalog, hint: ContentHint) -> Option<String> {
     let verified = catalog.verified(ModelKind::Upscale);
     let by_id = |id: &str| verified.iter().find(|m| m.id == id).map(|m| m.id.clone());
@@ -120,7 +121,7 @@ pub fn suggest_upscale_model(catalog: &Catalog, hint: ContentHint) -> Option<Str
         ContentHint::LiveAction => by_id("span-4x-nomos8k")
             .or_else(|| by_id("realesrgan-x4plus"))
             .or_else(|| verified.first().map(|m| m.id.clone())),
-        ContentHint::Auto => by_id("esrgan-x4plus-anime")
+        ContentHint::Auto => by_id("realesrgan-x4plus")
             .or_else(|| verified.first().map(|m| m.id.clone())),
     }
 }
@@ -161,7 +162,7 @@ mod tests {
         let r = recommend(&media(1280, 720, 30.0, None), ContentHint::Auto, &c);
         assert_eq!(r.card, Card::Both);
         assert!(r.needs_clarity && r.needs_smoothness);
-        assert_eq!(r.suggested_upscale_model.as_deref(), Some("esrgan-x4plus-anime"));
+        assert_eq!(r.suggested_upscale_model.as_deref(), Some("realesrgan-x4plus"));
         assert_eq!(r.suggested_interp_model.as_deref(), Some("rife-4.26"));
         assert_eq!(r.target_fps, Some(60.0));
     }
@@ -210,7 +211,7 @@ mod tests {
         );
         assert_eq!(
             suggest_upscale_model(&c, ContentHint::Auto).as_deref(),
-            Some("esrgan-x4plus-anime")
+            Some("realesrgan-x4plus")
         );
     }
 

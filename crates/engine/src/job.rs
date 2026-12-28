@@ -31,6 +31,9 @@ pub struct PipelineJob {
     pub interp: Option<InterpModelConfig>,
     pub crf: u8,
     pub encoder_preset: String,
+    /// 视频编码器：auto（默认优先显卡）/ h264_nvenc / h264_qsv / h264_amf / libx264。
+    #[serde(default = "default_video_encoder")]
+    pub video_encoder: String,
     pub audio_mode: AudioMode,
     /// 切镜阈值：相邻帧低分辨率平均绝对差 ≥ 该值时不插帧，直接复制当前帧。
     pub scene_cut_threshold: f32,
@@ -38,8 +41,16 @@ pub struct PipelineJob {
     pub max_frames: Option<u64>,
 }
 
+fn default_video_encoder() -> String {
+    "auto".into()
+}
+
 impl PipelineJob {
     pub fn validate(&self) -> Result<(), String> {
+        let enc = crate::encoder::normalize_requested(&self.video_encoder);
+        if !crate::encoder::KNOWN_ENCODERS.contains(&enc.as_str()) {
+            return Err(format!("未知的视频编码器：{}", self.video_encoder));
+        }
         if self.upscale.is_none() && self.interp.is_none() {
             return Err("没有选择任何增强步骤".into());
         }
@@ -113,6 +124,7 @@ mod tests {
             interp: None,
             crf: 18,
             encoder_preset: "veryfast".into(),
+            video_encoder: "auto".into(),
             audio_mode: AudioMode::Copy,
             scene_cut_threshold: 20.0,
             max_frames: None,

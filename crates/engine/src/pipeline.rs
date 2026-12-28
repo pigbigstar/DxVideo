@@ -12,6 +12,7 @@ use tenve_inference::scene_mad;
 use tenve_worker::{InitRequest, InterpInit, UpscaleInit, WorkerClient, WorkerConfig, WorkerError};
 
 use crate::control::Control;
+use crate::encoder::{amf_quality, nvenc_preset, qsv_preset, resolve_video_encoder};
 use crate::error::{EngineError, EngineResult};
 use crate::job::{PipelineJob, RunPaths};
 use crate::probe::probe;
@@ -31,6 +32,9 @@ pub struct RunSummary {
     pub scene_cuts: u64,
     pub worker_restarts: u32,
     pub elapsed_secs: f64,
+    /// 实际使用的视频编码器（auto 解析后的结果，例如 h264_nvenc / libx264）。
+    #[serde(default)]
+    pub video_encoder: String,
     pub input_media: MediaInfo,
 }
 
@@ -188,9 +192,10 @@ pub fn run_pipeline(
     let mut dec_guard = ChildGuard(Some(dec));
     let mut dec_out = BufReader::with_capacity(1 << 20, dec_stdout);
 
-    // 编码进程：stdin rawvideo → libx264 mp4（+ 原文件音轨）
+    // 编码进程：stdin rawvideo → H.264 / MP4（+ 原文件音轨）；默认优先显卡编码
     let audio_plan = audio_plan(job.audio_mode, &media);
-    let enc_args = encoder_args(job, &media, ow, oh, out_fps, audio_plan);
+    let video_encoder = resolve_video_encoder(&paths.ffmpeg, &job.video_encoder);
+    let enc_args = encoder_args(job, &media, ow, oh, out_fps, audio_plan, &video_encoder);
     let mut ecmd = Command::new(&paths.ffmpeg);
     ecmd.args(&enc_args)
         .stdin(Stdio::piped())
@@ -438,6 +443,7 @@ pub fn run_pipeline(
         scene_cuts,
         worker_restarts,
         elapsed_secs: elapsed,
+        video_encoder,
         input_media: media,
     })
 }
@@ -643,6 +649,7 @@ fn encoder_args(
     oh: usize,
     out_fps: f64,
     audio: Option<AudioPlan>,
+    video_encoder: &str,
 ) -> Vec<OsString> {
     let mut a: Vec<OsString> = Vec::new();
     macro_rules! push {
@@ -680,12 +687,49 @@ fn encoder_args(
         push!("-map_metadata");
         push!("1");
     }
-    push!("-c:v");
-    push!("libx264");
-    push!("-preset");
-    a.push(OsString::from(&job.encoder_preset));
-    push!("-crf");
-    a.push(OsString::from(job.crf.to_string()));
+    let crf = job.crf.to_string();
+    match video_encoder {
+        "h264_nvenc" => {
+            push!("-c:v");
+            push!("h264_nvenc");
+            push!("-preset");
+            push!(nvenc_preset(&job.encoder_preset));
+            push!("-rc");
+            push!("vbr");
+            push!("-cq");
+            a.push(OsString::from(crf));
+            push!("-b:v");
+            push!("0");
+        }
+        "h264_qsv" => {
+            push!("-c:v");
+            push!("h264_qsv");
+            push!("-preset");
+            push!(qsv_preset(&job.encoder_preset));
+            push!("-global_quality");
+            a.push(OsString::from(crf));
+        }
+        "h264_amf" => {
+            push!("-c:v");
+            push!("h264_amf");
+            push!("-quality");
+            push!(amf_quality(&job.encoder_preset));
+            push!("-rc");
+            push!("cqp");
+            push!("-qp_i");
+            a.push(OsString::from(crf.clone()));
+            push!("-qp_p");
+            a.push(OsString::from(crf));
+        }
+        _ => {
+            push!("-c:v");
+            push!("libx264");
+            push!("-preset");
+            a.push(OsString::from(&job.encoder_preset));
+            push!("-crf");
+            a.push(OsString::from(crf));
+        }
+    }
     push!("-pix_fmt");
     push!("yuv420p");
     if ow % 2 != 0 || oh % 2 != 0 {
@@ -781,9 +825,10 @@ pub(crate) fn encoder_args_for_test(
     ow: usize,
     oh: usize,
     fps: f64,
+    video_encoder: &str,
 ) -> Vec<String> {
     let plan = audio_plan(job.audio_mode, media);
-    encoder_args(job, media, ow, oh, fps, plan)
+    encoder_args(job, media, ow, oh, fps, plan, video_encoder)
         .into_iter()
         .map(|s| s.to_string_lossy().into_owned())
         .collect()
@@ -820,6 +865,7 @@ mod tests {
             interp: None,
             crf: 18,
             encoder_preset: "veryfast".into(),
+            video_encoder: "auto".into(),
             audio_mode,
             scene_cut_threshold: 20.0,
             max_frames: None,
@@ -840,7 +886,7 @@ mod tests {
     fn encoder_args_include_audio_copy_and_faststart() {
         let j = job(AudioMode::Copy);
         let m = media(Some("aac"));
-        let args = encoder_args_for_test(&j, &m, 2560, 1440, 30.0);
+        let args = encoder_args_for_test(&j, &m, 2560, 1440, 30.0, "libx264");
         let s = args.join(" ");
         assert!(s.contains("-s 2560x1440 -r 30.000000 -i - -i D:/in/clip.mp4"));
         assert!(s.contains("-map 0:v:0 -map 1:a?"));
@@ -853,13 +899,13 @@ mod tests {
     #[test]
     fn encoder_args_transcode_aac_for_pcm_and_skip_audio_when_none() {
         let j = job(AudioMode::Copy);
-        let args = encoder_args_for_test(&j, &media(Some("pcm_s16le")), 1280, 720, 60.0);
+        let args = encoder_args_for_test(&j, &media(Some("pcm_s16le")), 1280, 720, 60.0, "libx264");
         let s = args.join(" ");
         assert!(s.contains("-c:a aac -b:a 192k"));
         assert!(s.contains("-r 60.000000"));
 
         let j = job(AudioMode::None);
-        let args = encoder_args_for_test(&j, &media(Some("aac")), 1280, 720, 30.0);
+        let args = encoder_args_for_test(&j, &media(Some("aac")), 1280, 720, 30.0, "libx264");
         let s = args.join(" ");
         assert!(!s.contains(" -i D:/in/clip.mp4"));
         assert!(!s.contains("-map 1:a?"));
@@ -867,9 +913,27 @@ mod tests {
     }
 
     #[test]
+    fn hardware_encoder_args_use_quality_mapping() {
+        let j = job(AudioMode::None);
+        let m = media(None);
+        let nv = encoder_args_for_test(&j, &m, 1920, 1080, 60.0, "h264_nvenc").join(" ");
+        assert!(nv.contains("-c:v h264_nvenc -preset p3 -rc vbr -cq 18 -b:v 0 -pix_fmt yuv420p"));
+        assert!(!nv.contains("-crf"));
+        let qsv = encoder_args_for_test(&j, &m, 1920, 1080, 30.0, "h264_qsv").join(" ");
+        assert!(qsv.contains("-c:v h264_qsv -preset veryfast -global_quality 18"));
+        let amf = encoder_args_for_test(&j, &m, 1920, 1080, 30.0, "h264_amf").join(" ");
+        assert!(amf.contains("-c:v h264_amf -quality speed -rc cqp -qp_i 18 -qp_p 18"));
+        // 所有编码器都保持 MP4 需要的 yuv420p 与 faststart
+        for args in [nv, qsv, amf] {
+            assert!(args.contains("-pix_fmt yuv420p"));
+            assert!(args.contains("-movflags +faststart"));
+        }
+    }
+
+    #[test]
     fn odd_output_dimensions_get_even_padding_filter() {
         let j = job(AudioMode::None);
-        let args = encoder_args_for_test(&j, &media(None), 1281, 721, 30.0);
+        let args = encoder_args_for_test(&j, &media(None), 1281, 721, 30.0, "libx264");
         let s = args.join(" ");
         assert!(s.contains("-vf pad=ceil(iw/2)*2:ceil(ih/2)*2"));
     }

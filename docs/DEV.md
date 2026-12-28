@@ -43,10 +43,12 @@ feat(core): add preset schema with built-in presets
 | Rust | `C:\Users\zxc\.cargo\bin` | 默认 host 是 msvc，但本机无 MSVC 链接器且无管理员权限；`rust-toolchain.toml` 已把本仓库固定到 `stable-x86_64-pc-windows-gnu` |
 | MinGW | `D:\tools\w64devkit\w64devkit\bin` | 便携 gcc 16.2；构建前放到 PATH 最前；已补一个空 `libgcc_eh.a` 占位 |
 | 构建脚本 | `scripts/build.sh` / `scripts/test.sh` | 自动设置 PATH 与工具链，仓库根目录执行 |
+| 桌面构建 | `scripts/build-desktop.sh` / `scripts/run-desktop.sh` | `build-desktop.sh` 先出 workspace 再出 `apps/desktop/target/release/tenve-desktop.exe`（并把 `10ve-worker.exe` 放到旁边）；`run-desktop.sh` 是开发启动（自动指向仓库内模型/运行库） |
 | ORT 运行时 | `docs/poc/cache/ort-runtime/`（gitignored） | `onnxruntime.dll` + `DirectML.dll`；开发时用 `--runtime` 指向，正式安装放 `%LOCALAPPDATA%\10VE\runtime\` |
 | ffmpeg / ffprobe | 系统 PATH（n7.1.1） | 开发机已有；命令行用 `--ffmpeg` / `--ffprobe` 或环境变量覆盖。上游 RVE 目录只有 ffmpeg 没有 ffprobe，不要混用 |
 | Python | 3.13.14（本机） | 只用于模型导出/对照脚本，不是运行依赖；已装 torch 2.16.0+cpu、spandrel 0.4.2、onnx、onnxruntime-directml、onnxconverter-common、ncnn |
-| Node / npm | v22.23.4 / 10.9.9 | 前端构建（P2 起） |
+| Node / npm | v22.23.4 / 10.9.9 | 只用于自测脚本（`apps/desktop/tests/e2e.mjs`），界面本身是纯静态 HTML/CSS/JS，无 npm 构建 |
+| Tauri / WebView2 | tauri 2.13（GNU 工具链可编） | 桌面应用在 `apps/desktop/`（自带 `[workspace]`，不参与根 workspace）；本机 WebView2 运行时 159.x 已装 |
 | 模型资产（开发） | `docs/poc/cache/`（gitignored） | `esrgan_x4plus_anime_fp16.onnx`、`esrgan_x4plus_fp16.onnx`、`rife/rife426.onnx` 等；用 `--models-dir docs/poc/cache` |
 | 模型资产（正式） | `%LOCALAPPDATA%\10VE\models\` | 与 catalog 的 `file` 相对路径一致 |
 | 参考安装 | `C:\Program Files (x86)\REAL Video Enhancer` | 上游 2.4.1 只读参考，不修改 |
@@ -64,8 +66,14 @@ crates/
   worker/      tenve-worker    协议 + 客户端 + 二进制 10ve-worker
   engine/      tenve-engine    probe、output、control、progress、pipeline
   cli/         tenve-cli       二进制 10ve-cli
+apps/desktop/               tenve-desktop    Tauri 2 桌面应用（独立 [workspace]）
+  src/main.rs               全部 Tauri 命令：bootstrap / pick_video / probe_video / compare_images /
+                            start_run / pause_run / resume_run / cancel_run / settings / presets / recent …
+  ui/                       界面（index.html + app.css + app.js，window.__TAURI__ 直接调用，无打包步骤）
+  capabilities/default.json 允许主窗口使用的核心权限
+  tests/e2e.mjs             端到端自测（驱动真实 exe + WebView2 远程调试）
 models/catalog.json         9 个模型（3 个 verified：x4plus / x4plus-anime / rife-4.26）
-scripts/build.sh, test.sh   构建与回归
+scripts/build.sh, test.sh   构建与回归；build-desktop.sh / run-desktop.sh 桌面应用
 docs/p1/P1-report.md        P1 验收报告（实测数据与复现命令）
 spikes/ort-poc/             P0 遗留 POC，仅作参考，不参与 workspace 构建
 ```
@@ -87,12 +95,29 @@ $B run "$C/sample_720p30.mp4" --card both --out "$C/out.mp4" \
 - `--json`：最终结果 JSON 到 stdout；`--json-progress`：进度按 JSON 行写 stderr。
 - 环境变量：`10VE_FFMPEG`、`10VE_FFPROBE`、`10VE_ORT_DLL`、`10VE_MODELS_DIR`、`10VE_WORKER`、`10VE_DATA_DIR`。
 - 设置文件：`%LOCALAPPDATA%\10VE\settings.json`（目前命令行只读，以后界面写）。
+- `--encoder <auto|nvenc|qsv|amf|x264>`：视频编码器，默认 `auto`（依次探测 NVENC → QSV → AMF，都不行回退 libx264）。导出始终 MP4。
 - **QA 钩子（不写进帮助，仅供验收脚本）**：`--qa-cancel-after-ms N`、`--qa-pause-after-ms N`、`--qa-resume-after-ms N`；用于验证取消清理半成品、暂停/继续。
 - 手工下载测试：`cargo test -p tenve-inference download_local_http -- --ignored --nocapture`（需要 python 与 curl）。
 
-## 8. 已知约束与下一步
+## 8. 桌面应用（P2）
+
+```bash
+bash scripts/build-desktop.sh          # 产物 apps/desktop/target/release/tenve-desktop.exe
+bash scripts/run-desktop.sh            # 开发方式启动（仓库内模型/运行库）；可带视频路径参数
+apps/desktop/target/release/tenve-desktop.exe "D://Videos//a.mp4"   # 正式方式：也可把视频拖到 exe 上
+node apps/desktop/tests/e2e.mjs        # 端到端自测（约 1 分钟，27 项断言 + 截图）
+```
+
+- 界面文件改动**要重新 `cargo build --release`**（Tauri 把 `ui/` 内嵌进 exe，没有热更新）。
+- 数据目录默认 `%LOCALAPPDATA%\10VE\`：`models/`（按 catalog 的 `file` 相对路径放）、`runtime/onnxruntime.dll`+`DirectML.dll`、`settings.json`、`presets.json`、`tasks.json`、`cache/`（对比帧临时文件）。
+- 运行时路径解析顺序：环境变量（`10VE_MODELS_DIR` / `10VE_ORT_DLL` / `10VE_WORKER` / `10VE_FFMPEG` / `10VE_FFPROBE` / `10VE_DATA_DIR`）→ settings → exe 同目录（`models/`、`onnxruntime.dll`、`10ve-worker.exe`）→ 常见安装位置（`%ProgramFiles%\FFmpeg`）→ 数据目录默认值 → PATH。
+- 推理固定走显卡（DirectML）；视频编码默认 `auto`（NVENC/QSV/AMF 优先），界面“更多设置 → 硬件加速”显示实际结果。
+- 自测脚本说明：它用 WebView2 远程调试（`--remote-debugging-port`）驱动界面；在受限的自动化会话里 Chromium 渲染进程沙箱起不来（窗口白屏），所以测试默认带 `--no-sandbox` 启动；**正常双击启动不需要该参数**。若在普通桌面会话里运行想要更贴近真实，可设 `TENVE_WV2_ARGS=""`。
+
+## 9. 已知约束与下一步
 
 - 推理 worker 是独立进程；别在 CLI 运行中手动结束它（除非是在测崩溃恢复）。
 - 单帧请求超时默认 180s；`--timeout` 可调。取消/暂停在帧边界生效（通常 1 秒内）。
-- Tauri 2 在 Windows 官方只支持 MSVC；P2 第一件事是验证 GNU 能否编译，不行就找用户决策（UAC 安装 Build Tools 或改壳方案）。
-- 前端设计验收：先做静态 HTML 原型让用户确认观感，再接真实引擎。
+- Tauri 2 官方只写 MSVC，但实测 GNU 工具链可编可跑（`bundle.active=false`，不出安装包；打包放 P4）。
+- 界面是纯静态文件，不做 npm 构建；改完 `ui/` 记得重编 exe。
+- 前端设计先经过静态原型（`prototype/`）确认观感，再落到 `apps/desktop/ui/` 接真实引擎。

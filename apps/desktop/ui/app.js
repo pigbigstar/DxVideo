@@ -1,0 +1,982 @@
+/* ============================================================
+   10VE · 桌面应用前端（Tauri 2，纯静态页，无打包步骤）
+   与 prototype/ 的界面稿一致，接真实引擎命令与事件。
+   ============================================================ */
+(() => {
+  'use strict';
+
+  const $ = (s, r = document) => r.querySelector(s);
+  const $$ = (s, r = document) => Array.from(r.querySelectorAll(s));
+
+  const tauri = window.__TAURI__;
+  if (!tauri) {
+    const t = document.getElementById('dropTitle');
+    if (t) t.textContent = '请通过 10VE 桌面应用打开';
+    return;
+  }
+  const { invoke } = tauri.core;
+  const { listen } = tauri.event;
+
+  /* ---------- 静态对照表（与 models/catalog.json / DESIGN.md 对齐） ---------- */
+  const CARD_NAME = { clarity: '高清放大', smoothness: '补帧', both: '一起做' };
+  const CARD_STAGE = {
+    clarity: '正在高清放大',
+    smoothness: '正在补帧',
+    both: '正在高清放大、补帧',
+  };
+  const UPSCALE_LABELS = {
+    'realesrgan-x4plus': '实拍通用 · 4×',
+    'esrgan-x4plus-anime': '动漫高清 · 4×',
+    'openproteus-2x': '老片修复 · 2×',
+    'span-4x-nomos8k': '实拍快速 · 4×',
+    'animejanai-v3-sharp-2x': '动漫锐利 · 2×',
+    'deh264': '去压缩块 · 保持原大小',
+    'drunet': '通用降噪 · 保持原大小',
+  };
+  const INTERP_LABELS = {
+    'rife-4.26': '质量优先 · 动作自然',
+    'rife-4.22-lite': '速度优先 · 更快',
+  };
+  const STAGE_LABEL = {
+    preparing: '正在准备…',
+    upscaling: '正在高清放大',
+    interpolating: '正在补帧',
+    upscaling_and_interpolating: '正在高清放大、补帧',
+    finalizing: '正在保存…',
+    done: '完成',
+  };
+
+  /* ---------- 应用状态 ---------- */
+  const app = {
+    boot: null,
+    ready: false,
+    screen: 'empty',
+    file: null,
+    cfg: {
+      card: 'both',
+      upscaleModel: 'auto',
+      interpModel: 'auto',
+      quality: 'high',
+      speed: 'auto',
+      outDir: '',
+      presetId: 'builtin-both',
+    },
+    sheetOpen: false,
+    running: false,
+    paused: false,
+    cancelling: false,
+    phase: 'preparing',
+    lastProgress: null,
+    lastRun: null,
+    currentOutput: '',
+  };
+
+  /* ---------- DOM ---------- */
+  const screens = $$('.screen');
+  const dropzone = $('#dropzone');
+  const dropTitle = $('#dropTitle');
+  const fileThumb = $('#fileThumb');
+  const fileNameEl = $('#fileName');
+  const fileMetaEl = $('#fileMeta');
+  const cards = $$('.card');
+  const recNote = $('#recNote');
+  const startBtn = $('#startBtn');
+  const outSummary = $('#outSummary');
+  const changeFileBtn = $('#changeFileBtn');
+  const doneChangeFileBtn = $('#doneChangeFileBtn');
+  const procScreen = $('.screen[data-screen="processing"]');
+  const procStage = $('#procStage');
+  const previewImg = $('#previewImg');
+  const progressFill = $('#progressFill');
+  const progressTrack = $('#progressTrack');
+  const procEta = $('#procEta');
+  const procPct = $('#procPct');
+  const pauseBtn = $('#pauseBtn');
+  const cancelBtn = $('#cancelBtn');
+  const doneSub = $('#doneSub');
+  const compare = $('#compare');
+  const compareBefore = $('#compareBefore');
+  const compareAfter = $('#compareAfter');
+  const compareLoading = $('#compareLoading');
+  const tagBefore = $('#tagBefore');
+  const tagAfter = $('#tagAfter');
+  const openFolderBtn = $('#openFolderBtn');
+  const againBtn = $('#againBtn');
+  const switchPlanBtn = $('#switchPlanBtn');
+  const recentSection = $('#recentSection');
+  const recentList = $('#recentList');
+  const gearBtn = $('#gearBtn');
+  const sheet = $('#sheet');
+  const scrim = $('#scrim');
+  const sheetClose = $('#sheetClose');
+  const toastEl = $('#toast');
+
+  const el = {
+    resultClarity: $('#resultClarity'),
+    resultSmooth: $('#resultSmooth'),
+    resultBoth: $('#resultBoth'),
+    upscaleRow: $('#upscaleRow'),
+    interpRow: $('#interpRow'),
+    upscaleHint: $('#upscaleHint'),
+    interpHint: $('#interpHint'),
+    clarityModel: $('#clarityModel'),
+    interpModel: $('#interpModel'),
+    qualitySeg: $('#qualitySeg'),
+    speedSeg: $('#speedSeg'),
+    themeSeg: $('#themeSeg'),
+    outDir: $('#outDir'),
+    changeDirBtn: $('#changeDirBtn'),
+    resetDirBtn: $('#resetDirBtn'),
+    hwInfo: $('#hwInfo'),
+    presetSelect: $('#presetSelect'),
+    savePresetBtn: $('#savePresetBtn'),
+    deletePresetBtn: $('#deletePresetBtn'),
+    presetSaveRow: $('#presetSaveRow'),
+    presetNameInput: $('#presetNameInput'),
+    presetSaveConfirm: $('#presetSaveConfirm'),
+    presetSaveCancel: $('#presetSaveCancel'),
+  };
+
+  /* ---------- 小工具 ---------- */
+  function fmtFps(f) {
+    if (!Number.isFinite(f)) return '—';
+    return Math.abs(f - Math.round(f)) < 0.01 ? String(Math.round(f)) : String(Number(f.toFixed(2)));
+  }
+
+  function fmtDuration(sec) {
+    const s = Math.max(0, Math.round(sec || 0));
+    if (s < 60) return s + ' 秒';
+    const m = Math.floor(s / 60);
+    const r = s % 60;
+    if (m >= 60) return `${Math.floor(m / 60)} 小时 ${m % 60} 分`;
+    return r ? `${m} 分 ${String(r).padStart(2, '0')} 秒` : `${m} 分钟`;
+  }
+
+  function fmtRemain(sec) {
+    if (sec === null || sec === undefined || !Number.isFinite(sec)) return null;
+    const s = Math.max(0, Math.ceil(sec));
+    if (s <= 0) return '马上就好';
+    if (s < 60) return s + ' 秒';
+    return Math.floor(s / 60) + ' 分 ' + (s % 60) + ' 秒';
+  }
+
+  function formatRelative(unixSecs) {
+    const now = Math.floor(Date.now() / 1000);
+    const diff = Math.max(0, now - unixSecs);
+    if (diff < 60) return '刚刚';
+    if (diff < 3600) return Math.floor(diff / 60) + ' 分钟前';
+    if (diff < 86400) return Math.floor(diff / 3600) + ' 小时前';
+    if (diff < 172800) return '昨天';
+    const d = new Date(unixSecs * 1000);
+    return `${d.getMonth() + 1} 月 ${d.getDate()} 日`;
+  }
+
+  function escapeHtml(s) {
+    return String(s).replace(/[&<>"']/g, (c) => ({
+      '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;',
+    })[c]);
+  }
+
+  let toastTimer = 0;
+  function toast(msg, ms = 2600) {
+    toastEl.textContent = msg;
+    toastEl.classList.add('show');
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => toastEl.classList.remove('show'), ms);
+  }
+
+  function modelScale(id) {
+    if (id === 'auto') {
+      const models = app.boot ? app.boot.models : [];
+      const auto = models.find((m) => m.kind === 'upscale' && m.id === 'realesrgan-x4plus' && m.ready)
+        || models.find((m) => m.kind === 'upscale' && m.ready);
+      return auto && auto.scale ? auto.scale : 4;
+    }
+    const m = (app.boot ? app.boot.models : []).find((x) => x.id === id);
+    return m && m.scale ? m.scale : 4;
+  }
+
+  function outSize(scale) {
+    const f = app.file;
+    return { w: f.width * scale, h: f.height * scale };
+  }
+
+  function hasUpscale() { return app.cfg.card !== 'smoothness'; }
+  function hasInterp() { return app.cfg.card !== 'clarity'; }
+
+  /* ---------- 主题 ---------- */
+  function applyTheme(t) {
+    const dark = t === 'dark';
+    document.documentElement.dataset.theme = dark ? 'dark' : 'light';
+    $$('button', el.themeSeg).forEach((b) => {
+      const on = b.dataset.themeOption === (dark ? 'dark' : 'light');
+      b.classList.toggle('is-on', on);
+      b.setAttribute('aria-checked', String(on));
+    });
+  }
+
+  function initTheme() {
+    let saved = '';
+    try { saved = localStorage.getItem('10ve-theme') || ''; } catch (_) { /* noop */ }
+    if (!saved) {
+      saved = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+    }
+    applyTheme(saved);
+  }
+
+  function setTheme(t) {
+    applyTheme(t);
+    try { localStorage.setItem('10ve-theme', t); } catch (_) { /* noop */ }
+  }
+
+  /* ---------- 屏幕切换 ---------- */
+  function setScreen(name) {
+    app.screen = name;
+    if (name !== 'loaded') showPresetSave(false);
+    screens.forEach((s) => s.classList.toggle('is-active', s.dataset.screen === name));
+    if (name === 'loaded') renderLoaded();
+    if (name === 'done' && app.lastRun) renderDone(app.lastRun);
+  }
+
+  function renderLoaded() {
+    if (!app.file) return;
+    if (app.file.thumb) fileThumb.src = app.file.thumb;
+    else fileThumb.removeAttribute('src');
+    fileNameEl.textContent = app.file.name;
+    fileMetaEl.textContent = app.file.meta;
+    renderAll();
+  }
+
+  /* ---------- 已载入页渲染 ---------- */
+  function renderAll() {
+    renderCards();
+    renderConfig();
+    renderSheet();
+    rebuildPresetOptions();
+  }
+
+  function renderCards() {
+    cards.forEach((c) => {
+      const on = c.dataset.card === app.cfg.card;
+      c.classList.toggle('is-selected', on);
+      c.setAttribute('aria-checked', String(on));
+    });
+    if (!app.file) return;
+    const f = app.file;
+    const scale = modelScale(app.cfg.upscaleModel);
+    const o = outSize(scale);
+    const fpsOut = fmtFps(f.fps * 2);
+
+    el.resultClarity.textContent = scale === 1
+      ? `${f.width}×${f.height}（保持原大小）`
+      : `${f.width}×${f.height} → ${o.w}×${o.h}`;
+    el.resultSmooth.textContent = `${fmtFps(f.fps)} 帧 → ${fpsOut} 帧`;
+    el.resultBoth.textContent = `${o.w}×${o.h} · ${fpsOut} 帧`;
+
+    // 推荐角标与推荐说明
+    const recCard = f.recommendation ? f.recommendation.card : '';
+    cards.forEach((c) => {
+      const badge = c.querySelector('.badge');
+      if (badge) badge.hidden = c.dataset.card !== recCard;
+    });
+    recNote.textContent = recCard
+      ? `按视频信息推荐「${CARD_NAME[recCard]}」`
+      : '按视频信息推荐';
+
+    outSummary.textContent = outSummaryText();
+  }
+
+  function outSummaryText() {
+    const f = app.file;
+    if (!f) return '';
+    const up = hasUpscale();
+    const ip = hasInterp();
+    const o = outSize(modelScale(app.cfg.upscaleModel));
+    const dims = up ? `${o.w}×${o.h}` : `${f.width}×${f.height}`;
+    const fps = fmtFps(ip ? f.fps * 2 : f.fps);
+    return `输出 ${dims} · ${fps} 帧 · MP4`;
+  }
+
+  function ensureOption(select, value) {
+    return Array.from(select.options).some((o) => o.value === value) ? value : 'auto';
+  }
+
+  function renderConfig() {
+    el.upscaleRow.hidden = !hasUpscale();
+    el.interpRow.hidden = !hasInterp();
+
+    app.cfg.upscaleModel = ensureOption(el.clarityModel, app.cfg.upscaleModel);
+    app.cfg.interpModel = ensureOption(el.interpModel, app.cfg.interpModel);
+    el.clarityModel.value = app.cfg.upscaleModel;
+    el.interpModel.value = app.cfg.interpModel;
+
+    const f = app.file;
+    if (f) {
+      const scale = modelScale(app.cfg.upscaleModel);
+      const o = outSize(scale);
+      el.upscaleHint.textContent = scale === 1
+        ? `保持 ${f.width}×${f.height}，只修复画质`
+        : `输出 ${o.w}×${o.h}`;
+      el.interpHint.textContent = `${fmtFps(f.fps)} 帧 → ${fmtFps(f.fps * 2)} 帧`;
+    }
+  }
+
+  function renderSheet() {
+    const c = app.cfg;
+    $$('button', el.qualitySeg).forEach((b) => {
+      const on = b.dataset.quality === c.quality;
+      b.classList.toggle('is-on', on);
+      b.setAttribute('aria-checked', String(on));
+    });
+    $$('button', el.speedSeg).forEach((b) => {
+      const on = b.dataset.speed === c.speed;
+      b.classList.toggle('is-on', on);
+      b.setAttribute('aria-checked', String(on));
+    });
+    el.outDir.textContent = c.outDir || '与原视频放在一起';
+    el.resetDirBtn.hidden = !c.outDir;
+  }
+
+  function renderHw() {
+    resolveHardwareInfo();
+  }
+
+  async function resolveHardwareInfo() {
+    if (!app.boot) return;
+    const enc = app.boot.encoder;
+    const span = el.hwInfo.querySelector('span');
+    const text = `推理：${enc.inferenceLabel} · 编码：${enc.label}`;
+    if (span) span.textContent = text;
+    el.hwInfo.title = enc.hardware
+      ? `已检测到显卡编码器：${enc.resolved}`
+      : '未检测到可用的显卡编码器，将使用 CPU 编码';
+  }
+
+  /* ---------- 预设 ---------- */
+  function refreshPresetId() {
+    const c = app.cfg;
+    const clean = c.upscaleModel === 'auto' && c.interpModel === 'auto'
+      && c.quality === 'high' && c.speed === 'auto';
+    c.presetId = clean ? 'builtin-' + c.card : 'custom';
+  }
+
+  function userPresetById(id) {
+    return app.boot.userPresets.find((p) => p.id === id);
+  }
+
+  function rebuildPresetOptions() {
+    const sel = el.presetSelect;
+    const list = app.boot.builtinPresets.map((p) => ({ id: p.id, name: `${p.name}（内置）` }));
+    if (app.cfg.presetId === 'custom') list.push({ id: 'custom', name: '自定义设置' });
+    app.boot.userPresets.forEach((p) => list.push({ id: p.id, name: p.name }));
+    sel.innerHTML = '';
+    list.forEach((o) => {
+      const op = document.createElement('option');
+      op.value = o.id;
+      op.textContent = o.name;
+      sel.appendChild(op);
+    });
+    sel.value = app.cfg.presetId;
+    const isUser = !!userPresetById(app.cfg.presetId);
+    el.deletePresetBtn.hidden = !isUser;
+  }
+
+  function selectCard(card) {
+    if (app.cfg.card === card) return;
+    app.cfg.card = card;
+    refreshPresetId();
+    renderAll();
+  }
+
+  function changeCfg(patch) {
+    Object.assign(app.cfg, patch);
+    refreshPresetId();
+    renderAll();
+  }
+
+  function showPresetSave(show) {
+    el.presetSaveRow.hidden = !show;
+    if (show) {
+      el.presetNameInput.value = '';
+      el.presetNameInput.classList.remove('is-error');
+      el.presetNameInput.placeholder = '给预设起个名字';
+      el.presetNameInput.focus({ preventScroll: true });
+    }
+  }
+
+  async function savePreset() {
+    const input = el.presetNameInput;
+    const name = input.value.trim();
+    const builtinNames = app.boot.builtinPresets.map((p) => p.name);
+    const taken = builtinNames.includes(name) || app.boot.userPresets.some((p) => p.name === name);
+    if (!name || taken) {
+      input.classList.add('is-error');
+      input.value = '';
+      input.placeholder = !name ? '先起个名字' : '已经有同名的预设了';
+      input.focus({ preventScroll: true });
+      return;
+    }
+    try {
+      const list = await invoke('save_preset', {
+        req: {
+          name,
+          card: app.cfg.card,
+          upscaleModel: app.cfg.upscaleModel,
+          interpModel: app.cfg.interpModel,
+          quality: app.cfg.quality,
+          speed: app.cfg.speed,
+        },
+      });
+      app.boot.userPresets = list;
+      const saved = list.find((p) => p.name === name);
+      if (saved) app.cfg.presetId = saved.id;
+      showPresetSave(false);
+      renderAll();
+      toast(`已保存为预设「${name}」`);
+    } catch (e) {
+      const msg = String(e);
+      if (msg.includes('同名')) {
+        input.classList.add('is-error');
+        input.value = '';
+        input.placeholder = '已经有同名的预设了';
+        input.focus({ preventScroll: true });
+      } else {
+        toast(msg, 3600);
+      }
+    }
+  }
+
+  async function deletePreset() {
+    const id = app.cfg.presetId;
+    const p = userPresetById(id);
+    if (!p) return;
+    try {
+      app.boot.userPresets = await invoke('delete_preset', { id });
+      refreshPresetId();
+      renderAll();
+      toast(`已删除预设「${p.name}」`);
+    } catch (e) {
+      toast(String(e), 3200);
+    }
+  }
+
+  /* ---------- 文件选择 / 探测 ---------- */
+  async function pickVideo() {
+    if (app.running) { toast('正在处理中，结束或取消后再换视频。'); return; }
+    try {
+      const path = await invoke('pick_video');
+      if (path) openFile(path);
+    } catch (e) {
+      toast(String(e));
+    }
+  }
+
+  async function openFile(path) {
+    if (!path) return;
+    if (app.running) { toast('正在处理中，结束或取消后再换视频。'); return; }
+    setScreen('empty');
+    dropzone.disabled = true;
+    dropTitle.textContent = '正在读取视频…';
+    try {
+      const v = await invoke('probe_video', { path });
+      app.file = v;
+      app.cfg.card = v.recommendation && v.recommendation.card ? v.recommendation.card : 'both';
+      app.cfg.upscaleModel = 'auto';
+      app.cfg.interpModel = 'auto';
+      refreshPresetId();
+      setScreen('loaded');
+    } catch (e) {
+      toast(String(e), 3600);
+    } finally {
+      dropzone.disabled = false;
+      dropTitle.textContent = '把视频拖到这里';
+    }
+  }
+
+  /* ---------- 处理流程 ---------- */
+  function resetProcUI() {
+    progressFill.style.width = '0%';
+    progressTrack.setAttribute('aria-valuenow', '0');
+    procPct.textContent = '0%';
+    procStage.textContent = '正在准备…';
+    procEta.textContent = '正在读取视频信息…';
+    procScreen.classList.remove('is-paused');
+    pauseBtn.disabled = false;
+    pauseBtn.dataset.mode = 'pause';
+    pauseBtn.innerHTML = '<svg class="icon" aria-hidden="true"><use href="#i-pause"/></svg><span>暂停</span>';
+    cancelBtn.disabled = false;
+    cancelBtn.textContent = '取消';
+    if (app.file && app.file.thumb) previewImg.src = app.file.thumb;
+    else previewImg.removeAttribute('src');
+  }
+
+  function updateProcUI(p) {
+    if (!p) return;
+    const finalizing = p.stage === 'finalizing' || p.stage === 'done';
+    const paused = app.paused && !finalizing;
+
+    if (app.cancelling) {
+      procStage.textContent = '正在取消…';
+    } else if (paused) {
+      procStage.textContent = '已暂停';
+    } else {
+      procStage.textContent = STAGE_LABEL[p.stage] || CARD_STAGE[app.cfg.card] || '正在处理…';
+    }
+    procScreen.classList.toggle('is-paused', paused);
+
+    const pct = p.stage === 'done' ? 100 : Math.min(99, Math.floor((p.fraction || 0) * 100));
+    progressFill.style.width = (p.stage === 'done' ? 100 : (p.fraction || 0) * 100).toFixed(2) + '%';
+    progressTrack.setAttribute('aria-valuenow', String(pct));
+    procPct.textContent = pct + '%';
+
+    if (app.cancelling) {
+      procEta.textContent = '正在收尾，请稍等…';
+    } else if (paused) {
+      procEta.textContent = '点「继续」接着处理';
+    } else if (p.stage === 'done') {
+      procEta.textContent = '完成了';
+    } else if (finalizing) {
+      procEta.textContent = '马上就好';
+    } else {
+      const remain = fmtRemain(p.eta_secs);
+      procEta.textContent = remain ? '还剩 ' + remain : '正在估算剩余时间…';
+    }
+
+    pauseBtn.disabled = finalizing || app.cancelling;
+    cancelBtn.disabled = app.cancelling;
+    const mode = paused ? 'play' : 'pause';
+    if (pauseBtn.dataset.mode !== mode) {
+      pauseBtn.dataset.mode = mode;
+      pauseBtn.innerHTML = mode === 'play'
+        ? '<svg class="icon" aria-hidden="true"><use href="#i-play"/></svg><span>继续</span>'
+        : '<svg class="icon" aria-hidden="true"><use href="#i-pause"/></svg><span>暂停</span>';
+    }
+  }
+
+  async function startProcessing() {
+    if (!app.file || app.running) return;
+    if (app.sheetOpen) openSheet(false, { silent: true });
+    showPresetSave(false);
+    app.running = true;
+    app.paused = false;
+    app.cancelling = false;
+    app.lastProgress = null;
+    app.lastRun = null;
+    resetProcUI();
+    setScreen('processing');
+    try {
+      const res = await invoke('start_run', {
+        req: {
+          input: app.file.path,
+          card: app.cfg.card,
+          upscaleModel: app.cfg.upscaleModel,
+          interpModel: app.cfg.interpModel,
+          quality: app.cfg.quality,
+          speed: app.cfg.speed,
+          outputDir: app.cfg.outDir || null,
+          presetId: app.cfg.presetId && app.cfg.presetId.startsWith('user-') ? app.cfg.presetId : null,
+        },
+      });
+      app.currentOutput = res.outputPath;
+    } catch (e) {
+      app.running = false;
+      setScreen('loaded');
+      toast(String(e), 4200);
+    }
+  }
+
+  async function onPauseClick() {
+    if (!app.running || app.cancelling) return;
+    if (app.lastProgress && (app.lastProgress.stage === 'finalizing' || app.lastProgress.stage === 'done')) return;
+    try {
+      if (app.paused) {
+        await invoke('resume_run');
+        app.paused = false;
+      } else {
+        await invoke('pause_run');
+        app.paused = true;
+      }
+    } catch (e) {
+      toast(String(e));
+    }
+    updateProcUI(app.lastProgress || { stage: 'preparing', fraction: 0 });
+  }
+
+  async function onCancelClick() {
+    if (!app.running || app.cancelling) return;
+    app.cancelling = true;
+    updateProcUI(app.lastProgress || { stage: 'preparing', fraction: 0 });
+    try {
+      await invoke('cancel_run');
+    } catch (e) {
+      app.cancelling = false;
+      toast(String(e));
+    }
+  }
+
+  /* ---------- 完成页 ---------- */
+  function renderDone(run) {
+    if (!run) return;
+    const meta = `${run.outputWidth}×${run.outputHeight} · ${fmtFps(run.outputFps)} 帧`;
+    doneSub.textContent = `${run.outputName} · ${meta} · 用时 ${fmtDuration(run.elapsedSecs)}${run.hardwareEncode ? ' · 显卡加速' : ''}`;
+    doneSub.title = run.videoEncoderLabel || '';
+    setComparePos(0.5);
+  }
+
+  function chooseCompareTime() {
+    const f = app.file;
+    if (!f) return 0;
+    return f.durationSecs > 2 ? 1 : 0;
+  }
+
+  async function loadCompare(run) {
+    if (!app.file || !run) return;
+    compareBefore.removeAttribute('src');
+    compareAfter.removeAttribute('src');
+    compareLoading.classList.remove('is-hidden');
+    try {
+      const imgs = await invoke('compare_images', {
+        input: app.file.path,
+        output: run.outputPath,
+        time: chooseCompareTime(),
+      });
+      compareBefore.src = imgs.before;
+      compareAfter.src = imgs.after;
+    } catch (e) {
+      console.warn('compare images failed:', e);
+    }
+    compareLoading.classList.add('is-hidden');
+  }
+
+  let comparePos = 0.5;
+  function setComparePos(p) {
+    comparePos = Math.max(0, Math.min(1, p));
+    compare.style.setProperty('--pos', (comparePos * 100).toFixed(2) + '%');
+    compare.setAttribute('aria-valuenow', String(Math.round(comparePos * 100)));
+    tagBefore.style.opacity = comparePos < 0.16 ? '0' : '1';
+    tagAfter.style.opacity = comparePos > 0.84 ? '0' : '1';
+  }
+
+  async function refreshRecent() {
+    try {
+      const items = await invoke('recent');
+      renderRecent(items);
+    } catch (e) {
+      console.warn(e);
+    }
+  }
+
+  function renderRecent(items) {
+    recentList.innerHTML = '';
+    if (!items || !items.length) {
+      recentSection.hidden = true;
+      return;
+    }
+    recentSection.hidden = false;
+    items.slice(0, 3).forEach((it) => {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'recent-item';
+      btn.innerHTML = '<span class="recent-thumb recent-thumb-empty"><svg class="icon" aria-hidden="true"><use href="#i-film"/></svg></span>'
+        + '<span class="recent-text"><span class="recent-name"></span><span class="recent-meta"></span></span>'
+        + '<span class="recent-side">已完成<svg class="icon" aria-hidden="true"><use href="#i-folder"/></svg></span>';
+      btn.querySelector('.recent-name').textContent = it.outputName;
+      btn.querySelector('.recent-meta').textContent = `来自 ${it.inputName} · ${formatRelative(it.updatedAt)}`;
+      btn.addEventListener('click', () => {
+        invoke('open_in_folder', { path: it.outputPath }).catch((e) => toast(String(e)));
+      });
+      recentList.appendChild(btn);
+    });
+  }
+
+  /* ---------- 事件监听 ---------- */
+  async function wireTauriEvents() {
+    await listen('run-progress', (e) => {
+      if (!app.running) return;
+      app.lastProgress = e.payload;
+      updateProcUI(e.payload);
+    });
+    await listen('run-done', async (e) => {
+      const run = e.payload;
+      app.running = false;
+      app.paused = false;
+      app.cancelling = false;
+      app.lastRun = run;
+      app.currentOutput = run.outputPath;
+      setScreen('done');
+      await loadCompare(run);
+      refreshRecent();
+    });
+    await listen('run-error', (e) => {
+      app.running = false;
+      app.paused = false;
+      app.cancelling = false;
+      setScreen('loaded');
+      toast((e.payload && e.payload.message) || '这个视频处理失败了，换个方案试试。', 4200);
+    });
+    await listen('run-cancelled', () => {
+      app.running = false;
+      app.paused = false;
+      app.cancelling = false;
+      setScreen('loaded');
+      toast('已取消，没有生成文件。');
+    });
+  }
+
+  /* ---------- Sheet ---------- */
+  let lastFocus = null;
+  function openSheet(open, opts = {}) {
+    if (app.sheetOpen === open) return;
+    const { silent = false } = opts;
+    app.sheetOpen = open;
+    sheet.classList.toggle('open', open);
+    scrim.classList.toggle('open', open);
+    sheet.inert = !open;
+    sheet.setAttribute('aria-hidden', String(!open));
+    gearBtn.setAttribute('aria-expanded', String(open));
+    if (open) {
+      if (!silent) {
+        lastFocus = document.activeElement;
+        sheetClose.focus({ preventScroll: true });
+      }
+    } else if (!silent) {
+      const target = lastFocus && document.contains(lastFocus) ? lastFocus : gearBtn;
+      target.focus({ preventScroll: true });
+    }
+  }
+
+  function persistSettings(patch) {
+    invoke('update_settings', { patch }).catch((e) => console.warn('save settings failed:', e));
+  }
+
+  /* ---------- 初始化与事件绑定 ---------- */
+  function populateModels() {
+    const models = app.boot.models || [];
+    const up = models.filter((m) => m.kind === 'upscale' && m.ready);
+    const ip = models.filter((m) => m.kind === 'interp' && m.ready);
+
+    el.clarityModel.innerHTML = '<option value="auto">自动（按画面推荐）</option>'
+      + up.map((m) => `<option value="${escapeHtml(m.id)}">${escapeHtml(UPSCALE_LABELS[m.id] || m.name)}</option>`).join('');
+    el.interpModel.innerHTML = '<option value="auto">自动（推荐）</option>'
+      + ip.map((m) => `<option value="${escapeHtml(m.id)}">${escapeHtml(INTERP_LABELS[m.id] || m.name)}</option>`).join('');
+  }
+
+  function bindEvents() {
+    dropzone.addEventListener('click', pickVideo);
+    changeFileBtn.addEventListener('click', () => setScreen('empty'));
+    doneChangeFileBtn.addEventListener('click', () => setScreen('empty'));
+    startBtn.addEventListener('click', startProcessing);
+    pauseBtn.addEventListener('click', onPauseClick);
+    cancelBtn.addEventListener('click', onCancelClick);
+
+    cards.forEach((c) => c.addEventListener('click', () => selectCard(c.dataset.card)));
+    el.clarityModel.addEventListener('change', () => changeCfg({ upscaleModel: el.clarityModel.value }));
+    el.interpModel.addEventListener('change', () => changeCfg({ interpModel: el.interpModel.value }));
+
+    el.qualitySeg.addEventListener('click', (e) => {
+      const b = e.target.closest('button[data-quality]');
+      if (!b || b.disabled) return;
+      changeCfg({ quality: b.dataset.quality });
+      persistSettings({ quality: b.dataset.quality });
+    });
+    el.speedSeg.addEventListener('click', (e) => {
+      const b = e.target.closest('button[data-speed]');
+      if (!b || b.disabled) return;
+      changeCfg({ speed: b.dataset.speed });
+      persistSettings({ speed: b.dataset.speed });
+    });
+    el.themeSeg.addEventListener('click', (e) => {
+      const b = e.target.closest('button[data-theme-option]');
+      if (!b || b.disabled) return;
+      setTheme(b.dataset.themeOption);
+    });
+
+    el.changeDirBtn.addEventListener('click', async () => {
+      try {
+        const dir = await invoke('pick_folder', { current: app.cfg.outDir || null });
+        if (!dir) return;
+        app.cfg.outDir = dir;
+        renderSheet();
+        persistSettings({ outputDir: dir });
+      } catch (e) {
+        toast(String(e));
+      }
+    });
+    el.resetDirBtn.addEventListener('click', () => {
+      app.cfg.outDir = '';
+      renderSheet();
+      persistSettings({ outputDir: '' });
+    });
+
+    // 预设
+    el.savePresetBtn.addEventListener('click', () => showPresetSave(true));
+    el.presetSaveCancel.addEventListener('click', () => showPresetSave(false));
+    el.presetSaveConfirm.addEventListener('click', savePreset);
+    el.presetNameInput.addEventListener('input', () => {
+      el.presetNameInput.classList.remove('is-error');
+      el.presetNameInput.placeholder = '给预设起个名字';
+    });
+    el.presetNameInput.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') { e.preventDefault(); savePreset(); }
+      else if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); showPresetSave(false); }
+    });
+    el.deletePresetBtn.addEventListener('click', deletePreset);
+    el.presetSelect.addEventListener('change', () => {
+      const id = el.presetSelect.value;
+      if (id === 'custom') return;
+      const builtin = app.boot.builtinPresets.find((p) => p.id === id);
+      if (builtin) {
+        app.cfg.card = builtin.card;
+        app.cfg.upscaleModel = 'auto';
+        app.cfg.interpModel = 'auto';
+        app.cfg.quality = 'high';
+        app.cfg.speed = 'auto';
+        app.cfg.presetId = id;
+        renderAll();
+        return;
+      }
+      const p = userPresetById(id);
+      if (p) {
+        app.cfg.card = p.card;
+        app.cfg.upscaleModel = p.upscaleModel || 'auto';
+        app.cfg.interpModel = p.interpModel || 'auto';
+        app.cfg.quality = p.quality || 'high';
+        app.cfg.speed = p.speed || 'auto';
+        app.cfg.presetId = p.id;
+        renderAll();
+      }
+    });
+
+    // 完成页按钮
+    openFolderBtn.addEventListener('click', () => {
+      const path = (app.lastRun && app.lastRun.outputPath) || app.currentOutput;
+      if (path) invoke('open_in_folder', { path }).catch((e) => toast(String(e)));
+      else toast('还没有生成文件。');
+    });
+    againBtn.addEventListener('click', startProcessing);
+    switchPlanBtn.addEventListener('click', () => setScreen('loaded'));
+
+    // 对比滑块（Pointer Events + 键盘）
+    let dragId = null;
+    const moveCompare = (clientX) => {
+      const r = compare.getBoundingClientRect();
+      if (r.width > 0) setComparePos((clientX - r.left) / r.width);
+    };
+    compare.addEventListener('pointerdown', (e) => {
+      dragId = e.pointerId;
+      try { compare.setPointerCapture(e.pointerId); } catch (_) { /* noop */ }
+      compare.classList.add('is-dragging');
+      moveCompare(e.clientX);
+      e.preventDefault();
+    });
+    compare.addEventListener('pointermove', (e) => {
+      if (dragId === e.pointerId) moveCompare(e.clientX);
+    });
+    const endDrag = (e) => {
+      if (dragId !== e.pointerId) return;
+      dragId = null;
+      compare.classList.remove('is-dragging');
+    };
+    compare.addEventListener('pointerup', endDrag);
+    compare.addEventListener('pointercancel', endDrag);
+    compare.addEventListener('keydown', (e) => {
+      const step = e.shiftKey ? 0.1 : 0.04;
+      let handled = true;
+      if (e.key === 'ArrowLeft') setComparePos(comparePos - step);
+      else if (e.key === 'ArrowRight') setComparePos(comparePos + step);
+      else if (e.key === 'Home') setComparePos(0);
+      else if (e.key === 'End') setComparePos(1);
+      else handled = false;
+      if (handled) e.preventDefault();
+    });
+
+    // Sheet
+    gearBtn.addEventListener('click', () => openSheet(!app.sheetOpen));
+    sheetClose.addEventListener('click', () => openSheet(false));
+    scrim.addEventListener('click', () => openSheet(false));
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape' && app.sheetOpen) {
+        e.preventDefault();
+        openSheet(false);
+      }
+    });
+
+    // 单选组方向键（卡片 / 分段控件）
+    $$('[role="radiogroup"]').forEach((group) => {
+      group.addEventListener('keydown', (e) => {
+        const back = e.key === 'ArrowLeft' || e.key === 'ArrowUp';
+        const fwd = e.key === 'ArrowRight' || e.key === 'ArrowDown';
+        if (!back && !fwd) return;
+        const btns = $$('[role="radio"]', group).filter((b) => !b.disabled);
+        const idx = btns.indexOf(document.activeElement);
+        if (idx < 0) return;
+        e.preventDefault();
+        const next = btns[(idx + (back ? -1 : 1) + btns.length) % btns.length];
+        next.focus();
+        next.click();
+      });
+    });
+
+    // 阻止浏览器默认的拖放导航
+    window.addEventListener('dragover', (e) => e.preventDefault());
+    window.addEventListener('drop', (e) => e.preventDefault());
+  }
+
+  async function setupDragDrop() {
+    try {
+      const webview = tauri.webview && tauri.webview.getCurrentWebview
+        ? tauri.webview.getCurrentWebview()
+        : null;
+      if (!webview || !webview.onDragDropEvent) return;
+      await webview.onDragDropEvent((event) => {
+        const p = event.payload || {};
+        const type = String(p.type || '').toLowerCase();
+        if (type === 'enter' || type === 'over') {
+          if (app.screen === 'empty') dropzone.classList.add('is-dragging');
+        } else if (type === 'leave') {
+          dropzone.classList.remove('is-dragging');
+        } else if (type === 'drop') {
+          dropzone.classList.remove('is-dragging');
+          const list = p.paths || [];
+          if (list.length) openFile(list[0]);
+        }
+      });
+    } catch (e) {
+      console.warn('drag-drop event unavailable:', e);
+    }
+  }
+
+  async function init() {
+    initTheme();
+    bindEvents();
+    try {
+      app.boot = await invoke('bootstrap');
+    } catch (e) {
+      dropTitle.textContent = '启动失败，请重新打开应用';
+      toast(String(e), 4200);
+      return;
+    }
+    populateModels();
+
+    // 应用上次记住的设置
+    const s = app.boot.settings || {};
+    app.cfg.quality = s.quality || 'high';
+    app.cfg.speed = s.speed || 'auto';
+    app.cfg.outDir = s.outputDir || '';
+    refreshPresetId();
+
+    renderRecent(app.boot.recent || []);
+    renderHw();
+    renderAll();
+    setScreen('empty');
+
+    await wireTauriEvents();
+    await setupDragDrop();
+    app.ready = true;
+
+    // 通过“打开方式”/命令行/把视频拖到图标上启动时，直接载入该视频
+    if (app.boot.startupFile) openFile(app.boot.startupFile);
+  }
+
+  init();
+})();

@@ -31,3 +31,6 @@ docs/poc/cache/
 !.vscode/settings.json
 .DS_Store
 Thumbs.db
+
+# Tauri 生成
+apps/desktop/gen/

@@ -15,8 +15,9 @@ use tenve_core::{
     Catalog, ContentHint, MediaInfo, Preset, PresetStore, Recommendation, Settings,
 };
 use tenve_engine::{
-    probe, resolve_output_path, run_pipeline, Control, EngineError, InterpModelConfig,
-    PipelineJob, Progress, RunPaths, RunSummary, Stage, UpscaleModelConfig,
+    encoder_display_zh, probe, resolve_output_path, resolve_video_encoder, run_pipeline, Control,
+    EngineError, InterpModelConfig, PipelineJob, Progress, RunPaths, RunSummary, Stage,
+    UpscaleModelConfig,
 };
 use tenve_inference::{
     download_model, ensure_model, import_model, model_status, ModelFileState,
@@ -111,7 +112,7 @@ fn real_main() -> i32 {
 
 fn print_help() {
     println!(
-        "10VE — 让视频更清楚、更流畅（命令行 P1 版）
+        "10VE — 本地高清放大 / 补帧（命令行版）
 
 用法：10ve-cli <命令> [参数]
 
@@ -125,14 +126,17 @@ fn print_help() {
   doctor                           检查 ffmpeg / 运行库 / worker / 模型
 
 run 常用选项：
-  --card <clarity|smoothness|both>  直接指定「更清楚 / 更流畅 / 两个都要」
+  --card <clarity|smoothness|both>  直接指定「高清放大 / 补帧 / 一起做」
   --preset <id>                    使用指定预设（内置或用户预设）
   --content <auto|anime|live>      画面内容提示（影响超分模型选择）
   --out <文件>                     指定输出文件（已存在则拒绝覆盖）
   --out-dir <目录>                 指定输出目录（默认同输入目录或设置里的 output_dir）
   --audio <copy|aac|none>          覆盖音频处理方式
   --crf <0-51>                     覆盖编码质量（越小越清晰、文件越大）
-  --encoder-preset <档位>          覆盖 x264 速度档（如 veryfast / medium）
+  --encoder-preset <档位>          覆盖编码速度档（如 veryfast / medium）
+  --encoder <auto|nvenc|qsv|amf|x264>
+                                   视频编码器；默认 auto：优先显卡（NVENC/QSV/AMF），
+                                   不可用时自动回退 CPU（x264）；导出始终为 MP4
   --tile <像素>                    覆盖超分分块大小（调试/显存不足时用）
   --max-frames <N>                 只处理前 N 个输入帧（冒烟测试）
   --dry-run                        只打印方案，不处理
@@ -368,6 +372,7 @@ struct RunOpts {
     audio: Option<String>,
     crf: Option<u8>,
     enc_preset: Option<String>,
+    encoder: Option<String>,
     tile: Option<u32>,
     max_frames: Option<u64>,
     timeout: Option<u64>,
@@ -403,6 +408,7 @@ fn parse_run_opts(args: &[String]) -> Result<RunOpts, Fail> {
                     )
                 }
                 "--encoder-preset" => o.enc_preset = Some(val(args, &mut i, a)?),
+                "--encoder" => o.encoder = Some(val(args, &mut i, a)?),
                 "--tile" => {
                     o.tile = Some(
                         val(args, &mut i, a)?
@@ -476,9 +482,9 @@ fn parse_run_opts(args: &[String]) -> Result<RunOpts, Fail> {
 
 fn parse_card(s: &str) -> Result<Card, Fail> {
     match s.to_ascii_lowercase().as_str() {
-        "clarity" | "clear" | "更清楚" => Ok(Card::Clarity),
-        "smoothness" | "smooth" | "更流畅" => Ok(Card::Smoothness),
-        "both" | "两个都要" => Ok(Card::Both),
+        "clarity" | "clear" | "更清楚" | "高清放大" => Ok(Card::Clarity),
+        "smoothness" | "smooth" | "更流畅" | "补帧" => Ok(Card::Smoothness),
+        "both" | "两个都要" | "一起做" => Ok(Card::Both),
         _ => Err(Fail::Usage(format!(
             "未知卡片「{s}」，可选 clarity / smoothness / both"
         ))),
@@ -568,7 +574,7 @@ fn build_plan(
     }
     if let Some(t) = o.tile {
         if !preset.uses_upscale() {
-            return Err(Fail::Usage("当前方案不含「更清楚」步骤，--tile 无效".into()));
+            return Err(Fail::Usage("当前方案不含「高清放大」步骤，--tile 无效".into()));
         }
         preset.tile_override = Some(t);
     }
@@ -646,6 +652,7 @@ fn build_plan(
         interp,
         crf: preset.crf,
         encoder_preset: preset.encoder_preset.clone(),
+        video_encoder: o.encoder.clone().unwrap_or_else(|| preset.video_encoder.clone()),
         audio_mode: preset.audio_mode,
         scene_cut_threshold: preset.scene_cut_threshold,
         max_frames: o.max_frames,
@@ -705,7 +712,7 @@ fn print_plan(p: &RunPlan, catalog: &Catalog) {
             .get(&u.id)
             .map(|s| s.name.as_str())
             .unwrap_or(&u.id);
-        println!("      更清楚｜{name} ×{} · 分块 {}", u.scale, u.tile);
+        println!("      高清放大｜{name} ×{} · 分块 {}", u.scale, u.tile);
     }
     if let Some(i) = &p.job.interp {
         let name = catalog
@@ -713,17 +720,18 @@ fn print_plan(p: &RunPlan, catalog: &Catalog) {
             .map(|s| s.name.as_str())
             .unwrap_or(&i.id);
         println!(
-            "      更流畅｜{name} · 帧率 ×{} → {:.2} 帧/秒",
+            "      补帧｜{name} · 帧率 ×{} → {:.2} 帧/秒",
             i.fps_multiplier, p.output_fps
         );
     }
     println!("输出  {}", p.output.display());
     println!(
-        "      尺寸 {}×{} · 预计 {} 帧 · 质量 crf {} · 编码 {} · 音频 {}",
+        "      尺寸 {}×{} · 预计 {} 帧 · 质量 crf {} · 编码 {}（{}） · 格式 MP4 · 音频 {}",
         p.output_width,
         p.output_height,
         p.output_frames_est,
         p.preset.crf,
+        p.preset.video_encoder,
         p.preset.encoder_preset,
         audio_text(p.preset.audio_mode)
     );
@@ -901,6 +909,9 @@ fn print_summary(s: &RunSummary, plan: &RunPlan) {
         "结果  {}×{} · {:.2} 帧/秒 · 共 {} 帧（输入 {} 帧）",
         s.output_width, s.output_height, s.output_fps, s.output_frames, s.input_frames
     );
+    if !s.video_encoder.is_empty() {
+        println!("编码  {}", encoder_display_zh(&s.video_encoder));
+    }
     println!(
         "耗时  {}（{:.1} 输出帧/秒）",
         fmt_duration(s.elapsed_secs),
@@ -1172,6 +1183,10 @@ fn cmd_doctor(args: &[String], settings: &Settings) -> Result<(), Fail> {
         );
     }
     println!("  设备序号  {}（DirectML：0 通常是独显）", ctx.device_id);
+    if ff.is_ok() {
+        let enc = resolve_video_encoder(&ctx.ffmpeg, "auto");
+        println!("  视频编码  {}（默认 auto）", encoder_display_zh(&enc));
+    }
     let catalog = Catalog::builtin().map_err(|e| Fail::Msg(e.to_string()))?;
     println!("  模型目录  {}", ctx.models_dir.display());
     for m in &catalog.models {

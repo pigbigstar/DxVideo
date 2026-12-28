@@ -15,10 +15,10 @@ impl Stage {
     pub fn label_zh(self) -> &'static str {
         match self {
             Stage::Preparing => "准备中",
-            Stage::Upscaling => "正在让画面更清楚",
-            Stage::Interpolating => "正在让动作更流畅",
-            Stage::UpscalingAndInterpolating => "正在让画面又清楚又流畅",
-            Stage::Finalizing => "正在收尾",
+            Stage::Upscaling => "正在高清放大",
+            Stage::Interpolating => "正在补帧",
+            Stage::UpscalingAndInterpolating => "正在高清放大、补帧",
+            Stage::Finalizing => "正在保存…",
             Stage::Done => "完成",
         }
     }

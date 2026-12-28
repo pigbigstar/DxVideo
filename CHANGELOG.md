@@ -2,17 +2,32 @@
 
 格式参考 Keep a Changelog；版本号遵循语义化版本。
 
-## [Unreleased]（P2 界面进行中）
+## [Unreleased]（P2 界面 / 桌面应用进行中）
 
 ### Added
+- **Tauri 2 桌面应用** `apps/desktop/`（`tenve-desktop.exe`）：接真实引擎跑通 空 → 已载入 → 处理中 → 完成 四态
+  - 界面来自原型（`ui/index.html` + `app.css` + `app.js`，纯静态、无 npm 构建），通过 `window.__TAURI__` 直接调命令
+  - 命令：`bootstrap`（设置/预设/模型状态/最近处理/编码器探测）、`pick_video`、`pick_folder`、`probe_video`（含首帧缩略图与推荐）、`compare_images`、`start_run`、`pause_run`、`resume_run`、`cancel_run`、`update_settings`、`save_preset`、`delete_preset`、`recent`、`open_in_folder`、`open_path`
+  - 事件：`run-progress` / `run-done` / `run-error` / `run-cancelled`；支持拖放视频、命令行/“打开方式”直接载入视频
+  - 自动定位 ffmpeg/ffprobe（环境变量 → 设置 → exe 同目录 → `%ProgramFiles%\FFmpeg` → PATH）
+  - 真实桌面端到端自测 `apps/desktop/tests/e2e.mjs`（驱动真实 exe + WebView2 远程调试）：补帧与高清放大各跑一遍、产物用 ffprobe 核对，27 项断言通过
+- **硬件加速默认走显卡**：
+  - 推理一直走 DirectML（显卡）；**视频编码默认 `auto`**：依次探测 `h264_nvenc` → `h264_qsv` → `h264_amf`，都不可用才回退 `libx264`（本机 3080 实测 NVENC 端到端成功）
+  - `tenve-engine::encoder`：探测（320×240 3 帧试编）、别名归一化、x264 preset → NVENC `p1..p7` / QSV / AMF 质量映射、中文显示名（`encoder_display_zh`）
+  - `PipelineJob.video_encoder`（默认 `auto`）、`RunSummary.video_encoder`；CLI 新增 `--encoder <auto|nvenc|qsv|amf|x264>`；`doctor` 显示实际编码器；界面“更多设置 → 硬件加速”显示推理与编码的实际结果，完成页标注“显卡加速”
+- **导出固定为 MP4**：输出容器 mp4 / `.mp4` 扩展名，H.264 + yuv420p + faststart；音频不兼容时转 AAC
 - P2.0 静态界面稿 `prototype/`（`index.html` + `prototype.css` + `prototype.js` + 2 张演示图）：空 / 已载入 / 处理中 / 完成四态、更多设置 Sheet、浅色与深色主题、对比滑块与预设交互
 - 按用户验收反馈重做已载入页：处理方式直说“高清放大 / 补帧 / 一起做”，同屏可选放大模型、补帧方案与预设（选择 / 另存为 / 重名提示 / 删除），卡片与面板实时显示输出尺寸、帧率与预计时间；“更多设置”收为输出质量、处理速度、保存位置；阶段文案与完成页标签同步更新
 - 原型无头浏览器交互自测扩到 95 项全通过 + 补帧完整流程跑通（**待用户复核验收**）
 - 同步修订 `docs/DESIGN.md`、`docs/PRD.md`（功能直白表述 + 模型/预设入口）
 
+### Changed
+- 阶段文案与完成页标签随“显卡加速”更新：完成页副标题追加“· 显卡加速”；`Stage::Finalizing` → “正在保存…”
+- `docs/DEV.md` 增补桌面应用构建/运行/自测、路径解析顺序与编码器说明
+
 ### 计划
-- 界面稿验收后：验证 Tauri 2 + GNU 构建 → Tauri 2 工程接真实引擎
-- 补齐其余 6 个模型（P4 打包前）
+- P3 打磨：最近处理缩略图、处理中真实帧预览、模型缺失引导、诊断信息
+- 补齐其余 6 个模型（P4 打包前）；P4 打包与 P5 开源
 
 ## [0.1.0] - 2026-12-29（P1 核心）
 
