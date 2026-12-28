@@ -32,7 +32,7 @@
 > 结论：核心链路通过，进入 P2。遗留（不阻塞界面开发）：其余 6 个模型导出与哈希回填、预览帧、模型下载 URL。
 
 **遗留模型清单（P4 打包前必须完成）**：`openproteus-2x`、`span-4x-nomos8k`、`animejanai-v3-sharp-2x`、`deh264`、`drunet`、`rife-4.22-lite`。
-当前已验证 3 个：`realesrgan-x4plus`（实拍）、`esrgan-x4plus-anime`（动漫）、`rife-4.26`（补帧）。
+当前已验证 6 个：`realesrgan-x4plus`（实拍）、`esrgan-x4plus-anime`（动漫）、`span-4x-nomos8k`（实拍快速 4×）、`deh264`（去压缩块 1×）、`rife-4.26`（质量优先补帧）、`rife-4.22-lite`（速度优先补帧）；剩余 3 个（`openproteus-2x`、`animejanai-v3-sharp-2x`、`drunet`）暂未找到公开权重源。
 
 ## P2 · 界面（下一步）
 
@@ -41,7 +41,7 @@
 - [x] Tauri 2 工程 `apps/desktop` + 设计系统 tokens + 基础组件（按 DESIGN.md；界面为纯静态 HTML/CSS/JS）
 - [x] 主屏四态接入真实引擎（probe、推荐、run、进度、取消/暂停、完成对比、预设、设置、最近处理）
 - [x] 硬件加速：推理 DirectML；编码默认显卡（NVENC → QSV → AMF → x264 回退）；导出固定 MP4
-- [x] 桌面端到端自测 `apps/desktop/tests/e2e.mjs`：补帧 + 放大真实跑通，27 项断言；正常双击启动渲染正常（已在 explorer 启动验证）
+- [x] 桌面端到端自测 `apps/desktop/tests/e2e.mjs`：补帧 + 放大真实跑通，34 项断言；正常双击启动渲染正常（已在 explorer 启动验证）
 - 验收：按 DESIGN.md 走查；用户主观验收“好看、好用”（用户已授权自主推进，不再停等）
 
 ## P3 · 打磨（进行中）
@@ -56,11 +56,11 @@
 
 ## P4 · 打包（进行中）
 
-- [x] 绿色版：`scripts/package.sh` → `dist/10VE-0.2.0-win-x64/`（114MB）与 zip（76.5MB），内置 3 个模型 + ORT/DirectML + WebView2Loader + worker + CLI
+- [x] 绿色版：`scripts/package.sh` → `dist/10VE-0.2.0-win-x64/`（146.9MB）与 zip（107.6MB），内置 6 个已验证模型 + ORT/DirectML + WebView2Loader + worker + CLI
 - [x] 绿色版验证：`TENVE_E2E_BUNDLED=1` 模式 e2e 34/34 通过（空数据目录下从 exe 同目录找到模型/运行库/worker）
 - [ ] 安装包（MSI/NSIS）：GNU 工具链 + 无 MSVC，暂缓；首版以绿色版分发
 - [~] 干净环境验证：用空数据目录 + 绿色版模拟通过；尚未在另一台/重装系统上验证
-- [x] 体积核算：解压 114MB（其中模型 68.8MB、ORT+DirectML 39.6MB），zip 76.5MB
+- [x] 体积核算：解压 146.9MB（其中模型 104.4MB、ORT+DirectML 39.6MB），zip 107.6MB
 
 ## P5 · 开源发布（进行中）
 

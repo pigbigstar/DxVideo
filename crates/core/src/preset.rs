@@ -412,7 +412,7 @@ mod tests {
     fn pending_or_wrong_kind_model_is_rejected() {
         let c = Catalog::builtin().unwrap();
         let mut p = preset_for_card(Card::Clarity);
-        p.upscale_model = Some("span-4x-nomos8k".into()); // pending
+        p.upscale_model = Some("openproteus-2x".into()); // pending
         assert!(p.validate(&c).iter().any(|e| e.contains("尚未验证")));
         p.upscale_model = Some("rife-4.26".into()); // interp
         assert!(p.validate(&c).iter().any(|e| e.contains("不是超分模型")));

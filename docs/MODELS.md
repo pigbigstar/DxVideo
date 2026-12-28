@@ -14,9 +14,9 @@
 | 1 | 真人 / 实拍 4× 通用 | Real-ESRGAN x4plus | 4× | RRDB | 慢 | 已验证（ONNX fp16，36.3MB；PyTorch 对照 120dB；DirectML 512 tile **378.3ms**） |
 | 2 | 动漫 / 插画 4× 经典 | Real-ESRGAN x4plus-anime | 4× | RRDB | 快 | 已验证（ONNX fp16，9.3MB，512 tile **119.6ms**，PSNR 57.5dB vs fp32 / 92.4dB vs torch） |
 | 3 | 真人 / 低质片 2× 高画质 | 2x-OpenProteus (SiroSky) | 2× | — | 慢 | 待验证 |
-| 4 | 真人 / 实拍 4× 快速 | 4x-Nomos8k-SPAN | 4× | SPAN | 快 | 待验证 |
+| 4 | 真人 / 实拍 4× 快速 | 4x-Nomos8k-SPAN | 4× | SPAN | 快 | 已验证（ONNX fp16，0.9MB；DirectML 512 tile **23.6ms / 43.9 tiles/s**；PyTorch 对照 PSNR 59.8dB） |
 | 5 | 动漫 2× 锐利轻量 | 2x-AnimeJaNai V3 Sharp | 2× | Compact/SRVGG | 很快 | 待验证 |
-| 6 | 低码率去块（轻度放大） | DeH264 (1x, RealPLKSR) | 1× | PLKSR | 中 | 待验证 |
+| 6 | 低码率去块（轻度放大） | DeH264 (1x, RealPLKSR) | 1× | PLKSR | 中 | 已验证（ONNX fp16，15.1MB；DirectML 512 tile **155ms**；PyTorch 对照 PSNR 54.2dB；1× 保持原尺寸） |
 | 7 | 通用降噪 | DRUNet | 1× | UNet | 中 | 待验证 |
 
 ### 补帧（2 个）
@@ -24,7 +24,7 @@
 | # | 角色 | 上游来源 | 架构 | 速度档 | 状态 |
 |---|---|---|---|---|---|
 | 8 | 补帧 · 质量优先 / 通用 | RIFE 4.26 | IFNet | 中 | 已验证（ONNX 21.7MB，1280×768 **29.0ms/帧**，PSNR 100.28dB；**输入须 64 对齐**，切镜需守卫） |
-| 9 | 补帧 · 速度优先 / 轻量 | RIFE 4.22-lite | IFNet | 快 | 待验证（P2 后补齐） |
+| 9 | 补帧 · 速度优先 / 轻量 | RIFE 4.22-lite | IFNet（4 IFBlock） | 快 | 已验证（ONNX 19.6MB；1280×768 **26.8ms/帧**，4.26 为 29.0ms；PyTorch 对照 PSNR 101.37dB；输入须 64 对齐） |
 
 ## 2. 映射到三张卡片
 
@@ -54,6 +54,9 @@ GMFSS / IFRNet / AnimeSR / TSPAN / GIMM：PyTorch 专属实现、ONNX 导出链�
 |---|---|---|---|
 | Real-ESRGAN x4plus | GitHub xinntao/Real-ESRGAN release v0.1.0 `RealESRGAN_x4plus.pth`（sha256 `4fa0d389…d682f1`） | `esrgan_x4plus_fp16.onnx`，36,348,202 字节，sha256 `5decaf09b7cafb838e5398e4ffb40bada49a16b496b454b590ecc8f00483e2dc` | 512 tile 378.3ms（2.66 tiles/s）；PyTorch 对照 PSNR 120dB |
 | Real-ESRGAN x4plus-anime | GitHub xinntao/Real-ESRGAN release v0.2.2.4 `RealESRGAN_x4plus_anime_6B.pth`（sha256 `f872d837…5e99da`） | `esrgan_x4plus_anime_fp16.onnx`，9,717,174 字节，sha256 `5ad58be2e16797db32a287e427d5b3910d66853c020c214d4df048a984dc46f1` | 512 tile 119.6ms；DML vs PyTorch 92.39dB（fp32）/ PSNR 57.5dB（fp16 vs fp32） |
+| SPAN 4×（span-4x-nomos8k） | HF `Phips/4xNomosUni_span_multijpg`（CC BY 4.0，Philip Hofmann） | `span4x_fp16.onnx`，871,503 字节，sha256 `95c3fe5dd8a31d7583720db7ddc76806c7e9fa6530716cb51ddc93c60e74942d` | 512 tile 23.6ms（43.9 tiles/s）；vs PyTorch PSNR 59.84dB |
+| DeH264（deh264） | HF `Phips/1xDeH264_realplksr`（CC BY 4.0，Philip Hofmann） | `deh264_fp16.onnx`，15,092,090 字节，sha256 `3704a9f2fbd4ecaa2bc043069a0190f02b47921f3a273df111c2e38e9759caf8` | 512 tile 155ms；vs PyTorch PSNR 54.24dB；1× 输出 |
+| RIFE 4.22-lite | `Bash2X/RIFE-Models` `RIFE_v4.22.lite.zip`（MIT；4 个 IFBlock，scales 8/4/2/1）；**发布前同理复核来源** | `rife/rife422lite.onnx`，19,569,200 字节，sha256 `1571debb82224be2be1c2b5c0024940dd3235e37572a07befc303765804ae1db` | 1280×768 26.8ms/帧（4.26 为 29.0ms）；vs PyTorch PSNR 101.37dB；fp16 导出不可用，保持 fp32 |
 | RIFE 4.26 | HF `lopi999/rife_v4.26`（`IFNet_HDv3.py` + `flownet.pkl`，pkl sha256 `45c7f741…6f53f`）；**发布前换官方 `hzwer/Practical-RIFE` 来源** | `rife/rife426.onnx`，22,786,858 字节，sha256 `577beda35445a576307747adad0a8965d28ac6bd6f56b8202ee3f5124eb31088` | 1280×768 29.0ms/帧；vs PyTorch PSNR 100.28dB；要求 H/W 为 64 倍数 |
 
 > 两条经验：ESRGAN 先转 fp16 再上 DirectML（速度 +58%）；RIFE 动态 warp 需要 `scripts/poc/rife_warp.py` 重写（原版 `warplayer` 会把尺寸固化），管线对边缘复制 pad 后裁回。
@@ -61,6 +64,7 @@ GMFSS / IFRNet / AnimeSR / TSPAN / GIMM：PyTorch 专属实现、ONNX 导出链�
 
 ## 6. 待办（P2 界面成型后、P4 打包前）
 
-- [ ] 其余 6 个模型：`openproteus-2x`、`span-4x-nomos8k`、`animejanai-v3-sharp-2x`、`deh264`、`drunet`、`rife-4.22-lite` —— 固定下载地址 + sha256，逐个导出 ONNX 并验证（数值 + 速度 + 显存），回填 catalog
+- [x] 模型补齐第一批（3 个）：`span-4x-nomos8k`、`deh264`、`rife-4.22-lite` —— 已导出 ONNX、数值对照、回填 catalog
+- [ ] 其余 3 个模型：`openproteus-2x`、`animejanai-v3-sharp-2x`、`drunet` —— 公开 ONNX 权重源暂未找到（AnimeJaNai 仅见 mpv 7z 包，OpenProteus/DRUNet 未见直接权重），找到后按同一流程导出验证
 - [ ] 为已验证模型准备公开下载地址（`download_url`），让 `models fetch` 与界面引导下载可用
 - [ ] 发布前逐项复核 license 字段；无法确认许可的模型不随发行版下载

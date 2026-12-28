@@ -74,7 +74,7 @@ apps/desktop/               tenve-desktop    Tauri 2 桌面应用（独立 [work
   tests/e2e.mjs             端到端自测（驱动真实 exe + WebView2 远程调试；`TENVE_E2E_BUNDLED=1` 可测绿色版）
 packaging/README.txt        绿色版包内说明
 dist/                       打包产物（gitignored）
-models/catalog.json         9 个模型（3 个 verified：x4plus / x4plus-anime / rife-4.26）
+models/catalog.json         9 个模型（6 个 verified：x4plus / x4plus-anime / span 4x / deh264 / rife-4.26 / rife-4.22-lite）
 scripts/build.sh, test.sh   构建与回归；build-desktop.sh / run-desktop.sh 桌面应用
 docs/p1/P1-report.md        P1 验收报告（实测数据与复现命令）
 spikes/ort-poc/             P0 遗留 POC，仅作参考，不参与 workspace 构建

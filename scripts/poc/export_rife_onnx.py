@@ -16,13 +16,14 @@ import torch.nn as nn
 
 
 class RifeWrapper(nn.Module):
-    def __init__(self, net):
+    def __init__(self, net, scales=(16, 8, 4, 2, 1)):
         super().__init__()
         self.net = net
+        self.scales = list(scales)
 
     def forward(self, img0, img1, timestep):
         x = torch.cat((img0, img1), 1)
-        _, _, merged = self.net(x, timestep, [16, 8, 4, 2, 1])
+        _, _, merged = self.net(x, timestep, self.scales)
         return merged[-1]
 
 
@@ -31,7 +32,13 @@ def main():
     ap.add_argument("rife_dir")
     ap.add_argument("out")
     ap.add_argument("--size", type=int, default=256)
+    ap.add_argument(
+        "--scales",
+        default="16,8,4,2,1",
+        help="IFNet 各 stage 的 scale 列表：4.26 为 16,8,4,2,1（5 个 block）；4.22-lite 为 8,4,2,1（4 个 block）",
+    )
     args = ap.parse_args()
+    scales = tuple(float(v) if "." in v else int(v) for v in args.scales.split(","))
 
     rife_dir = os.path.abspath(args.rife_dir)
     sys.path.insert(0, rife_dir)
@@ -52,7 +59,7 @@ def main():
         raise SystemExit(f"missing={missing[:5]} unexpected={unexpected[:5]}")
     print(f"loaded {len(sd)} tensors, skipped {len(skipped)} aux keys")
     net.eval()
-    model = RifeWrapper(net).eval()
+    model = RifeWrapper(net, scales).eval()
 
     h = w = args.size
     img0 = torch.rand(1, 3, h, w)

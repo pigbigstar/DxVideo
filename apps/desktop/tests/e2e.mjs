@@ -57,7 +57,10 @@ function prepare() {
   if (!BUNDLED) for (const [src, dst] of [
     ['esrgan_x4plus_fp16.onnx', 'data/models/esrgan_x4plus_fp16.onnx'],
     ['esrgan_x4plus_anime_fp16.onnx', 'data/models/esrgan_x4plus_anime_fp16.onnx'],
+    ['span4x_fp16.onnx', 'data/models/span4x_fp16.onnx'],
+    ['deh264_fp16.onnx', 'data/models/deh264_fp16.onnx'],
     ['rife/rife426.onnx', 'data/models/rife/rife426.onnx'],
+    ['rife/rife422lite.onnx', 'data/models/rife/rife422lite.onnx'],
   ]) {
     const d = path.join(E, dst);
     if (!fs.existsSync(d)) fs.copyFileSync(path.join(MODELS_SRC, src), d);
@@ -195,8 +198,8 @@ async function main() {
     ok(/160×90/.test(boot.meta), '视频信息含 160×90', boot.meta);
     ok(boot.thumb.startsWith('data:image/jpeg'), '缩略图已生成', boot.thumb);
     ok(/显卡编码/.test(boot.hw) && /DirectML/.test(boot.hw), '硬件加速信息', boot.hw);
-    ok(boot.upOpts.length === 3 && boot.upOpts[1] === 'realesrgan-x4plus', '放大模型列表', JSON.stringify(boot.upOpts));
-    ok(boot.ipOpts.length === 2 && boot.ipOpts[1] === 'rife-4.26', '补帧方案列表', JSON.stringify(boot.ipOpts));
+    ok(boot.upOpts.length === 5 && boot.upOpts[1] === 'realesrgan-x4plus', '放大模型列表', JSON.stringify(boot.upOpts));
+    ok(boot.ipOpts.length === 3 && boot.ipOpts[1] === 'rife-4.26', '补帧方案列表', JSON.stringify(boot.ipOpts));
     ok(boot.cards.some(c => c.badge), '有推荐角标');
     ok(/MP4/.test(boot.summary), '输出摘要含 MP4', boot.summary);
     await sleep(300);

@@ -1,6 +1,7 @@
 """P0 对照：RIFE PyTorch(fp32, CPU) 参考输出 vs Rust ort DirectML 输出，计算 PSNR。
 
-Usage: check_rife_parity.py <rife_dir> <a.ppm> <b.ppm> <rust_out.ppm> [timestep]
+Usage: check_rife_parity.py <rife_dir> <a.ppm> <b.ppm> <rust_out.ppm> [timestep] [scales]
+  scales 默认 16,8,4,2,1（4.26 的 5 个 block）；4.22-lite 传 8,4,2,1
 """
 import os
 import sys
@@ -20,6 +21,8 @@ def read_ppm(path):
 def main():
     rife_dir, pa, pb, pr = sys.argv[1:5]
     ts = float(sys.argv[5]) if len(sys.argv) > 5 else 0.5
+    scales = sys.argv[6] if len(sys.argv) > 6 else "16,8,4,2,1"
+    scales = [float(v) if "." in v else int(v) for v in scales.split(",")]
     sys.path.insert(0, os.path.abspath(rife_dir))
     import rife_warp
 
@@ -38,7 +41,7 @@ def main():
     b = read_ppm(pb).astype(np.float32) / 255.0
     x = torch.from_numpy(np.ascontiguousarray(np.concatenate([a, b], axis=2))).permute(2, 0, 1).unsqueeze(0)  # 1,6,H,W
     t = torch.tensor([ts]).view(1, 1, 1, 1)
-    _, _, merged = net(x, t, [16, 8, 4, 2, 1])
+    _, _, merged = net(x, t, scales)
     y = merged[-1][0].clamp(0, 1).permute(1, 2, 0).numpy()
     y_u8 = np.rint(y * 255.0).astype(np.uint8)
 

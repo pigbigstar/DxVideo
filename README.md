@@ -26,7 +26,7 @@
 2. 解压 `10VE-0.2.0-win-x64.zip`，双击 `10VE.exe`。
 3. 把视频拖进窗口开始用。详细说明见包内 `README.txt`。
 
-> 绿色版由 `bash scripts/package.sh` 生成：`dist/10VE-<版本>-win-x64/` 与同名 zip（约 76MB，内含 3 个已校验模型、ONNX Runtime + DirectML、WebView2 引导库、worker 与 CLI）。
+> 绿色版由 `bash scripts/package.sh` 生成：`dist/10VE-<版本>-win-x64/` 与同名 zip（约 108MB，内含 6 个已校验模型、ONNX Runtime + DirectML、WebView2 引导库、worker 与 CLI）。
 > 没有做安装包（MSI/NSIS）：本机没有 MSVC 工具链，且首版只面向自用。
 
 ## 快速开始（开发）
@@ -42,7 +42,7 @@ node apps/desktop/tests/e2e.mjs  # 真实桌面端到端自测（34 项断言，
 bash scripts/package.sh          # 绿色版 zip（需先 build-desktop）
 ```
 
-模型：`models/catalog.json` 共 9 个，**已验证 3 个**（实拍 4× `realesrgan-x4plus`、动漫 4× `esrgan-x4plus-anime`、质量优先补帧 `rife-4.26`），其余 6 个待导出（界面只列出可用的）。用 `10ve-cli models list` 查看；`models import <id> <onnx>` 导入并校验 sha256。
+模型：`models/catalog.json` 共 9 个，**已验证 6 个**（实拍 4× `realesrgan-x4plus`、动漫 4× `esrgan-x4plus-anime`、实拍快速 4× `span-4x-nomos8k`、去压缩块 1× `deh264`、质量优先补帧 `rife-4.26`、速度优先补帧 `rife-4.22-lite`），其余 3 个待导出（界面只列出可用的）。用 `10ve-cli models list` 查看；`models import <id> <onnx>` 导入并校验 sha256。
 
 ## 文档
 

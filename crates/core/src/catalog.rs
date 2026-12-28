@@ -180,7 +180,9 @@ mod tests {
     fn builtin_catalog_is_valid_and_has_nine_curated_models() {
         let c = Catalog::builtin().unwrap();
         assert_eq!(c.models.len(), 9);
-        assert_eq!(c.models.iter().filter(|m| m.is_ready()).count(), 3);
+        assert_eq!(c.models.iter().filter(|m| m.is_ready()).count(), 6);
+        assert_eq!(c.verified(ModelKind::Upscale).len(), 4);
+        assert_eq!(c.verified(ModelKind::Interp).len(), 2);
         let up = c.get("esrgan-x4plus-anime").unwrap();
         assert_eq!(up.kind, ModelKind::Upscale);
         assert_eq!(up.scale, Some(4));

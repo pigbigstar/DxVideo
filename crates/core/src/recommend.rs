@@ -117,8 +117,8 @@ pub fn suggest_upscale_model(catalog: &Catalog, hint: ContentHint) -> Option<Str
         ContentHint::Anime => by_id("esrgan-x4plus-anime")
             .or_else(|| closing_anime(catalog))
             .or_else(|| verified.first().map(|m| m.id.clone())),
-        ContentHint::LiveAction => by_id("span-4x-nomos8k")
-            .or_else(|| by_id("realesrgan-x4plus"))
+        ContentHint::LiveAction => by_id("realesrgan-x4plus")
+            .or_else(|| by_id("span-4x-nomos8k"))
             .or_else(|| verified.first().map(|m| m.id.clone())),
         ContentHint::Auto => {
             by_id("realesrgan-x4plus").or_else(|| verified.first().map(|m| m.id.clone()))
@@ -213,7 +213,7 @@ mod tests {
     fn live_action_uses_verified_live_model_and_anime_uses_anime_model() {
         let c = Catalog::builtin().unwrap();
         let r = recommend(&media(640, 360, 24.0, None), ContentHint::LiveAction, &c);
-        // span-4x-nomos8k 仍是 pending，回退到已可用的实拍模型 realesrgan-x4plus
+        // 实拍默认仍给画质最好的 realesrgan-x4plus；实拍快速 4×（span-4x-nomos8k）可在界面里手动选
         assert_eq!(
             r.suggested_upscale_model.as_deref(),
             Some("realesrgan-x4plus")
