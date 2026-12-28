@@ -33,9 +33,19 @@
 - 阶段文案与完成页标签随“显卡加速”更新：完成页副标题追加“· 显卡加速”；`Stage::Finalizing` → “正在保存…”
 - `docs/DEV.md` 增补桌面应用构建/运行/自测、路径解析顺序与编码器说明
 
+- **P4 绿色版**：`scripts/package.sh` 生成 `dist/10VE-0.2.0-win-x64/`（114MB）+ zip（76.5MB）：`10VE.exe`、`10ve-worker.exe`、`10ve-cli.exe`、`WebView2Loader.dll`、`onnxruntime.dll` + `DirectML.dll`、3 个已验证模型、`README.txt`、`NOTICE.txt`
+  - 绿色版验证：`TENVE_E2E_BUNDLED=1` 模式 e2e 34/34（空数据目录，从 exe 同目录自动找到模型/运行库/worker）
+  - `apps/desktop/tests/e2e.mjs` 增加 `TENVE_E2E_BUNDLED` 模式；新增 `apps/desktop/tests/` 与 `packaging/README.txt`
+- **P5 开源准备**：`LICENSE`（MIT，ADR-0004）、`NOTICE`（模型与第三方组件许可）、重写 `README.md`（含 4 张真实界面截图）、`docs/p2/P2-report.md`（Tauri/编码器/绿色版实测与踩坑记录）
+- `.gitignore`：忽略 `apps/desktop/gen/`、`dist/`
+
+### Fixed
+- 遗留的 TS/JS 细节：`#hwInfo` 文案两行、最近处理缩略图占位回退、缺模型时禁用开始
+- `resolution_text` 去掉无意义的分支；`build_progress` 标注 `allow(too_many_arguments)` 等 clippy 清理
+
 ### 计划
-- P3 打磨：最近处理缩略图、处理中真实帧预览、模型缺失引导、诊断信息
-- 补齐其余 6 个模型（P4 打包前）；P4 打包与 P5 开源
+- 其余 6 个模型（openproteus-2x、span-4x-nomos8k、animejanai-v3-sharp-2x、deh264、drunet、rife-4.22-lite）导出与验证
+- 发布前复核 RIFE 4.26 权重来源；上传 GitHub / Release（待用户给仓库地址）
 
 ## [0.1.0] - 2026-12-29（P1 核心）
 

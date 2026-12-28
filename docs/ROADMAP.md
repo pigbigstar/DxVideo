@@ -54,14 +54,18 @@
 - [ ] 启动速度、内存占用、DPI 适配（待实测）
 - [x] `cargo fmt` / `cargo clippy` 零告警（workspace + desktop）
 
-## P4 · 打包
+## P4 · 打包（进行中）
 
-- [ ] `tauri build` 出 MSI 与绿色版
-- [ ] 干净 Win11 环境验证；图标、版本信息、安装目录
-- [ ] 首次安装体积核算（不含模型）
+- [x] 绿色版：`scripts/package.sh` → `dist/10VE-0.2.0-win-x64/`（114MB）与 zip（76.5MB），内置 3 个模型 + ORT/DirectML + WebView2Loader + worker + CLI
+- [x] 绿色版验证：`TENVE_E2E_BUNDLED=1` 模式 e2e 34/34 通过（空数据目录下从 exe 同目录找到模型/运行库/worker）
+- [ ] 安装包（MSI/NSIS）：GNU 工具链 + 无 MSVC，暂缓；首版以绿色版分发
+- [~] 干净环境验证：用空数据目录 + 绿色版模拟通过；尚未在另一台/重装系统上验证
+- [x] 体积核算：解压 114MB（其中模型 68.8MB、ORT+DirectML 39.6MB），zip 76.5MB
 
-## P5 · 开源发布
+## P5 · 开源发布（进行中）
 
-- [ ] 许可证最终确认（ADR-0002 pending）
-- [ ] NOTICE（模型许可）、README 完善、截图
-- [ ] GitHub Release 与构建脚本可复现
+- [x] 许可证最终确认：MIT（ADR-0004）；`LICENSE`、`NOTICE` 已就位
+- [x] README 完善（含 4 张真实界面截图 `docs/images/`）与来源声明
+- [x] 构建脚本可复现：`scripts/build.sh`、`build-desktop.sh`、`test.sh`、`package.sh`、e2e
+- [ ] 上传 GitHub 并打 Release（等用户提供仓库地址/代为执行）
+- [ ] 发布前复核：RIFE 4.26 权重换官方 `hzwer/Practical-RIFE` 来源再导出

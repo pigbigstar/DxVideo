@@ -13,13 +13,13 @@ if [ ! -f "$EXE" ]; then
 fi
 
 ENVS=()
-if [ -z "${10VE_WORKER:-}" ] && [ -f "$ROOT/target/release/10ve-worker.exe" ]; then
+if [ -z "$(printenv 10VE_WORKER || true)" ] && [ -f "$ROOT/target/release/10ve-worker.exe" ]; then
   ENVS+=("10VE_WORKER=$ROOT/target/release/10ve-worker.exe")
 fi
-if [ -z "${10VE_MODELS_DIR:-}" ] && [ -d "$ROOT/docs/poc/cache" ]; then
+if [ -z "$(printenv 10VE_MODELS_DIR || true)" ] && [ -d "$ROOT/docs/poc/cache" ]; then
   ENVS+=("10VE_MODELS_DIR=$ROOT/docs/poc/cache")
 fi
-if [ -z "${10VE_ORT_DLL:-}" ] && [ -f "$ROOT/docs/poc/cache/ort-runtime/onnxruntime.dll" ]; then
+if [ -z "$(printenv 10VE_ORT_DLL || true)" ] && [ -f "$ROOT/docs/poc/cache/ort-runtime/onnxruntime.dll" ]; then
   ENVS+=("10VE_ORT_DLL=$ROOT/docs/poc/cache/ort-runtime/onnxruntime.dll")
 fi
 

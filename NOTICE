@@ -1,0 +1,29 @@
+10VE · 第三方组件与模型声明
+================================
+
+本项目代码：MIT License（见 LICENSE）。
+本项目为独立实现（洁净室），不包含 REAL-Video-Enhancer（AGPL-3.0）的任何源码。
+交互形态上参考了 TNTwise/REAL-Video-Enhancer，特此致谢。
+
+随绿色版分发的模型权重（models/）版权归各自作者所有，按各自许可证使用：
+
+1. realesrgan-x4plus（esrgan_x4plus_fp16.onnx）
+   来源：xinntao/Real-ESRGAN v0.1.0 RealESRGAN_x4plus.pth（导出为 ONNX fp16）
+   许可：BSD-3-Clause
+2. esrgan-x4plus-anime（esrgan_x4plus_anime_fp16.onnx）
+   来源：xinntao/Real-ESRGAN v0.2.2.4 RealESRGAN_x4plus_anime_6B.pth（导出为 ONNX fp16）
+   许可：BSD-3-Clause
+3. rife-4.26（rife/rife426.onnx）
+   来源：Practical-RIFE 4.26 权重（HF 镜像 lopi999/rife_v4.26，导出为 ONNX）
+   许可：MIT（Practical-RIFE）
+
+运行时组件：
+
+- ONNX Runtime（onnxruntime.dll、onnxruntime_providers_shared.dll）：MIT License，Microsoft。
+- DirectML（DirectML.dll）：MIT License，Microsoft。
+- Tauri 2 / tao / wry / WebView2：Apache-2.0 / MIT；WebView2 运行时由系统自带（Edge WebView2 Runtime）。
+- WebView2Loader.dll：Microsoft Edge WebView2 SDK（随应用分发的引导库，按 Microsoft 可再分发条款）。
+
+不随包分发、需用户自行安装：
+
+- FFmpeg / FFprobe（LGPL-2.1+ / GPL 视构建而定）：https://ffmpeg.org/

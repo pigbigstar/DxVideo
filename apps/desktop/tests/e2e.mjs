@@ -11,6 +11,7 @@
 //   TENVE_RUNTIME_SRC  运行库目录（默认 docs/poc/cache/ort-runtime；或 %LOCALAPPDATA%\10VE\runtime）
 //   FFMPEG             ffmpeg 可执行文件（默认 PATH 里的 ffmpeg）
 //   TENVE_WV2_ARGS     附加的 WebView2 浏览器参数（默认 --no-sandbox，见下方说明）
+//   TENVE_E2E_BUNDLED  设为 1 时模拟“绿色版”：不往数据目录拷模型/运行库，验证应用能从 exe 同目录找到它们
 import { spawn, execFileSync } from 'node:child_process';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
@@ -32,6 +33,7 @@ const PORT = Number(process.env.TENVE_E2E_PORT || 9224);
  * 所以测试里的 WebView2 默认带 --no-sandbox；正常双击启动不需要它。
  */
 const WV2_ARGS = process.env.TENVE_WV2_ARGS || '--no-sandbox';
+const BUNDLED = process.env.TENVE_E2E_BUNDLED === '1';
 
 const VIDEO = path.join(E, 'tiny.mp4');
 const OUT_SMOOTH = path.join(E, 'tiny_smooth.mp4');
@@ -52,7 +54,7 @@ function prepare() {
   for (const f of [OUT_SMOOTH, OUT_CLEAR]) { try { fs.unlinkSync(f); } catch (_) {} }
 
   if (!fs.existsSync(APP)) throw new Error(`找不到桌面 exe：${APP}（先运行 bash scripts/build-desktop.sh）`);
-  for (const [src, dst] of [
+  if (!BUNDLED) for (const [src, dst] of [
     ['esrgan_x4plus_fp16.onnx', 'data/models/esrgan_x4plus_fp16.onnx'],
     ['esrgan_x4plus_anime_fp16.onnx', 'data/models/esrgan_x4plus_anime_fp16.onnx'],
     ['rife/rife426.onnx', 'data/models/rife/rife426.onnx'],
@@ -60,13 +62,15 @@ function prepare() {
     const d = path.join(E, dst);
     if (!fs.existsSync(d)) fs.copyFileSync(path.join(MODELS_SRC, src), d);
   }
-  for (const dll of ['onnxruntime.dll', 'DirectML.dll']) {
-    const d = path.join(E, 'data/runtime', dll);
-    if (!fs.existsSync(d)) fs.copyFileSync(path.join(RUNTIME_SRC, dll), d);
-  }
-  const worker = path.join(path.dirname(APP), '10ve-worker.exe');
-  if (!fs.existsSync(worker)) {
-    fs.copyFileSync(path.join(ROOT, 'target/release/10ve-worker.exe'), worker);
+  if (!BUNDLED) {
+    for (const dll of ['onnxruntime.dll', 'DirectML.dll']) {
+      const d = path.join(E, 'data/runtime', dll);
+      if (!fs.existsSync(d)) fs.copyFileSync(path.join(RUNTIME_SRC, dll), d);
+    }
+    const worker = path.join(path.dirname(APP), '10ve-worker.exe');
+    if (!fs.existsSync(worker)) {
+      fs.copyFileSync(path.join(ROOT, 'target/release/10ve-worker.exe'), worker);
+    }
   }
   if (!fs.existsSync(VIDEO)) {
     execFileSync(FFMPEG, ['-y', '-v', 'error',
@@ -119,9 +123,18 @@ async function main() {
     WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: `${WV2_ARGS} --remote-debugging-port=${PORT} --remote-allow-origins=*`,
     WEBVIEW2_USER_DATA_FOLDER: path.join(E, 'wv2-e2e'),
     '10VE_DATA_DIR': path.join(E, 'data'),
-    '10VE_MODELS_DIR': path.join(E, 'data/models'),
-    '10VE_ORT_DLL': path.join(E, 'data/runtime/onnxruntime.dll'),
   };
+  if (!BUNDLED) {
+    env['10VE_MODELS_DIR'] = path.join(E, 'data/models');
+    env['10VE_ORT_DLL'] = path.join(E, 'data/runtime/onnxruntime.dll');
+  } else {
+    // 确保不走环境变量覆盖，强制应用按 exe 同目录去找模型/运行库/worker
+    delete env['10VE_MODELS_DIR'];
+    delete env['10VE_ORT_DLL'];
+    delete env['10VE_WORKER'];
+    delete env['10VE_FFMPEG'];
+    delete env['10VE_FFPROBE'];
+  }
   const app = spawn(APP, [VIDEO], { env, stdio: 'ignore' });
   const cleanup = () => {
     try { ws && ws.close(); } catch (_) {}

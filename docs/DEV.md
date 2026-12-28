@@ -43,7 +43,7 @@ feat(core): add preset schema with built-in presets
 | Rust | `C:\Users\zxc\.cargo\bin` | 默认 host 是 msvc，但本机无 MSVC 链接器且无管理员权限；`rust-toolchain.toml` 已把本仓库固定到 `stable-x86_64-pc-windows-gnu` |
 | MinGW | `D:\tools\w64devkit\w64devkit\bin` | 便携 gcc 16.2；构建前放到 PATH 最前；已补一个空 `libgcc_eh.a` 占位 |
 | 构建脚本 | `scripts/build.sh` / `scripts/test.sh` | 自动设置 PATH 与工具链，仓库根目录执行 |
-| 桌面构建 | `scripts/build-desktop.sh` / `scripts/run-desktop.sh` | `build-desktop.sh` 先出 workspace 再出 `apps/desktop/target/release/tenve-desktop.exe`（并把 `10ve-worker.exe` 放到旁边）；`run-desktop.sh` 是开发启动（自动指向仓库内模型/运行库） |
+| 桌面构建 | `scripts/build-desktop.sh` / `run-desktop.sh` / `package.sh` | `build-desktop.sh` 先出 workspace 再出 `apps/desktop/target/release/tenve-desktop.exe`（并把 `10ve-worker.exe` 放到旁边）；`run-desktop.sh` 是开发启动（自动指向仓库内模型/运行库）；`package.sh` 生成 `dist/10VE-<版本>-win-x64/` 与同名 zip（复制 exe 时**别漏 `WebView2Loader.dll`**，漏了会静默退出 127） |
 | ORT 运行时 | `docs/poc/cache/ort-runtime/`（gitignored） | `onnxruntime.dll` + `DirectML.dll`；开发时用 `--runtime` 指向，正式安装放 `%LOCALAPPDATA%\10VE\runtime\` |
 | ffmpeg / ffprobe | 系统 PATH（n7.1.1） | 开发机已有；命令行用 `--ffmpeg` / `--ffprobe` 或环境变量覆盖。上游 RVE 目录只有 ffmpeg 没有 ffprobe，不要混用 |
 | Python | 3.13.14（本机） | 只用于模型导出/对照脚本，不是运行依赖；已装 torch 2.16.0+cpu、spandrel 0.4.2、onnx、onnxruntime-directml、onnxconverter-common、ncnn |
@@ -71,7 +71,9 @@ apps/desktop/               tenve-desktop    Tauri 2 桌面应用（独立 [work
                             start_run / pause_run / resume_run / cancel_run / settings / presets / recent …
   ui/                       界面（index.html + app.css + app.js，window.__TAURI__ 直接调用，无打包步骤）
   capabilities/default.json 允许主窗口使用的核心权限
-  tests/e2e.mjs             端到端自测（驱动真实 exe + WebView2 远程调试）
+  tests/e2e.mjs             端到端自测（驱动真实 exe + WebView2 远程调试；`TENVE_E2E_BUNDLED=1` 可测绿色版）
+packaging/README.txt        绿色版包内说明
+dist/                       打包产物（gitignored）
 models/catalog.json         9 个模型（3 个 verified：x4plus / x4plus-anime / rife-4.26）
 scripts/build.sh, test.sh   构建与回归；build-desktop.sh / run-desktop.sh 桌面应用
 docs/p1/P1-report.md        P1 验收报告（实测数据与复现命令）
@@ -105,7 +107,10 @@ $B run "$C/sample_720p30.mp4" --card both --out "$C/out.mp4" \
 bash scripts/build-desktop.sh          # 产物 apps/desktop/target/release/tenve-desktop.exe
 bash scripts/run-desktop.sh            # 开发方式启动（仓库内模型/运行库）；可带视频路径参数
 apps/desktop/target/release/tenve-desktop.exe "D://Videos//a.mp4"   # 正式方式：也可把视频拖到 exe 上
-node apps/desktop/tests/e2e.mjs        # 端到端自测（约 1 分钟，27 项断言 + 截图）
+node apps/desktop/tests/e2e.mjs        # 端到端自测（约 1 分钟，34 项断言 + 截图）
+bash scripts/package.sh                # 绿色版：dist/10VE-<版本>-win-x64/ 与同名 zip
+TENVE_E2E_BUNDLED=1 TENVE_APP="D:/AI-project/10VideoEnhancer/dist/10VE-0.2.0-win-x64/10VE.exe" \
+  TENVE_E2E_DIR="C:/Users/zxc/AppData/Local/Temp/10ve-e2e-pkg" node apps/desktop/tests/e2e.mjs   # 验证绿色版
 ```
 
 - 界面文件改动**要重新 `cargo build --release`**（Tauri 把 `ui/` 内嵌进 exe，没有热更新）。
