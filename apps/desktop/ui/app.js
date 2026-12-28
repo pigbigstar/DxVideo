@@ -27,7 +27,7 @@
   const UPSCALE_LABELS = {
     'realesrgan-x4plus': '实拍通用 · 4×',
     'esrgan-x4plus-anime': '动漫高清 · 4×',
-    'openproteus-2x': '老片修复 · 2×',
+    'openproteus-2x': '实拍高画质 · 2×',
     'span-4x-nomos8k': '实拍快速 · 4×',
     'animejanai-v3-sharp-2x': '动漫锐利 · 2×',
     'deh264': '去压缩块 · 保持原大小',

@@ -13,7 +13,7 @@
 |---|---|---|---|---|---|---|
 | 1 | 真人 / 实拍 4× 通用 | Real-ESRGAN x4plus | 4× | RRDB | 慢 | 已验证（ONNX fp16，36.3MB；PyTorch 对照 120dB；DirectML 512 tile **378.3ms**） |
 | 2 | 动漫 / 插画 4× 经典 | Real-ESRGAN x4plus-anime | 4× | RRDB | 快 | 已验证（ONNX fp16，9.3MB，512 tile **119.6ms**，PSNR 57.5dB vs fp32 / 92.4dB vs torch） |
-| 3 | 真人 / 低质片 2× 高画质 | 2x-OpenProteus (SiroSky) | 2× | Compact (SRVGG) | 很快 | 已验证（ONNX fp16，1.2MB；DirectML 512 tile **14.9ms / 67 tiles/s**；PyTorch 对照 PSNR 63.2dB） |
+| 3 | 真人 / 实拍高画质 2×（忠实还原） | 2x-OpenProteus (SiroSky) | 2× | Compact (SRVGG) | 很快 | 已验证（ONNX fp16，1.2MB；DirectML 512 tile **14.9ms / 67 tiles/s**；PyTorch 对照 PSNR 63.2dB） |
 | 4 | 真人 / 实拍 4× 快速 | 4x-Nomos8k-SPAN | 4× | SPAN | 快 | 已验证（ONNX fp16，0.9MB；DirectML 512 tile **23.6ms / 43.9 tiles/s**；PyTorch 对照 PSNR 59.8dB） |
 | 5 | 动漫 2× 锐利轻量 | 2x-AnimeJaNai V3 Sharp | 2× | Compact/SRVGG | 很快 | 已验证（ONNX fp16，1.2MB；DirectML 512 tile **14.9ms / 67 tiles/s**；PyTorch 对照 PSNR 66.95dB） |
 | 6 | 低码率去块（轻度放大） | DeH264 (1x, RealPLKSR) | 1× | PLKSR | 中 | 已验证（ONNX fp16，15.1MB；DirectML 512 tile **155ms**；PyTorch 对照 PSNR 54.2dB；1× 保持原尺寸） |
@@ -30,11 +30,11 @@
 
 | 卡片 | 超分 / 修复 | 补帧 | 输出 |
 |---|---|---|---|
-| 更清楚（动漫） | #2（当前）；以后 #5 | — | 模型原生 4×（#2） |
-| 更清楚（真人） | #1（当前，`--content live`）；以后 #4；低清老片 #3 | — | 模型原生 4×（#1） |
+| 更清楚（动漫） | #2（当前，动漫 4×）；#5（动漫锐利 2×） | — | 4×（#2）或 2×（#5） |
+| 更清楚（真人） | #1（当前，`--content live`，4×）；#4（快速 4×）；#3（高画质 2×，忠实还原） | — | 4×（#1/#4）或 2×（#3） |
 | 更流畅（通用） | — | #8（当前）；慢机器 #9 | 2 倍帧率（30→60、24→48；≥50 帧不推荐） |
 | 两个都要 | 按内容选 | #8 / #9 | 先超分再补帧 |
-| 高级：救老片 | #6 → #7 → #1/#4 | 可选 | 用户自选 |
+| 高级：救老片 | #6（去压缩块）→ #7（降噪）→ #1/#4 | 可选 | 保持原大小，再到 4× |
 
 > 精确参数（crf、质量档、tile）在 catalog 与预设里，不写死在代码。
 

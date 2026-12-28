@@ -40,8 +40,8 @@
     {
       "id": "openproteus-2x",
       "kind": "upscale",
-      "name": "老片修复 2×",
-      "role": "真人 / 低质片 2× 高画质",
+      "name": "实拍高画质 2×",
+      "role": "真人 / 实拍高画质 2×（忠实还原）",
       "status": "verified",
       "file": "openproteus2x_fp16.onnx",
       "sha256": "5d333fe1b55dc902e47a673e582f6457c64b7d7588e1e768b1caf6319a9a9017",
