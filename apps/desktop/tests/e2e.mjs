@@ -38,6 +38,7 @@ const BUNDLED = process.env.TENVE_E2E_BUNDLED === '1';
 const VIDEO = path.join(E, 'tiny.mp4');
 const OUT_SMOOTH = path.join(E, 'tiny_smooth.mp4');
 const OUT_CLEAR = path.join(E, 'tiny_clear.mp4');
+const OUT_ENHANCED = path.join(E, 'tiny_enhanced.mp4');
 const SHOTS = path.join(E, 'shots');
 
 let passed = 0;
@@ -51,7 +52,7 @@ function prepare() {
   fs.mkdirSync(path.join(E, 'data/models/rife'), { recursive: true });
   fs.mkdirSync(path.join(E, 'data/runtime'), { recursive: true });
   fs.mkdirSync(SHOTS, { recursive: true });
-  for (const f of [OUT_SMOOTH, OUT_CLEAR]) { try { fs.unlinkSync(f); } catch (_) {} }
+  for (const f of [OUT_SMOOTH, OUT_CLEAR, OUT_ENHANCED]) { try { fs.unlinkSync(f); } catch (_) {} }
 
   if (!fs.existsSync(APP)) throw new Error(`找不到桌面 exe：${APP}（先运行 bash scripts/build-desktop.sh）`);
   if (!BUNDLED) for (const [src, dst] of [
@@ -341,6 +342,26 @@ async function main() {
     await smokeModel('clarity', '#clarityModel', 'deh264', OUT_CLEAR, /160×90/);
     await smokeModel('clarity', '#clarityModel', 'drunet', OUT_CLEAR, /160×90/);
     await smokeModel('smoothness', '#interpModel', 'rife-4.22-lite', OUT_SMOOTH, /32 帧/);
+
+    // ---------- H. 一起做（放大 + 补帧同一次跑完） ----------
+    await ev(`document.querySelector('#switchPlanBtn').click()`);
+    await waitFor(`document.querySelector('.screen.loaded.is-active') !== null`, 5000, 'back to loaded (both)');
+    await ev(`document.querySelector('.card[data-card="both"]').click()`);
+    await sleep(200);
+    await ev(`(() => { const s = document.querySelector('#clarityModel'); s.value = 'realesrgan-x4plus'; s.dispatchEvent(new Event('change', { bubbles: true })); })()`);
+    await sleep(150);
+    await ev(`(() => { const s = document.querySelector('#interpModel'); s.value = 'rife-4.26'; s.dispatchEvent(new Event('change', { bubbles: true })); })()`);
+    await sleep(200);
+    const bothSummary = await ev(`document.querySelector('#outSummary').textContent`);
+    ok(/640×360/.test(bothSummary) && /32 帧/.test(bothSummary), '一起做摘要 640×360 / 32 帧', bothSummary);
+    await ev(`document.querySelector('#startBtn').click()`);
+    await waitFor(`document.querySelector('.screen.done.is-active') !== null`, 180000, 'done (both)');
+    await sleep(300);
+    const bothSub = await ev(`document.querySelector('#doneSub').textContent`);
+    ok(fs.existsSync(OUT_ENHANCED) && /640×360/.test(bothSub) && /32 帧/.test(bothSub) && /显卡加速/.test(bothSub), '一起做跑通', bothSub);
+    const probeBoth = execFileSync(FFPROBE, ['-v', 'error', '-select_streams', 'v:0',
+      '-show_entries', 'stream=width,height,r_frame_rate,nb_frames', '-of', 'csv=p=0', OUT_ENHANCED]).toString().trim();
+    ok(/^640,360,32\/1,16$/.test(probeBoth), '一起做产物 640×360 · 32fps · 16 帧（8 源帧 ×2）', probeBoth);
 
     console.log('console:', consoleMsgs.slice(-10));
   } finally {

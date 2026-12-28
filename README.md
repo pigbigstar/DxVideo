@@ -38,7 +38,7 @@ bash scripts/build.sh            # 产物：target/release/10ve-cli.exe 与 10ve
 bash scripts/test.sh             # 工作区单测（60 项）
 bash scripts/build-desktop.sh    # 桌面应用：apps/desktop/target/release/tenve-desktop.exe
 bash scripts/run-desktop.sh      # 开发方式启动（自动指向仓库内模型/运行库）
-node apps/desktop/tests/e2e.mjs  # 真实桌面端到端自测（40 项断言，约 2 分钟）
+node apps/desktop/tests/e2e.mjs  # 真实桌面端到端自测（43 项断言，约 2 分钟；含 9 个模型逐个跑通与“一起做”）
 bash scripts/package.sh          # 绿色版 zip（需先 build-desktop）
 ```
 

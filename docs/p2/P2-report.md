@@ -13,7 +13,7 @@
 | 默认走显卡 | ✅ 推理 DirectML；编码自动探测 NVENC → QSV → AMF → libx264 |
 | 默认导出 MP4 | ✅ 输出容器 mp4 / `.mp4` / H.264 yuv420p / faststart |
 | 绿色版 | ✅ `bash scripts/package.sh` → `dist/10VE-0.2.0-win-x64/`（274MB）+ 同名 zip（225.5MB，含全部 9 个已验证模型） |
-| 端到端自测 | ✅ `node apps/desktop/tests/e2e.mjs`：开发布局 40/40、绿色版布局 40/40（含 9 个模型逐个跑通） |
+| 端到端自测 | ✅ `node apps/desktop/tests/e2e.mjs`：开发布局 43/43、绿色版布局 43/43（含 9 个模型逐个跑通与“一起做”） |
 
 ## 2. 硬件编码实测
 
@@ -34,8 +34,8 @@
 
 做法：启动真实 `tenve-desktop.exe`（命令行带一个 160×90 / 16fps / 0.5s 的测试视频），打开 WebView2 远程调试端口，用 CDP 驱动界面点击并断言 DOM 状态与产物。
 
-- 40 项断言覆盖：启动即载入、元信息、缩略图、硬件信息两行、模型列表（放大 7 个 + 自动、补帧 2 个 + 自动）、推荐角标、输出摘要含 MP4、设置面板、模型文件夹路径、诊断信息（含编码器/模型/版本且不含用户名）、卡片切换隐藏不相关配置行、预设跟随内置、另存为/删除用户预设、处理中阶段文案、按时间抽帧（preview_frame）、完成页输出信息与“显卡加速”、前后对比图加载、最近处理记录 + 真实缩略图、补帧与放大产物存在、ffprobe 核对放大产物为 `640×360 / 16fps / 8 帧`；以及 6 个新增模型（SPAN / OpenProteus / AnimeJaNai / DeH264 / DRUNet / RIFE 4.22-lite）逐个在界面选中跑通并核对输出尺寸。
-- 绿色版模式（`TENVE_E2E_BUNDLED=1`，不设模型/运行库环境变量、数据目录为空）：40/40 通过，证明 `10VE.exe` 能从自身目录找到 `models/`、`onnxruntime.dll`、`DirectML.dll`、`10ve-worker.exe`、`WebView2Loader.dll`。
+- 43 项断言覆盖：启动即载入、元信息、缩略图、硬件信息两行、模型列表（放大 7 个 + 自动、补帧 2 个 + 自动）、推荐角标、输出摘要含 MP4、设置面板、模型文件夹路径、诊断信息（含编码器/模型/版本且不含用户名）、卡片切换隐藏不相关配置行、预设跟随内置、另存为/删除用户预设、处理中阶段文案、按时间抽帧（preview_frame）、完成页输出信息与“显卡加速”、前后对比图加载、最近处理记录 + 真实缩略图、补帧与放大产物存在、ffprobe 核对放大产物为 `640×360 / 16fps / 8 帧`；6 个新增模型（SPAN / OpenProteus / AnimeJaNai / DeH264 / DRUNet / RIFE 4.22-lite）逐个在界面选中跑通并核对输出尺寸；以及“一起做”（放大 + 补帧）完整流程，ffprobe 核对产物为 `640×360 / 32fps / 16 帧`。
+- 绿色版模式（`TENVE_E2E_BUNDLED=1`，不设模型/运行库环境变量、数据目录为空）：43/43 通过，证明 `10VE.exe` 能从自身目录找到 `models/`、`onnxruntime.dll`、`DirectML.dll`、`10ve-worker.exe`、`WebView2Loader.dll`。
 
 ### 踩到的坑（都已解决/记录）
 

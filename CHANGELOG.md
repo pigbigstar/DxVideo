@@ -42,8 +42,8 @@
   - 第二批：`openproteus-2x`（实拍高画质 2×，Compact，ONNX fp16 1.2MB，512 tile 14.9ms / 67 tiles/s，PSNR 63.2dB）、`animejanai-v3-sharp-2x`（动漫锐利 2×，Compact，ONNX fp16 1.2MB，512 tile 14.9ms，PSNR 66.95dB，CC BY-NC-SA 4.0）、`drunet`（通用降噪 1×，ONNX fp32 130.6MB，512 tile 43.3ms，PSNR 95.95dB，固定噪声 15/255；fp16 转换失败保留 fp32）
   - `export_spandrel_onnx.py` 修正 fp16 转换（对 spandrel 描述符调用 `half()`）；单测：catalog 就绪 9 个、Upscale verified 7 个；`preset` 的待验证校验测试改为临时把 `drunet` 标为 pending
 - **P4 绿色版**：`scripts/package.sh` 生成 `dist/10VE-0.2.0-win-x64/`（274MB）+ zip（225.5MB）：`10VE.exe`、`10ve-worker.exe`、`10ve-cli.exe`、`WebView2Loader.dll`、`onnxruntime.dll` + `DirectML.dll`、9 个已验证模型、`README.txt`、`NOTICE.txt`
-  - 绿色版验证：`TENVE_E2E_BUNDLED=1` 模式 e2e 40/40（空数据目录，从 exe 同目录自动找到模型/运行库/worker；9 个模型逐个跑通）
-  - `apps/desktop/tests/e2e.mjs` 增加 `TENVE_E2E_BUNDLED` 模式；新增 `apps/desktop/tests/` 与 `packaging/README.txt`；e2e 扩展为 40 项：模型列表断言（放大 7 + 自动、补帧 2 + 自动）+ 新增的 6 个模型逐个在界面选模型跑通并核对输出尺寸；开发布局与绿色版均 40/40 通过
+  - 绿色版验证：`TENVE_E2E_BUNDLED=1` 模式 e2e 43/43（空数据目录，从 exe 同目录自动找到模型/运行库/worker；9 个模型逐个跑通）
+  - `apps/desktop/tests/e2e.mjs` 增加 `TENVE_E2E_BUNDLED` 模式；新增 `apps/desktop/tests/` 与 `packaging/README.txt`；e2e 扩展为 43 项：模型列表断言（放大 7 + 自动、补帧 2 + 自动）+ 6 个新增模型逐个在界面选模型跑通并核对输出尺寸 + “一起做”完整流程（产物 640×360 · 32fps · 16 帧）；开发布局与绿色版均 43/43 通过
 - **P5 开源准备**：`LICENSE`（MIT，ADR-0004）、`NOTICE`（模型与第三方组件许可）、重写 `README.md`（含 4 张真实界面截图）、`docs/p2/P2-report.md`（Tauri/编码器/绿色版实测与踩坑记录）
 - `.gitignore`：忽略 `apps/desktop/gen/`、`dist/`
 

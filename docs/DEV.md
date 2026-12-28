@@ -107,7 +107,7 @@ $B run "$C/sample_720p30.mp4" --card both --out "$C/out.mp4" \
 bash scripts/build-desktop.sh          # 产物 apps/desktop/target/release/tenve-desktop.exe
 bash scripts/run-desktop.sh            # 开发方式启动（仓库内模型/运行库）；可带视频路径参数
 apps/desktop/target/release/tenve-desktop.exe "D://Videos//a.mp4"   # 正式方式：也可把视频拖到 exe 上
-node apps/desktop/tests/e2e.mjs        # 端到端自测（约 2 分钟，40 项断言 + 截图；含 9 个模型逐个跑通）
+node apps/desktop/tests/e2e.mjs        # 端到端自测（约 2 分钟，43 项断言 + 截图；含 9 个模型逐个跑通与“一起做”）
 bash scripts/package.sh                # 绿色版：dist/10VE-<版本>-win-x64/ 与同名 zip
 TENVE_E2E_BUNDLED=1 TENVE_APP="D:/AI-project/10VideoEnhancer/dist/10VE-0.2.0-win-x64/10VE.exe" \
   TENVE_E2E_DIR="C:/Users/zxc/AppData/Local/Temp/10ve-e2e-pkg" node apps/desktop/tests/e2e.mjs   # 验证绿色版

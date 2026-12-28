@@ -41,7 +41,7 @@
 - [x] Tauri 2 工程 `apps/desktop` + 设计系统 tokens + 基础组件（按 DESIGN.md；界面为纯静态 HTML/CSS/JS）
 - [x] 主屏四态接入真实引擎（probe、推荐、run、进度、取消/暂停、完成对比、预设、设置、最近处理）
 - [x] 硬件加速：推理 DirectML；编码默认显卡（NVENC → QSV → AMF → x264 回退）；导出固定 MP4
-- [x] 桌面端到端自测 `apps/desktop/tests/e2e.mjs`：补帧 + 放大 + 9 个模型逐个跑通，40 项断言；正常双击启动渲染正常（已在 explorer 启动验证）
+- [x] 桌面端到端自测 `apps/desktop/tests/e2e.mjs`：补帧 + 放大 + 9 个模型逐个跑通 + 一起做，43 项断言；正常双击启动渲染正常（已在 explorer 启动验证）
 - 验收：按 DESIGN.md 走查；用户主观验收“好看、好用”（用户已授权自主推进，不再停等）
 
 ## P3 · 打磨（进行中）
@@ -57,7 +57,7 @@
 ## P4 · 打包（进行中）
 
 - [x] 绿色版：`scripts/package.sh` → `dist/10VE-0.2.0-win-x64/`（274MB）与 zip（225.5MB），内置全部 9 个已验证模型 + ORT/DirectML + WebView2Loader + worker + CLI
-- [x] 绿色版验证：`TENVE_E2E_BUNDLED=1` 模式 e2e 40/40 通过（空数据目录下从 exe 同目录找到模型/运行库/worker）
+- [x] 绿色版验证：`TENVE_E2E_BUNDLED=1` 模式 e2e 43/43 通过（空数据目录下从 exe 同目录找到模型/运行库/worker）
 - [ ] 安装包（MSI/NSIS）：GNU 工具链 + 无 MSVC，暂缓；首版以绿色版分发
 - [~] 干净环境验证：用空数据目录 + 绿色版模拟通过；尚未在另一台/重装系统上验证
 - [x] 体积核算：解压 274MB（其中模型 237.4MB、ORT+DirectML 39.6MB），zip 225.5MB；大头是 DRUNet fp32 130.6MB（fp16 转换失败）
