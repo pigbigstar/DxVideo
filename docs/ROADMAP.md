@@ -6,8 +6,8 @@
 
 目标：证明“Rust + ONNX Runtime(DirectML) + ffmpeg”能达到上游质量与可用速度。
 
-- [ ] 环境就绪：Rust 工具链、ffmpeg、onnxruntime DirectML、测试视频
-- [ ] 导出 Real-ESRGAN x4plus-anime 为 ONNX，用 `ort`（DirectML）推理单帧
+- [x] 环境就绪：Rust 工具链、ffmpeg、onnxruntime DirectML、测试视频
+- [x] 导出 Real-ESRGAN x4plus-anime 为 ONNX，用 `ort`（DirectML）推理单帧（PSNR 92.39dB，512 tile 216ms）
 - [ ] 导出 RIFE 4.26 为 ONNX，插 1 帧
 - [ ] 最小管线：ffmpeg 解码 → 超分 → ffmpeg 编码，3 秒 720p 测试片
 - [ ] 对比报告写进 `docs/poc/P0-report.md`

@@ -39,7 +39,10 @@ feat(core): add preset schema with built-in presets
 
 | 工具 | 位置/版本 | 说明 |
 |---|---|---|
-| Rust | `~/.cargo/bin`（stable, msvc 目标） | 本轮安装；链接需 MSVC 或改用 gnu 工具链（见 P0 报告） |
+| Rust | `C:\Users\zxc\.cargo\bin`（stable，默认 msvc 主机） | 本机无 MSVC 链接器且无管理员权限，实际用 `cargo +stable-x86_64-pc-windows-gnu` 构建 |
+| MinGW | `D:\tools\w64devkit\w64devkit\bin` | 便携 gcc 16.2；需在 PATH 最前；补了一个空 `libgcc_eh.a` 占位（w64devkit 未自带） |
+| ORT 运行时 | `docs/poc/cache/ort-runtime/`（gitignored） | onnxruntime.dll(DirectML) + DirectML.dll，来自 `pip install onnxruntime-directml` 的 capi 目录 |
+| Python | 3.13.14（本机） | 只用于模型导出/对比脚本，不是运行依赖；已装 torch 2.16.0+cpu、spandrel 0.4.2、onnxscript、onnxruntime-directml |
 | Node / npm | v22.23.4 / 10.9.9 | 前端构建（P2 起） |
 | Python | 3.13（本机） | 只用于模型导出/对比脚本，不是运行依赖 |
 | ffmpeg | `%LOCALAPPDATA%\REAL-Video-Enhancer\bin\ffmpeg.exe` | POC 暂用；打包时改为随包或首次下载 |

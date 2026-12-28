@@ -10,6 +10,7 @@ dist/
 
 # 本地工具与缓存
 .poc-cache/
+docs/poc/cache/
 *.onnx.tmp
 *.part
 
