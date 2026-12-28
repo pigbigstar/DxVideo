@@ -19,9 +19,7 @@ use tenve_engine::{
     EngineError, InterpModelConfig, PipelineJob, Progress, RunPaths, RunSummary, Stage,
     UpscaleModelConfig,
 };
-use tenve_inference::{
-    download_model, ensure_model, import_model, model_status, ModelFileState,
-};
+use tenve_inference::{download_model, ensure_model, import_model, model_status, ModelFileState};
 
 static CTRL_CONTROL: OnceLock<Control> = OnceLock::new();
 static CANCEL_SENT: AtomicBool = AtomicBool::new(false);
@@ -102,7 +100,9 @@ fn real_main() -> i32 {
             println!("10ve-cli {}", env!("CARGO_PKG_VERSION"));
             Ok(())
         }
-        other => Err(Fail::Usage(format!("未知命令「{other}」，用 --help 查看用法"))),
+        other => Err(Fail::Usage(format!(
+            "未知命令「{other}」，用 --help 查看用法"
+        ))),
     };
     match res {
         Ok(()) => 0,
@@ -157,7 +157,10 @@ fn load_settings() -> (Settings, Option<String>) {
         Ok(s) => (s, None),
         Err(e) => (
             Settings::default(),
-            Some(format!("设置文件 {} 读取失败（已用默认值）：{e}", path.display())),
+            Some(format!(
+                "设置文件 {} 读取失败（已用默认值）：{e}",
+                path.display()
+            )),
         ),
     }
 }
@@ -176,12 +179,7 @@ struct SharedOpts {
     device: Option<i32>,
 }
 
-fn take_shared(
-    a: &str,
-    args: &[String],
-    i: &mut usize,
-    o: &mut SharedOpts,
-) -> Result<bool, Fail> {
+fn take_shared(a: &str, args: &[String], i: &mut usize, o: &mut SharedOpts) -> Result<bool, Fail> {
     match a {
         "--ffmpeg" => o.ffmpeg = Some(val(args, i, a)?),
         "--ffprobe" => o.ffprobe = Some(val(args, i, a)?),
@@ -247,12 +245,21 @@ fn resolve_runtime(o: &SharedOpts, s: &Settings) -> PathBuf {
             .clone()
             .or_else(|| env_nonempty("10VE_ORT_DLL"))
             .or_else(|| s.runtime_dll.clone())
-            .unwrap_or_else(|| paths::runtime_dir().join("onnxruntime.dll").to_string_lossy().into_owned()),
+            .unwrap_or_else(|| {
+                paths::runtime_dir()
+                    .join("onnxruntime.dll")
+                    .to_string_lossy()
+                    .into_owned()
+            }),
     )
 }
 
 fn default_worker_path() -> PathBuf {
-    let exe = if cfg!(windows) { "10ve-worker.exe" } else { "10ve-worker" };
+    let exe = if cfg!(windows) {
+        "10ve-worker.exe"
+    } else {
+        "10ve-worker"
+    };
     std::env::current_exe()
         .ok()
         .and_then(|p| p.parent().map(|d| d.join(exe)))
@@ -461,9 +468,7 @@ fn parse_run_opts(args: &[String]) -> Result<RunOpts, Fail> {
                             .map_err(|_| Fail::Usage("--qa-resume-after-ms 需要毫秒数".into()))?,
                     )
                 }
-                _ if a.starts_with("--") => {
-                    return Err(Fail::Usage(format!("run 不认识选项 {a}")))
-                }
+                _ if a.starts_with("--") => return Err(Fail::Usage(format!("run 不认识选项 {a}"))),
                 _ => {
                     if o.input.is_some() {
                         return Err(Fail::Usage(format!("多余的参数：{a}")));
@@ -574,7 +579,9 @@ fn build_plan(
     }
     if let Some(t) = o.tile {
         if !preset.uses_upscale() {
-            return Err(Fail::Usage("当前方案不含「高清放大」步骤，--tile 无效".into()));
+            return Err(Fail::Usage(
+                "当前方案不含「高清放大」步骤，--tile 无效".into(),
+            ));
         }
         preset.tile_override = Some(t);
     }
@@ -652,7 +659,10 @@ fn build_plan(
         interp,
         crf: preset.crf,
         encoder_preset: preset.encoder_preset.clone(),
-        video_encoder: o.encoder.clone().unwrap_or_else(|| preset.video_encoder.clone()),
+        video_encoder: o
+            .encoder
+            .clone()
+            .unwrap_or_else(|| preset.video_encoder.clone()),
         audio_mode: preset.audio_mode,
         scene_cut_threshold: preset.scene_cut_threshold,
         max_frames: o.max_frames,
@@ -695,30 +705,32 @@ fn print_plan(p: &RunPlan, catalog: &Catalog) {
         "      {} · {:.0} 帧/秒 · {}",
         m.summary_zh(),
         m.fps,
-        if m.has_audio { "有声音" } else { "无声音" }
+        if m.has_audio {
+            "有声音"
+        } else {
+            "无声音"
+        }
     );
     println!(
         "推荐  {}（置信度 {:.0}%）{}",
         p.recommendation.card.title_zh(),
         p.recommendation.confidence * 100.0,
-        if p.preset_builtin { "" } else { "；使用自定义预设" }
+        if p.preset_builtin {
+            ""
+        } else {
+            "；使用自定义预设"
+        }
     );
     for r in &p.recommendation.reasons {
         println!("      · {r}");
     }
-    println!("方案  {}（预设 {}{}）", p.preset.name, p.preset.id, "");
+    println!("方案  {}（预设 {}）", p.preset.name, p.preset.id);
     if let Some(u) = &p.job.upscale {
-        let name = catalog
-            .get(&u.id)
-            .map(|s| s.name.as_str())
-            .unwrap_or(&u.id);
+        let name = catalog.get(&u.id).map(|s| s.name.as_str()).unwrap_or(&u.id);
         println!("      高清放大｜{name} ×{} · 分块 {}", u.scale, u.tile);
     }
     if let Some(i) = &p.job.interp {
-        let name = catalog
-            .get(&i.id)
-            .map(|s| s.name.as_str())
-            .unwrap_or(&i.id);
+        let name = catalog.get(&i.id).map(|s| s.name.as_str()).unwrap_or(&i.id);
         println!(
             "      补帧｜{name} · 帧率 ×{} → {:.2} 帧/秒",
             i.fps_multiplier, p.output_fps
@@ -775,9 +787,9 @@ impl ProgressPrinter {
                 fmt_duration(p.elapsed_secs)
             )
         } else if p.stage == Stage::Preparing {
-            format!("  准备中 · 读取视频信息与模型…")
+            "  准备中 · 读取视频信息与模型…".to_string()
         } else if p.stage == Stage::Finalizing {
-            format!("  收尾中 · 正在写入文件…")
+            "  收尾中 · 正在写入文件…".to_string()
         } else {
             format!(
                 " {:>3}% · {} · 已输出 {}/{} 帧 · {:.1} 帧/秒 · 还剩 {}",
@@ -918,7 +930,10 @@ fn print_summary(s: &RunSummary, plan: &RunPlan) {
         s.output_frames as f64 / s.elapsed_secs.max(1e-6)
     );
     if s.scene_cuts > 0 {
-        println!("切镜  {} 处硬切：已跳过跨镜头插帧，改成复制帧避免重影", s.scene_cuts);
+        println!(
+            "切镜  {} 处硬切：已跳过跨镜头插帧，改成复制帧避免重影",
+            s.scene_cuts
+        );
     }
     if s.worker_restarts > 0 {
         println!(
@@ -1002,7 +1017,7 @@ fn cmd_models(args: &[String], settings: &Settings) -> Result<(), Fail> {
     let mut json = false;
     let mut positional: Vec<String> = Vec::new();
     let mut i = 0;
-    let rest = if args.is_empty() { &args[..] } else { &args[1..] };
+    let rest = if args.is_empty() { args } else { &args[1..] };
     while i < rest.len() {
         let a = rest[i].as_str();
         if take_shared(a, rest, &mut i, &mut shared)? {
@@ -1057,7 +1072,10 @@ fn cmd_models(args: &[String], settings: &Settings) -> Result<(), Fail> {
                 });
                 println!("{}", serde_json::to_string_pretty(&v).unwrap());
             } else {
-                println!("{:<10} {:<20} {:<8} {:<10} {}", "状态", "模型 ID", "倍率", "大小", "名称");
+                println!(
+                    "{:<10} {:<20} {:<8} {:<10} 名称",
+                    "状态", "模型 ID", "倍率", "大小"
+                );
                 for m in &catalog.models {
                     let st = model_status(&models_dir, m);
                     let scale = match (m.kind, m.scale) {
@@ -1085,9 +1103,13 @@ fn cmd_models(args: &[String], settings: &Settings) -> Result<(), Fail> {
         }
         "import" => {
             if positional.len() != 2 {
-                return Err(Fail::Usage("用法：models import <模型id> <本地onnx文件>".into()));
+                return Err(Fail::Usage(
+                    "用法：models import <模型id> <本地onnx文件>".into(),
+                ));
             }
-            let spec = catalog.get(&positional[0]).map_err(|e| Fail::Msg(e.to_string()))?;
+            let spec = catalog
+                .get(&positional[0])
+                .map_err(|e| Fail::Msg(e.to_string()))?;
             if !spec.is_ready() {
                 return Err(Fail::Msg(format!(
                     "模型 {} 尚未验证（没有固定 sha256），不能导入",
@@ -1097,7 +1119,7 @@ fn cmd_models(args: &[String], settings: &Settings) -> Result<(), Fail> {
             let src = PathBuf::from(&positional[1]);
             let mut last_decile = 0u32;
             let dest = import_model(&src, &models_dir, spec, |done, total| {
-                let pct = if total > 0 { (done * 100 / total) as u32 } else { 100 };
+                let pct = (done * 100).checked_div(total).map_or(100, |v| v as u32);
                 if pct / 10 != last_decile || pct == 100 {
                     last_decile = pct / 10;
                     eprint!("\r校验并导入中 {pct:>3}%");
@@ -1107,20 +1129,25 @@ fn cmd_models(args: &[String], settings: &Settings) -> Result<(), Fail> {
             .map_err(|e| Fail::Msg(e.to_string()))?;
             eprintln!();
             println!("已安装  {} → {}", spec.id, dest.display());
-            println!("校验    sha256 通过（{}）", spec.sha256.as_deref().unwrap_or(""));
+            println!(
+                "校验    sha256 通过（{}）",
+                spec.sha256.as_deref().unwrap_or("")
+            );
             Ok(())
         }
         "fetch" | "download" => {
             if positional.len() != 1 {
                 return Err(Fail::Usage("用法：models fetch <模型id>".into()));
             }
-            let spec = catalog.get(&positional[0]).map_err(|e| Fail::Msg(e.to_string()))?;
+            let spec = catalog
+                .get(&positional[0])
+                .map_err(|e| Fail::Msg(e.to_string()))?;
             if !spec.is_ready() {
                 return Err(Fail::Msg(format!("模型 {} 尚未验证，不能下载", spec.id)));
             }
             let mut last_pct = u32::MAX;
             let dest = download_model(&models_dir, spec, |done, total| {
-                let pct = if total > 0 { (done * 100 / total) as u32 } else { 0 };
+                let pct = (done * 100).checked_div(total).map_or(0, |v| v as u32);
                 if pct != last_pct {
                     last_pct = pct;
                     eprint!("\r下载中 {pct:>3}%  {}", fmt_bytes(done));
@@ -1132,7 +1159,9 @@ fn cmd_models(args: &[String], settings: &Settings) -> Result<(), Fail> {
             println!("已下载并校验  {} → {}", spec.id, dest.display());
             Ok(())
         }
-        other => Err(Fail::Usage(format!("models 未知子命令「{other}」，可用：list / import / fetch"))),
+        other => Err(Fail::Usage(format!(
+            "models 未知子命令「{other}」，可用：list / import / fetch"
+        ))),
     }
 }
 
@@ -1192,7 +1221,13 @@ fn cmd_doctor(args: &[String], settings: &Settings) -> Result<(), Fail> {
     for m in &catalog.models {
         let st = model_status(&ctx.models_dir, m);
         let size = m.size_bytes.map(fmt_bytes).unwrap_or_else(|| "—".into());
-        println!("    {:<20} {:<6} {}  {}", m.id, model_state_label(st.state), size, m.name);
+        println!(
+            "    {:<20} {:<6} {}  {}",
+            m.id,
+            model_state_label(st.state),
+            size,
+            m.name
+        );
     }
     let body = ff.is_ok() && fp.is_ok() && ctx.runtime.is_file() && ctx.worker.is_file();
     if !body {

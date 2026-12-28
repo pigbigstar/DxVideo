@@ -59,7 +59,10 @@ impl PipelineJob {
                 return Err(format!("不支持的放大倍率：{}", u.scale));
             }
             if u.tile < 32 || u.tile_pad * 2 >= u.tile {
-                return Err(format!("tile 参数不合法：tile={} pad={}", u.tile, u.tile_pad));
+                return Err(format!(
+                    "tile 参数不合法：tile={} pad={}",
+                    u.tile, u.tile_pad
+                ));
             }
         }
         if let Some(i) = &self.interp {

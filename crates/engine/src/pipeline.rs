@@ -158,34 +158,31 @@ pub fn run_pipeline(
 
     // 解码进程：rawvideo rgb24 到 stdout
     let mut dcmd = Command::new(&paths.ffmpeg);
-    dcmd.args([
-        "-hide_banner",
-        "-loglevel",
-        "error",
-        "-nostdin",
-        "-i",
-    ])
-    .arg(&job.input)
-    .args([
-        "-map",
-        "0:v:0",
-        "-an",
-        "-sn",
-        "-dn",
-        "-fps_mode",
-        "passthrough",
-        "-f",
-        "rawvideo",
-        "-pix_fmt",
-        "rgb24",
-        "pipe:1",
-    ])
-    .stdin(Stdio::null())
-    .stdout(Stdio::piped())
-    .stderr(Stdio::piped());
+    dcmd.args(["-hide_banner", "-loglevel", "error", "-nostdin", "-i"])
+        .arg(&job.input)
+        .args([
+            "-map",
+            "0:v:0",
+            "-an",
+            "-sn",
+            "-dn",
+            "-fps_mode",
+            "passthrough",
+            "-f",
+            "rawvideo",
+            "-pix_fmt",
+            "rgb24",
+            "pipe:1",
+        ])
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
     no_window(&mut dcmd);
     let mut dec = dcmd.spawn().map_err(|e| {
-        EngineError::Ffmpeg(format!("无法启动 ffmpeg 解码（{}）：{e}", paths.ffmpeg.display()))
+        EngineError::Ffmpeg(format!(
+            "无法启动 ffmpeg 解码（{}）：{e}",
+            paths.ffmpeg.display()
+        ))
     })?;
     let dec_stdout = dec.stdout.take().expect("piped stdout");
     let dec_err = drain_stderr(dec.stderr.take());
@@ -203,7 +200,10 @@ pub fn run_pipeline(
         .stderr(Stdio::piped());
     no_window(&mut ecmd);
     let mut enc = ecmd.spawn().map_err(|e| {
-        EngineError::Ffmpeg(format!("无法启动 ffmpeg 编码（{}）：{e}", paths.ffmpeg.display()))
+        EngineError::Ffmpeg(format!(
+            "无法启动 ffmpeg 编码（{}）：{e}",
+            paths.ffmpeg.display()
+        ))
     })?;
     let enc_stdin = enc.stdin.take().expect("piped stdin");
     let enc_err = drain_stderr(enc.stderr.take());
@@ -302,8 +302,7 @@ pub fn run_pipeline(
                 } else {
                     let mid = {
                         let wc = sink.worker.as_mut().expect("interp 需要 worker");
-                        wc.interp(&fa, &fb, w, h, 0.5)
-                            .map_err(map_worker_error)?
+                        wc.interp(&fa, &fb, w, h, 0.5).map_err(map_worker_error)?
                     };
                     sink.emit(&mid, w, h)?;
                 }
@@ -328,7 +327,15 @@ pub fn run_pipeline(
             sink.emit(&fa, w, h)?;
             sink.emit_repeat()?;
             n_out = sink.n_out;
-            emit_progress(progress, work_stage, None, n_in, n_out, worker_restarts, scene_cuts);
+            emit_progress(
+                progress,
+                work_stage,
+                None,
+                n_in,
+                n_out,
+                worker_restarts,
+                scene_cuts,
+            );
         } else {
             // —— 不补帧：逐帧处理 ——
             loop {
@@ -352,7 +359,15 @@ pub fn run_pipeline(
                 sink.emit(&fa, w, h)?;
                 n_out = sink.n_out;
                 if n_out <= 2 || last_emit.elapsed() >= PROGRESS_INTERVAL {
-                    emit_progress(progress, work_stage, None, n_in, n_out, worker_restarts, scene_cuts);
+                    emit_progress(
+                        progress,
+                        work_stage,
+                        None,
+                        n_in,
+                        n_out,
+                        worker_restarts,
+                        scene_cuts,
+                    );
                     last_emit = Instant::now();
                 }
             }
@@ -372,7 +387,7 @@ pub fn run_pipeline(
     // 收尾：无论成功失败都要处理子进程（顺序有讲究：失败时先杀进程再删文件）
     if let Err(e) = work_result {
         dec_guard.kill();
-        let _ = enc_guard.kill();
+        enc_guard.kill();
         return Err(e);
     }
 
@@ -384,7 +399,7 @@ pub fn run_pipeline(
         match dg.wait_status() {
             Ok(st) if st.success() => {}
             Ok(st) => {
-                let _ = enc_guard.kill();
+                enc_guard.kill();
                 return Err(EngineError::Ffmpeg(format!(
                     "视频解码失败（退出码 {}）：{}",
                     st.code().unwrap_or(-1),
@@ -392,7 +407,7 @@ pub fn run_pipeline(
                 )));
             }
             Err(e) => {
-                let _ = enc_guard.kill();
+                enc_guard.kill();
                 return Err(EngineError::Ffmpeg(format!("等待解码进程失败：{e}")));
             }
         }
@@ -427,7 +442,15 @@ pub fn run_pipeline(
         worker_restarts,
         scene_cuts,
     );
-    emit_progress(progress, Stage::Done, Some(1.0), n_in, n_out, worker_restarts, scene_cuts);
+    emit_progress(
+        progress,
+        Stage::Done,
+        Some(1.0),
+        n_in,
+        n_out,
+        worker_restarts,
+        scene_cuts,
+    );
 
     // 先停 worker（drop 时自动 shutdown）
     drop(worker);
@@ -448,6 +471,7 @@ pub fn run_pipeline(
     })
 }
 
+#[allow(clippy::too_many_arguments)]
 fn build_progress(
     stage: Stage,
     fraction: f32,
@@ -518,7 +542,7 @@ impl ChildGuard {
         let mut c = self
             .0
             .take()
-            .ok_or_else(|| io::Error::new(io::ErrorKind::Other, "进程已被回收"))?;
+            .ok_or_else(|| io::Error::other("进程已被回收"))?;
         c.wait()
     }
 }
@@ -631,7 +655,11 @@ fn audio_plan(mode: AudioMode, media: &MediaInfo) -> Option<AudioPlan> {
         AudioMode::None => None,
         AudioMode::Aac => Some(AudioPlan::Aac),
         AudioMode::Copy => {
-            let codec = media.audio_codec.as_deref().unwrap_or("").to_ascii_lowercase();
+            let codec = media
+                .audio_codec
+                .as_deref()
+                .unwrap_or("")
+                .to_ascii_lowercase();
             // MP4 兼容性好的音轨直接复制；其余（pcm/flac/opus/vorbis/wmav2…）转 AAC 兜底
             if matches!(codec.as_str(), "aac" | "mp3" | "ac3" | "eac3" | "alac") {
                 Some(AudioPlan::Copy)
@@ -874,10 +902,22 @@ mod tests {
 
     #[test]
     fn audio_plan_copies_compatible_and_transcodes_others() {
-        assert_eq!(audio_plan(AudioMode::Copy, &media(Some("aac"))), Some(AudioPlan::Copy));
-        assert_eq!(audio_plan(AudioMode::Copy, &media(Some("pcm_s16le"))), Some(AudioPlan::Aac));
-        assert_eq!(audio_plan(AudioMode::Copy, &media(Some("opus"))), Some(AudioPlan::Aac));
-        assert_eq!(audio_plan(AudioMode::Aac, &media(Some("aac"))), Some(AudioPlan::Aac));
+        assert_eq!(
+            audio_plan(AudioMode::Copy, &media(Some("aac"))),
+            Some(AudioPlan::Copy)
+        );
+        assert_eq!(
+            audio_plan(AudioMode::Copy, &media(Some("pcm_s16le"))),
+            Some(AudioPlan::Aac)
+        );
+        assert_eq!(
+            audio_plan(AudioMode::Copy, &media(Some("opus"))),
+            Some(AudioPlan::Aac)
+        );
+        assert_eq!(
+            audio_plan(AudioMode::Aac, &media(Some("aac"))),
+            Some(AudioPlan::Aac)
+        );
         assert_eq!(audio_plan(AudioMode::Copy, &media(None)), None);
         assert_eq!(audio_plan(AudioMode::None, &media(Some("aac"))), None);
     }
@@ -953,9 +993,18 @@ mod tests {
     fn read_frame_reports_truncation() {
         let mut data = std::io::Cursor::new(vec![1u8, 2, 3, 4, 5]);
         let mut buf = [0u8; 4];
-        assert!(matches!(read_frame(&mut data, &mut buf).unwrap(), FrameRead::Frame));
+        assert!(matches!(
+            read_frame(&mut data, &mut buf).unwrap(),
+            FrameRead::Frame
+        ));
         assert_eq!(buf, [1, 2, 3, 4]);
-        assert!(matches!(read_frame(&mut data, &mut buf).unwrap(), FrameRead::Truncated));
-        assert!(matches!(read_frame(&mut data, &mut buf).unwrap(), FrameRead::Eof));
+        assert!(matches!(
+            read_frame(&mut data, &mut buf).unwrap(),
+            FrameRead::Truncated
+        ));
+        assert!(matches!(
+            read_frame(&mut data, &mut buf).unwrap(),
+            FrameRead::Eof
+        ));
     }
 }

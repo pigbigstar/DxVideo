@@ -125,12 +125,14 @@ impl Catalog {
                         m.id
                     )));
                 }
-                let sha = m
-                    .sha256
-                    .as_deref()
-                    .ok_or_else(|| CoreError::Validation(format!("{} 已验证但缺少 sha256", m.id)))?;
+                let sha = m.sha256.as_deref().ok_or_else(|| {
+                    CoreError::Validation(format!("{} 已验证但缺少 sha256", m.id))
+                })?;
                 if sha.len() != 64 || !sha.bytes().all(|b| b.is_ascii_hexdigit()) {
-                    return Err(CoreError::Validation(format!("{} 的 sha256 格式不正确", m.id)));
+                    return Err(CoreError::Validation(format!(
+                        "{} 的 sha256 格式不正确",
+                        m.id
+                    )));
                 }
                 match m.kind {
                     ModelKind::Upscale => {

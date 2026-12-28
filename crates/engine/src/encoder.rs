@@ -10,13 +10,7 @@ pub const ENCODER_AUTO: &str = "auto";
 pub const ENCODER_LIBX264: &str = "libx264";
 /// 自动模式下的尝试顺序（NVIDIA → Intel → AMD）。
 pub const HW_ENCODERS: [&str; 3] = ["h264_nvenc", "h264_qsv", "h264_amf"];
-pub const KNOWN_ENCODERS: [&str; 5] = [
-    "auto",
-    "h264_nvenc",
-    "h264_qsv",
-    "h264_amf",
-    "libx264",
-];
+pub const KNOWN_ENCODERS: [&str; 5] = ["auto", "h264_nvenc", "h264_qsv", "h264_amf", "libx264"];
 
 /// 把用户/预设里的别名归一成内部值。
 pub fn normalize_requested(requested: &str) -> String {

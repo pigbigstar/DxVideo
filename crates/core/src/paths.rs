@@ -52,7 +52,11 @@ mod tests {
             tasks_path(),
             logs_dir(),
         ] {
-            assert!(p.starts_with(data_dir()), "{} 不在 data_dir 下", p.display());
+            assert!(
+                p.starts_with(data_dir()),
+                "{} 不在 data_dir 下",
+                p.display()
+            );
         }
     }
 }

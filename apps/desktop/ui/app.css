@@ -810,3 +810,8 @@ body {
   .appbar-sub { display: none; }
   .content { padding-left: 24px; padding-right: 24px; }
 }
+
+/* P3：硬件信息两行、最近处理缩略图、诊断按钮 */
+#hwInfo span { white-space: pre-line; }
+.recent-thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.sheet-foot { margin-top: 10px; display: flex; justify-content: flex-end; }

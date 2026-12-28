@@ -1,7 +1,7 @@
 use std::path::{Path, PathBuf};
 
-use ort::ep;
 use ort::environment::Environment;
+use ort::ep;
 use ort::session::builder::GraphOptimizationLevel;
 use ort::session::Session;
 use ort::value::Tensor;
@@ -104,7 +104,9 @@ impl UpscaleEngine {
     ) -> InferenceResult<Self> {
         opts.validate()?;
         if !model_path.is_file() {
-            return Err(InferenceError::ModelMissing(model_path.display().to_string()));
+            return Err(InferenceError::ModelMissing(
+                model_path.display().to_string(),
+            ));
         }
         let session = make_session(runtime.env(), model_path, opts.device_id)?;
         Ok(Self {

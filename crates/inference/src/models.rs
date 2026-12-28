@@ -146,9 +146,10 @@ pub fn import_model(
     mut progress: impl FnMut(u64, u64),
 ) -> InferenceResult<PathBuf> {
     let dest = model_path(models_dir, spec)?;
-    let expected_sha = spec.sha256.as_deref().ok_or_else(|| {
-        InferenceError::ModelNotReady(spec.id.clone())
-    })?;
+    let expected_sha = spec
+        .sha256
+        .as_deref()
+        .ok_or_else(|| InferenceError::ModelNotReady(spec.id.clone()))?;
     if !src.is_file() {
         return Err(InferenceError::ModelMissing(format!(
             "源文件不存在：{}",
@@ -255,9 +256,9 @@ pub fn download_model(
     .arg(url)
     .stdout(Stdio::null())
     .stderr(Stdio::piped());
-    let mut child = cmd.spawn().map_err(|e| {
-        InferenceError::Download(format!("无法启动 curl（Win11 自带）：{e}"))
-    })?;
+    let mut child = cmd
+        .spawn()
+        .map_err(|e| InferenceError::Download(format!("无法启动 curl（Win11 自带）：{e}")))?;
 
     // 轮询已下载字节数，推送进度
     loop {
@@ -411,7 +412,10 @@ mod tests {
         let dir = temp_dir("missing");
         let payload = b"y".repeat(128);
         let spec = fake_spec(&payload);
-        assert_eq!(model_status(&dir.join("models"), &spec).state, ModelFileState::Missing);
+        assert_eq!(
+            model_status(&dir.join("models"), &spec).state,
+            ModelFileState::Missing
+        );
         let mut pending = spec.clone();
         pending.status = ModelStatus::Pending;
         assert_eq!(model_status(&dir, &pending).state, ModelFileState::NotReady);

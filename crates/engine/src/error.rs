@@ -45,6 +45,9 @@ impl EngineError {
 
     /// 是否值得让用户重试。
     pub fn retryable(&self) -> bool {
-        !matches!(self, EngineError::InputNotFound(_) | EngineError::Unsupported(_))
+        !matches!(
+            self,
+            EngineError::InputNotFound(_) | EngineError::Unsupported(_)
+        )
     }
 }

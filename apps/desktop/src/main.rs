@@ -2,7 +2,6 @@
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
-use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Mutex;
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -12,20 +11,19 @@ use tauri::{AppHandle, Emitter, Manager, State};
 
 use tenve_core::{
     builtin_presets, paths, recommend, suggest_upscale_model, AudioMode, Card, Catalog,
-    ContentHint, MediaInfo, Performance, Preset, PresetStore, Quality, Settings, TaskStore,
-    TaskStatus,
+    ContentHint, MediaInfo, Performance, Preset, PresetStore, Quality, Settings, TaskStatus,
+    TaskStore,
 };
 use tenve_engine::{
     encoder_display_zh, probe, resolve_output_path, resolve_video_encoder, run_pipeline, Control,
-    EngineError, InterpModelConfig, PipelineJob, Progress, RunPaths, RunSummary, UpscaleModelConfig,
+    EngineError, InterpModelConfig, PipelineJob, Progress, RunPaths, RunSummary,
+    UpscaleModelConfig,
 };
 use tenve_inference::{ensure_model, model_status, ModelFileState};
 
-static FRAME_SEQ: AtomicU64 = AtomicU64::new(1);
-
 /* ============================================================
-   状态
-   ============================================================ */
+状态
+============================================================ */
 
 struct RunHandle {
     control: Control,
@@ -75,7 +73,12 @@ fn env_path(key: &str) -> Option<PathBuf> {
 }
 
 /// 依次在：环境变量 → 设置 → exe 同目录 → 常见安装位置 中查找可执行文件；都找不到就用裸名字走 PATH。
-fn locate_tool(name: &str, env_key: &str, from_settings: Option<String>, exe_dir: &Path) -> PathBuf {
+fn locate_tool(
+    name: &str,
+    env_key: &str,
+    from_settings: Option<String>,
+    exe_dir: &Path,
+) -> PathBuf {
     if let Some(p) = env_path(env_key) {
         return p;
     }
@@ -132,8 +135,18 @@ impl Ctx {
             })
             .unwrap_or_else(paths::models_dir);
 
-        let ffmpeg = locate_tool("ffmpeg", "10VE_FFMPEG", settings.ffmpeg_path.clone(), &exe_dir);
-        let ffprobe = locate_tool("ffprobe", "10VE_FFPROBE", settings.ffprobe_path.clone(), &exe_dir);
+        let ffmpeg = locate_tool(
+            "ffmpeg",
+            "10VE_FFMPEG",
+            settings.ffmpeg_path.clone(),
+            &exe_dir,
+        );
+        let ffprobe = locate_tool(
+            "ffprobe",
+            "10VE_FFPROBE",
+            settings.ffprobe_path.clone(),
+            &exe_dir,
+        );
 
         let bundled_runtime = exe_dir.join("onnxruntime.dll");
         let runtime_dll = settings
@@ -154,7 +167,13 @@ impl Ctx {
 
         let bundled_worker = exe_dir.join("10ve-worker.exe");
         let worker_exe = env_path("10VE_WORKER")
-            .or_else(|| if bundled_worker.is_file() { Some(bundled_worker) } else { None })
+            .or_else(|| {
+                if bundled_worker.is_file() {
+                    Some(bundled_worker)
+                } else {
+                    None
+                }
+            })
             .unwrap_or_else(|| exe_dir.join("10ve-worker.exe"));
 
         Self {
@@ -169,8 +188,8 @@ impl Ctx {
 }
 
 /* ============================================================
-   给前端的 DTO（统一 camelCase）
-   ============================================================ */
+给前端的 DTO（统一 camelCase）
+============================================================ */
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -213,6 +232,8 @@ struct RecentView {
     output_path: String,
     output_name: String,
     updated_at: u64,
+    /// 输出视频的一帧缩略图（data URL）；文件不在或读取失败时为空串。
+    thumb: String,
 }
 
 #[derive(Serialize)]
@@ -375,8 +396,8 @@ struct SavePresetRequest {
 }
 
 /* ============================================================
-   小工具
-   ============================================================ */
+小工具
+============================================================ */
 
 fn card_from_str(s: &str) -> Result<Card, String> {
     match s {
@@ -494,18 +515,14 @@ fn user_preset_views(presets: &PresetStore) -> Vec<UserPresetView> {
         .map(|p| UserPresetView {
             id: p.id.clone(),
             name: p.name.clone(),
-            card: p
-                .card
-                .map(card_str)
-                .map(str::to_string)
-                .unwrap_or_else(|| {
-                    // 兼容：没有 card 的老预设按是否含放大/补帧推断
-                    match (p.upscale_model.is_some(), p.interp_model.is_some()) {
-                        (true, true) => "both".into(),
-                        (false, true) => "smoothness".into(),
-                        _ => "clarity".into(),
-                    }
-                }),
+            card: p.card.map(card_str).map(str::to_string).unwrap_or_else(|| {
+                // 兼容：没有 card 的老预设按是否含放大/补帧推断
+                match (p.upscale_model.is_some(), p.interp_model.is_some()) {
+                    (true, true) => "both".into(),
+                    (false, true) => "smoothness".into(),
+                    _ => "clarity".into(),
+                }
+            }),
             upscale_model: p.upscale_model.clone().unwrap_or_else(default_auto),
             interp_model: p.interp_model.clone().unwrap_or_else(default_auto),
             quality: quality_from_crf(p.crf).into(),
@@ -532,18 +549,14 @@ fn hide_console(cmd: &mut Command) {
 }
 
 /// 用 ffmpeg 从视频里截一帧缩放成 JPEG，返回 data URL；失败返回 Err。
-fn extract_frame_data_url(ffmpeg: &Path, input: &str, time_secs: f64, max_width: u32) -> Result<String, String> {
-    let cache_dir = paths::data_dir().join("cache");
-    std::fs::create_dir_all(&cache_dir).map_err(|e| format!("无法创建缓存目录：{e}"))?;
-    let seq = FRAME_SEQ.fetch_add(1, Ordering::Relaxed);
-    let out = cache_dir.join(format!(
-        "frame-{}-{}-{}.jpg",
-        std::process::id(),
-        now_millis(),
-        seq
-    ));
+fn extract_frame_data_url(
+    ffmpeg: &Path,
+    input: &str,
+    time_secs: f64,
+    max_width: u32,
+) -> Result<String, String> {
     let mut cmd = Command::new(ffmpeg);
-    cmd.args(["-hide_banner", "-loglevel", "error", "-nostdin", "-y"]);
+    cmd.args(["-hide_banner", "-loglevel", "error", "-nostdin"]);
     if time_secs > 0.0 {
         cmd.arg("-ss").arg(format!("{time_secs:.3}"));
     }
@@ -552,26 +565,56 @@ fn extract_frame_data_url(ffmpeg: &Path, input: &str, time_secs: f64, max_width:
         .arg(input)
         .args(["-frames:v", "1", "-vf"])
         .arg(&scale_filter)
-        .args(["-q:v", "3", "-f", "image2"]);
-    cmd.arg(&out).stdin(std::process::Stdio::null());
+        .args(["-q:v", "3", "-f", "image2pipe", "-vcodec", "mjpeg", "-"]);
+    cmd.stdin(std::process::Stdio::null());
     hide_console(&mut cmd);
-    let status = cmd
+    let out = cmd
         .output()
         .map_err(|e| format!("无法调用 ffmpeg 读取画面：{e}"))?;
-    if !status.status.success() || !out.is_file() {
-        let _ = std::fs::remove_file(&out);
+    if !out.status.success() || out.stdout.is_empty() {
         return Err(format!(
             "读取画面失败：{}",
-            String::from_utf8_lossy(&status.stderr).trim()
+            String::from_utf8_lossy(&out.stderr).trim()
         ));
     }
-    let bytes = std::fs::read(&out).map_err(|e| format!("读取缓存画面失败：{e}"));
-    let _ = std::fs::remove_file(&out);
-    let bytes = bytes?;
     Ok(format!(
         "data:image/jpeg;base64,{}",
-        base64::engine::general_purpose::STANDARD.encode(bytes)
+        base64::engine::general_purpose::STANDARD.encode(&out.stdout)
     ))
+}
+
+/// 取出最近完成的 3 条任务（拷出来，避免后面做 ffmpeg 时还拿着锁）。
+fn recent_done_tasks(tasks: &TaskStore) -> Vec<tenve_core::Task> {
+    tasks
+        .recent(12)
+        .into_iter()
+        .filter(|t| t.status == TaskStatus::Done)
+        .take(3)
+        .cloned()
+        .collect()
+}
+
+/// 最近处理记录的缩略图列表（按时间倒序，最多 3 条）。
+fn build_recent_views(ffmpeg: &Path, rows: Vec<tenve_core::Task>) -> Vec<RecentView> {
+    rows.into_iter()
+        .map(|t| {
+            let thumb = if Path::new(&t.output_path).is_file() {
+                extract_frame_data_url(ffmpeg, &t.output_path, 0.5, 240)
+                    .or_else(|_| extract_frame_data_url(ffmpeg, &t.output_path, 0.0, 240))
+                    .unwrap_or_default()
+            } else {
+                String::new()
+            };
+            RecentView {
+                id: t.id.clone(),
+                input_name: file_name_of(&t.input_path),
+                output_path: t.output_path.clone(),
+                output_name: file_name_of(&t.output_path),
+                updated_at: t.updated_at,
+                thumb,
+            }
+        })
+        .collect()
 }
 
 fn pick_time(duration: f64) -> f64 {
@@ -583,11 +626,11 @@ fn pick_time(duration: f64) -> f64 {
 }
 
 /* ============================================================
-   命令
-   ============================================================ */
+命令
+============================================================ */
 
 #[tauri::command]
-fn bootstrap(state: State<'_, AppState>) -> Result<Bootstrap, String> {
+async fn bootstrap(state: State<'_, AppState>) -> Result<Bootstrap, String> {
     let settings = state.settings.lock().unwrap().clone();
     let ctx = Ctx::resolve(&settings);
 
@@ -629,20 +672,8 @@ fn bootstrap(state: State<'_, AppState>) -> Result<Bootstrap, String> {
         .collect();
 
     let recent = {
-        let tasks = state.tasks.lock().unwrap();
-        tasks
-            .recent(12)
-            .into_iter()
-            .filter(|t| t.status == TaskStatus::Done)
-            .take(3)
-            .map(|t| RecentView {
-                id: t.id.clone(),
-                input_name: file_name_of(&t.input_path),
-                output_path: t.output_path.clone(),
-                output_name: file_name_of(&t.output_path),
-                updated_at: t.updated_at,
-            })
-            .collect()
+        let rows = recent_done_tasks(&state.tasks.lock().unwrap());
+        build_recent_views(&ctx.ffmpeg, rows)
     };
 
     let resolved = resolve_video_encoder(&ctx.ffmpeg, "auto");
@@ -697,13 +728,14 @@ async fn pick_folder(current: Option<String>) -> Result<Option<String>, String> 
 }
 
 #[tauri::command]
-fn probe_video(path: String, state: State<'_, AppState>) -> Result<VideoView, String> {
+async fn probe_video(path: String, state: State<'_, AppState>) -> Result<VideoView, String> {
     let settings = state.settings.lock().unwrap().clone();
     let ctx = Ctx::resolve(&settings);
     if !Path::new(&path).is_file() {
         return Err("这个文件找不到了，可能被移动或删除了。".into());
     }
-    let media: MediaInfo = probe(&ctx.ffprobe, Path::new(&path)).map_err(|e| e.user_message_zh())?;
+    let media: MediaInfo =
+        probe(&ctx.ffprobe, Path::new(&path)).map_err(|e| e.user_message_zh())?;
     let rec = recommend(&media, ContentHint::Auto, &state.catalog);
     let thumb = extract_frame_data_url(&ctx.ffmpeg, &path, pick_time(media.duration_secs), 960)
         .unwrap_or_default();
@@ -728,7 +760,7 @@ fn probe_video(path: String, state: State<'_, AppState>) -> Result<VideoView, St
 }
 
 #[tauri::command]
-fn compare_images(
+async fn compare_images(
     input: String,
     output: String,
     time: f64,
@@ -736,10 +768,32 @@ fn compare_images(
 ) -> Result<CompareView, String> {
     let settings = state.settings.lock().unwrap().clone();
     let ctx = Ctx::resolve(&settings);
-    let t = if time.is_finite() && time > 0.0 { time } else { 0.0 };
+    let t = if time.is_finite() && time > 0.0 {
+        time
+    } else {
+        0.0
+    };
     let before = extract_frame_data_url(&ctx.ffmpeg, &input, t, 960)?;
     let after = extract_frame_data_url(&ctx.ffmpeg, &output, t, 960)?;
     Ok(CompareView { before, after })
+}
+
+#[tauri::command]
+async fn preview_frame(
+    path: String,
+    time: f64,
+    max_width: Option<u32>,
+    state: State<'_, AppState>,
+) -> Result<String, String> {
+    let settings = state.settings.lock().unwrap().clone();
+    let ctx = Ctx::resolve(&settings);
+    let t = if time.is_finite() && time > 0.0 {
+        time
+    } else {
+        0.0
+    };
+    let width = max_width.unwrap_or(960).clamp(64, 1920);
+    extract_frame_data_url(&ctx.ffmpeg, &path, t, width)
 }
 
 #[tauri::command]
@@ -922,7 +976,12 @@ fn start_run(
                 let _ = app_for_thread.emit("run-done", done_view(&summary));
             }
             Err(EngineError::Cancelled) => {
-                finish_task(&app_for_thread, &task_id_for_thread, TaskStatus::Cancelled, None);
+                finish_task(
+                    &app_for_thread,
+                    &task_id_for_thread,
+                    TaskStatus::Cancelled,
+                    None,
+                );
                 let _ = app_for_thread.emit("run-cancelled", ());
             }
             Err(e) => {
@@ -976,21 +1035,89 @@ fn done_view(s: &RunSummary) -> RunDoneView {
 }
 
 #[tauri::command]
-fn recent(state: State<'_, AppState>) -> Vec<RecentView> {
-    let tasks = state.tasks.lock().unwrap();
-    tasks
-        .recent(12)
-        .into_iter()
-        .filter(|t| t.status == TaskStatus::Done)
-        .take(3)
-        .map(|t| RecentView {
-            id: t.id.clone(),
-            input_name: file_name_of(&t.input_path),
-            output_path: t.output_path.clone(),
-            output_name: file_name_of(&t.output_path),
-            updated_at: t.updated_at,
+async fn recent(state: State<'_, AppState>) -> Result<Vec<RecentView>, String> {
+    let settings = state.settings.lock().unwrap().clone();
+    let ctx = Ctx::resolve(&settings);
+    let rows = recent_done_tasks(&state.tasks.lock().unwrap());
+    Ok(build_recent_views(&ctx.ffmpeg, rows))
+}
+
+/// 把用户目录替换成占位符，复制出去时不带用户名。
+fn redact_path(p: &Path) -> String {
+    let mut text = p.display().to_string();
+    for key in ["USERPROFILE", "LOCALAPPDATA", "APPDATA"] {
+        if let Ok(v) = std::env::var(key) {
+            let v = v.trim().trim_end_matches('\\');
+            if !v.is_empty() && text.to_lowercase().starts_with(&v.to_lowercase()) {
+                text = format!("<用户目录>{}", &text[v.len()..]);
+                break;
+            }
+        }
+    }
+    text
+}
+
+fn model_state_zh(state: ModelFileState) -> &'static str {
+    match state {
+        ModelFileState::Ready => "已就绪",
+        ModelFileState::Missing => "缺少文件",
+        ModelFileState::Corrupt => "文件损坏",
+        ModelFileState::NotReady => "尚未提供",
+    }
+}
+
+/// 脱敏后的诊断信息（“复制诊断信息”按钮用）。
+#[tauri::command]
+async fn diagnostics(state: State<'_, AppState>) -> Result<String, String> {
+    let settings = state.settings.lock().unwrap().clone();
+    let ctx = Ctx::resolve(&settings);
+    let enc = resolve_video_encoder(&ctx.ffmpeg, "auto");
+    let ffmpeg_ver = Command::new(&ctx.ffmpeg)
+        .arg("-version")
+        .output()
+        .ok()
+        .filter(|o| o.status.success())
+        .map(|o| {
+            String::from_utf8_lossy(&o.stdout)
+                .lines()
+                .next()
+                .unwrap_or("")
+                .trim()
+                .to_string()
         })
-        .collect()
+        .filter(|s| !s.is_empty())
+        .unwrap_or_else(|| "未检测到 ffmpeg".into());
+    let ready: Vec<String> = state
+        .catalog
+        .models
+        .iter()
+        .filter(|m| m.is_ready())
+        .map(|m| {
+            let st = model_status(&ctx.models_dir, m);
+            format!("{}（{}）", m.name, model_state_zh(st.state))
+        })
+        .collect();
+    let pending = state
+        .catalog
+        .models
+        .iter()
+        .filter(|m| !m.is_ready())
+        .count();
+    let mut lines = vec![
+        format!("10VE 诊断信息 · 版本 {}", env!("CARGO_PKG_VERSION")),
+        format!("系统：{} {}", std::env::consts::OS, std::env::consts::ARCH),
+        "推理：显卡（DirectML）".to_string(),
+        format!("视频编码：{}（{}）", encoder_display_zh(&enc), enc),
+        "导出格式：MP4".to_string(),
+        format!("ffmpeg：{ffmpeg_ver}"),
+        format!("模型：{}", ready.join("；")),
+    ];
+    if pending > 0 {
+        lines.push(format!("另有 {pending} 个模型尚未提供"));
+    }
+    lines.push(format!("模型目录：{}", redact_path(&ctx.models_dir)));
+    lines.push(format!("worker：{}", redact_path(&ctx.worker_exe)));
+    Ok(lines.join("\n"))
 }
 
 #[tauri::command]
@@ -1027,7 +1154,10 @@ fn cancel_run(state: State<'_, AppState>) -> Result<(), String> {
 }
 
 #[tauri::command]
-fn update_settings(state: State<'_, AppState>, patch: SettingsPatch) -> Result<SettingsView, String> {
+fn update_settings(
+    state: State<'_, AppState>,
+    patch: SettingsPatch,
+) -> Result<SettingsView, String> {
     let mut settings = state.settings.lock().unwrap();
     if let Some(q) = patch.quality.as_deref() {
         settings.quality = quality_from_str(q)?;
@@ -1037,7 +1167,11 @@ fn update_settings(state: State<'_, AppState>, patch: SettingsPatch) -> Result<S
     }
     if let Some(dir) = patch.output_dir {
         let trimmed = dir.trim().to_string();
-        settings.output_dir = if trimmed.is_empty() { None } else { Some(trimmed) };
+        settings.output_dir = if trimmed.is_empty() {
+            None
+        } else {
+            Some(trimmed)
+        };
     }
     settings
         .save(&paths::settings_path())
@@ -1046,7 +1180,10 @@ fn update_settings(state: State<'_, AppState>, patch: SettingsPatch) -> Result<S
 }
 
 #[tauri::command]
-fn save_preset(state: State<'_, AppState>, req: SavePresetRequest) -> Result<Vec<UserPresetView>, String> {
+fn save_preset(
+    state: State<'_, AppState>,
+    req: SavePresetRequest,
+) -> Result<Vec<UserPresetView>, String> {
     let name = req.name.trim().to_string();
     if name.is_empty() {
         return Err("先给预设起个名字。".into());
@@ -1107,12 +1244,12 @@ fn save_preset(state: State<'_, AppState>, req: SavePresetRequest) -> Result<Vec
     };
 
     let mut store = state.presets.lock().unwrap();
-    store
-        .upsert(preset, &state.catalog)
-        .map_err(|e| match e {
-            tenve_core::CoreError::Validation(m) if m.contains("同名") => "已经有同名的预设了。".into(),
-            other => format!("保存预设失败：{other}"),
-        })?;
+    store.upsert(preset, &state.catalog).map_err(|e| match e {
+        tenve_core::CoreError::Validation(m) if m.contains("同名") => {
+            "已经有同名的预设了。".into()
+        }
+        other => format!("保存预设失败：{other}"),
+    })?;
     store
         .save(&paths::presets_path())
         .map_err(|e| format!("保存预设失败：{e}"))?;
@@ -1188,6 +1325,8 @@ fn main() {
             pick_folder,
             probe_video,
             compare_images,
+            preview_frame,
+            diagnostics,
             recent,
             start_run,
             pause_run,

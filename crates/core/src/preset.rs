@@ -49,19 +49,15 @@ impl Card {
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
+#[derive(Default)]
 pub enum AudioMode {
     /// 音频流直接复制；编码器不兼容时由引擎回退到 AAC。
+    #[default]
     Copy,
     /// 总是重新编码为 AAC，用于源音频编码无法装进 MP4 的情况。
     Aac,
     /// 丢弃音频。
     None,
-}
-
-impl Default for AudioMode {
-    fn default() -> Self {
-        AudioMode::Copy
-    }
 }
 
 fn default_schema() -> u32 {
@@ -200,20 +196,17 @@ impl Preset {
         if !ENC_PRESETS.contains(&self.encoder_preset.as_str()) {
             errs.push(format!("未知的编码速度档：{}", self.encoder_preset));
         }
-        const VIDEO_ENCODERS: [&str; 5] = [
-            "auto",
-            "h264_nvenc",
-            "h264_qsv",
-            "h264_amf",
-            "libx264",
-        ];
+        const VIDEO_ENCODERS: [&str; 5] = ["auto", "h264_nvenc", "h264_qsv", "h264_amf", "libx264"];
         if !VIDEO_ENCODERS.contains(&self.video_encoder.as_str()) {
             errs.push(format!("未知的视频编码器：{}", self.video_encoder));
         }
         if self.container != "mp4" {
             errs.push("首版只支持 mp4 输出".into());
         }
-        if self.output_suffix.contains(['/', '\\', ':', '*', '?', '"', '<', '>', '|']) {
+        if self
+            .output_suffix
+            .contains(['/', '\\', ':', '*', '?', '"', '<', '>', '|'])
+        {
             errs.push("输出后缀不能包含路径或非法文件名字符".into());
         }
         if !(self.scene_cut_threshold >= 1.0 && self.scene_cut_threshold <= 255.0) {
@@ -391,7 +384,8 @@ mod tests {
     use crate::error::CoreError;
 
     fn tmp_path(name: &str) -> std::path::PathBuf {
-        let dir = std::env::temp_dir().join(format!("10ve-core-test-{}-{}", name, std::process::id()));
+        let dir =
+            std::env::temp_dir().join(format!("10ve-core-test-{}-{}", name, std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         dir.join("presets.json")
@@ -451,12 +445,18 @@ mod tests {
         // 与内置 id 冲突被拒绝
         let mut clash = p.clone();
         clash.id = "clarity".into();
-        assert!(matches!(store.upsert(clash, &c), Err(CoreError::Validation(_))));
+        assert!(matches!(
+            store.upsert(clash, &c),
+            Err(CoreError::Validation(_))
+        ));
 
         // 同名不同 id 被拒绝
         let mut same_name = p.clone();
         same_name.id = "another".into();
-        assert!(matches!(store.upsert(same_name, &c), Err(CoreError::Validation(_))));
+        assert!(matches!(
+            store.upsert(same_name, &c),
+            Err(CoreError::Validation(_))
+        ));
     }
 
     #[test]

@@ -9,8 +9,10 @@ pub const SETTINGS_SCHEMA: u32 = 1;
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
+#[derive(Default)]
 pub enum Quality {
     Standard,
+    #[default]
     High,
     Max,
 }
@@ -25,27 +27,17 @@ impl Quality {
     }
 }
 
-impl Default for Quality {
-    fn default() -> Self {
-        Quality::High
-    }
-}
-
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
+#[derive(Default)]
 pub enum Performance {
     /// 自动：tile 用模型默认值，显存不足自动减半。
+    #[default]
     Auto,
     /// 更快：更小的 tile + 更快的编码档。
     Faster,
     /// 更好：保持默认 tile + 更慢的编码档。
     Better,
-}
-
-impl Default for Performance {
-    fn default() -> Self {
-        Performance::Auto
-    }
 }
 
 fn default_schema() -> u32 {
@@ -157,12 +149,17 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("10ve-settings-test-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         let path = dir.join("settings.json");
-        let mut s = Settings::default();
-        s.output_dir = Some("D:/out".into());
-        s.performance = Performance::Faster;
+        let s = Settings {
+            output_dir: Some("D:/out".into()),
+            performance: Performance::Faster,
+            ..Settings::default()
+        };
         s.save(&path).unwrap();
         assert_eq!(Settings::load(&path).unwrap(), s);
-        assert_eq!(Settings::load(&dir.join("missing.json")).unwrap(), Settings::default());
+        assert_eq!(
+            Settings::load(&dir.join("missing.json")).unwrap(),
+            Settings::default()
+        );
     }
 
     #[test]

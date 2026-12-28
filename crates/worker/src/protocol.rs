@@ -41,7 +41,10 @@ pub enum Request {
         init: InitRequest,
     },
     /// payload = rgb24（width*height*3）
-    Upscale { width: usize, height: usize },
+    Upscale {
+        width: usize,
+        height: usize,
+    },
     /// payload = frame_a || frame_b（各 width*height*3）
     Interp {
         width: usize,
@@ -80,12 +83,16 @@ pub fn write_frame<W: Write, H: Serialize>(
     header: &H,
     payload: &[u8],
 ) -> io::Result<()> {
-    let h = serde_json::to_vec(header)
-        .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))?;
+    let h =
+        serde_json::to_vec(header).map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))?;
     if h.len() > MAX_HEADER_LEN || payload.len() > MAX_PAYLOAD_LEN {
         return Err(io::Error::new(
             io::ErrorKind::InvalidInput,
-            format!("frame too large: header={} payload={}", h.len(), payload.len()),
+            format!(
+                "frame too large: header={} payload={}",
+                h.len(),
+                payload.len()
+            ),
         ));
     }
     w.write_all(&(h.len() as u32).to_le_bytes())?;
@@ -176,7 +183,14 @@ mod tests {
         let (h, p) = read_frame(&mut cursor).unwrap().unwrap();
         assert_eq!(p, vec![1, 2, 3, 4, 5, 6]);
         let got: Response = decode_header(&h).unwrap();
-        assert!(matches!(got, Response::Frame { width: 2, height: 1, .. }));
+        assert!(matches!(
+            got,
+            Response::Frame {
+                width: 2,
+                height: 1,
+                ..
+            }
+        ));
         assert!(read_frame(&mut cursor).unwrap().is_none());
     }
 

@@ -197,9 +197,15 @@ async function main() {
       aria: document.querySelector('#sheet').getAttribute('aria-hidden'),
       dir: document.querySelector('#outDir').textContent,
       hw: document.querySelector('#hwInfo span').textContent,
+      modelsDir: document.querySelector('#modelsDir').textContent,
     })`);
     ok(sheet.open && sheet.aria === 'false', '设置面板打开', JSON.stringify(sheet));
     ok(/一起|原视频/.test(sheet.dir), '保存位置文案', sheet.dir);
+    ok(/推理：显卡（DirectML）/.test(sheet.hw) && /编码：/.test(sheet.hw), '硬件加速两行说明', sheet.hw);
+    ok(/models/i.test(sheet.modelsDir), '模型文件夹路径显示', sheet.modelsDir);
+    const diag = await ev(`window.__TAURI__.core.invoke('diagnostics')`);
+    ok(/视频编码：/.test(diag) && /模型：/.test(diag) && /导出格式：MP4/.test(diag), '诊断信息内容', diag);
+    ok(!/zxc/i.test(diag), '诊断信息不含用户名', diag);
     await shot('02-sheet');
     await ev(`document.querySelector('#sheetClose').click()`);
     await sleep(250);
@@ -238,6 +244,9 @@ async function main() {
     const stage1 = await ev(`document.querySelector('#procStage').textContent`);
     ok(/补帧|准备|保存/.test(stage1), '处理中阶段文案', stage1);
     await waitFor(`parseInt(document.querySelector('#procPct').textContent, 10) > 0`, 15000, 'progress > 0');
+    const preview = await ev(`window.__TAURI__.core.invoke('preview_frame', { path: ${JSON.stringify(VIDEO.replace(/\\/g, '/'))}, time: 0.1, maxWidth: 480 })`);
+    ok(/^data:image\/jpeg;base64,/.test(preview), '按时间抽帧可用（画面预览）', preview.slice(0, 30));
+    await sleep(1600);
     await shot('03-processing');
     await waitFor(`document.querySelector('.screen.done.is-active') !== null`, 90000, 'done screen (smooth)');
     await waitFor(`(document.querySelector('#compareBefore').src || '').startsWith('data:image') && (document.querySelector('#compareAfter').src || '').startsWith('data:image')`, 15000, 'compare images');
@@ -249,12 +258,14 @@ async function main() {
       before: document.querySelector('#compareBefore').src.length,
       after: document.querySelector('#compareAfter').src.length,
       recent: document.querySelectorAll('#recentList .recent-item').length,
+      recentThumb: (document.querySelector('#recentList .recent-thumb img')?.src || '').slice(0, 23),
       recentHidden: document.querySelector('#recentSection').hidden,
     })`);
     ok(/tiny_smooth\.mp4/.test(done1.sub) && /32 帧/.test(done1.sub), '完成页输出信息', done1.sub);
     ok(/显卡加速/.test(done1.sub), '完成页标注显卡加速', done1.sub);
     ok(done1.loading && done1.before > 1000 && done1.after > 1000, '前后对比图已加载', JSON.stringify(done1));
     ok(!done1.recentHidden && done1.recent >= 1, '最近处理有记录', JSON.stringify(done1));
+    ok(done1.recentThumb.startsWith('data:image/jpeg'), '最近处理带真实缩略图', done1.recentThumb);
     await shot('04-done');
     ok(fs.existsSync(OUT_SMOOTH), '补帧输出文件存在', OUT_SMOOTH);
 

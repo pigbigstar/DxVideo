@@ -52,10 +52,13 @@ impl WorkerConfig {
     }
 }
 
+/// worker 的单帧回包：成功为（输入帧, 输出帧）的 rgb24 字节，失败为错误文本。
+type WorkerReply = Result<(Vec<u8>, Vec<u8>), String>;
+
 struct Proc {
     child: Child,
     stdin: ChildStdin,
-    rx: Receiver<Result<(Vec<u8>, Vec<u8>), String>>,
+    rx: Receiver<WorkerReply>,
 }
 
 type LogTail = Arc<Mutex<VecDeque<String>>>;
@@ -102,7 +105,9 @@ impl WorkerClient {
             }
             Ok((other, _)) => {
                 kill_child(&mut proc.child);
-                Err(WorkerError::Transport(format!("worker 初始化返回异常：{other:?}")))
+                Err(WorkerError::Transport(format!(
+                    "worker 初始化返回异常：{other:?}"
+                )))
             }
             Err(e) => {
                 kill_child(&mut proc.child);
@@ -122,9 +127,9 @@ impl WorkerClient {
             const CREATE_NO_WINDOW: u32 = 0x0800_0000;
             cmd.creation_flags(CREATE_NO_WINDOW);
         }
-        let mut child = cmd.spawn().map_err(|e| {
-            WorkerError::Spawn(format!("{}：{e}", self.cfg.exe.display()))
-        })?;
+        let mut child = cmd
+            .spawn()
+            .map_err(|e| WorkerError::Spawn(format!("{}：{e}", self.cfg.exe.display())))?;
 
         let stdin = child
             .stdin
@@ -144,7 +149,11 @@ impl WorkerClient {
                 for line in r.lines().map_while(|l| l.ok()) {
                     // 不把高频推理日志塞进尾部缓冲，只留关键行
                     let is_panic = line.contains("panic");
-                    if line.contains("init") || line.contains("error") || is_panic || line.contains("ERROR") {
+                    if line.contains("init")
+                        || line.contains("error")
+                        || is_panic
+                        || line.contains("ERROR")
+                    {
                         if let Ok(mut t) = tail.lock() {
                             if t.len() >= 30 {
                                 t.pop_front();
@@ -184,7 +193,12 @@ impl WorkerClient {
         Ok(Proc { child, stdin, rx })
     }
 
-    pub fn upscale(&mut self, rgb: &[u8], width: usize, height: usize) -> Result<Vec<u8>, WorkerError> {
+    pub fn upscale(
+        &mut self,
+        rgb: &[u8],
+        width: usize,
+        height: usize,
+    ) -> Result<Vec<u8>, WorkerError> {
         let req = Request::Upscale { width, height };
         self.call_with_recovery(&req, rgb)
     }
@@ -208,7 +222,11 @@ impl WorkerClient {
         self.call_with_recovery(&req, &payload)
     }
 
-    fn call_with_recovery(&mut self, req: &Request, payload: &[u8]) -> Result<Vec<u8>, WorkerError> {
+    fn call_with_recovery(
+        &mut self,
+        req: &Request,
+        payload: &[u8],
+    ) -> Result<Vec<u8>, WorkerError> {
         if self.proc.is_none() {
             self.start()?;
         }
@@ -315,17 +333,18 @@ fn send_request(
     payload: &[u8],
 ) -> Result<(Response, Vec<u8>), String> {
     write_frame(&mut proc.stdin, req, payload).map_err(|e| format!("写入 worker 失败：{e}"))?;
-    proc.stdin.flush().map_err(|e| format!("刷新 worker 失败：{e}"))?;
+    proc.stdin
+        .flush()
+        .map_err(|e| format!("刷新 worker 失败：{e}"))?;
     match proc.rx.recv_timeout(timeout) {
         Ok(Ok((h, p))) => {
             let resp: Response = decode_header(&h).map_err(|e| format!("解析响应失败：{e}"))?;
             Ok((resp, p))
         }
         Ok(Err(e)) => Err(e),
-        Err(mpsc::RecvTimeoutError::Timeout) => Err(format!(
-            "等待推理结果超时（{} 秒）",
-            timeout.as_secs()
-        )),
+        Err(mpsc::RecvTimeoutError::Timeout) => {
+            Err(format!("等待推理结果超时（{} 秒）", timeout.as_secs()))
+        }
         Err(mpsc::RecvTimeoutError::Disconnected) => Err("worker 已退出".into()),
     }
 }

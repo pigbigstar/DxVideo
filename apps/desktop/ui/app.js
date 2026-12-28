@@ -135,6 +135,9 @@
     presetNameInput: $('#presetNameInput'),
     presetSaveConfirm: $('#presetSaveConfirm'),
     presetSaveCancel: $('#presetSaveCancel'),
+    modelsDir: $('#modelsDir'),
+    openModelsBtn: $('#openModelsBtn'),
+    copyDiagBtn: $('#copyDiagBtn'),
   };
 
   /* ---------- 小工具 ---------- */
@@ -203,6 +206,40 @@
 
   function hasUpscale() { return app.cfg.card !== 'smoothness'; }
   function hasInterp() { return app.cfg.card !== 'clarity'; }
+
+  function readyCount(kind) {
+    return (app.boot && app.boot.models ? app.boot.models : []).filter((m) => m.kind === kind && m.ready).length;
+  }
+
+  /** 当前方案缺少哪类模型（界面提示用） */
+  function missingModels() {
+    const miss = [];
+    if (hasUpscale() && readyCount('upscale') === 0) miss.push('放大');
+    if (hasInterp() && readyCount('interp') === 0) miss.push('补帧');
+    return miss;
+  }
+
+  async function copyText(text) {
+    try {
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        await navigator.clipboard.writeText(text);
+        return true;
+      }
+    } catch (_) { /* 换备用方案 */ }
+    try {
+      const ta = document.createElement('textarea');
+      ta.value = text;
+      ta.style.position = 'fixed';
+      ta.style.opacity = '0';
+      document.body.appendChild(ta);
+      ta.select();
+      const ok = document.execCommand('copy');
+      ta.remove();
+      return ok;
+    } catch (_) {
+      return false;
+    }
+  }
 
   /* ---------- 主题 ---------- */
   function applyTheme(t) {
@@ -319,6 +356,12 @@
         : `输出 ${o.w}×${o.h}`;
       el.interpHint.textContent = `${fmtFps(f.fps)} 帧 → ${fmtFps(f.fps * 2)} 帧`;
     }
+
+    const miss = missingModels();
+    if (miss.includes('放大')) el.upscaleHint.textContent = '缺少放大模型文件';
+    if (miss.includes('补帧')) el.interpHint.textContent = '缺少补帧模型文件';
+    startBtn.disabled = miss.length > 0;
+    startBtn.title = miss.length ? '模型文件还没放好：点右下角齿轮 → 模型文件' : '';
   }
 
   function renderSheet() {
@@ -335,6 +378,8 @@
     });
     el.outDir.textContent = c.outDir || '与原视频放在一起';
     el.resetDirBtn.hidden = !c.outDir;
+    el.modelsDir.textContent = (app.boot && app.boot.modelsDir) || '—';
+    el.modelsDir.title = (app.boot && app.boot.modelsDir) || '';
   }
 
   function renderHw() {
@@ -345,7 +390,7 @@
     if (!app.boot) return;
     const enc = app.boot.encoder;
     const span = el.hwInfo.querySelector('span');
-    const text = `推理：${enc.inferenceLabel} · 编码：${enc.label}`;
+    const text = `推理：${enc.inferenceLabel}\n编码：${enc.label}`;
     if (span) span.textContent = text;
     el.hwInfo.title = enc.hardware
       ? `已检测到显卡编码器：${enc.resolved}`
@@ -506,8 +551,27 @@
     pauseBtn.innerHTML = '<svg class="icon" aria-hidden="true"><use href="#i-pause"/></svg><span>暂停</span>';
     cancelBtn.disabled = false;
     cancelBtn.textContent = '取消';
+    lastPreviewAt = 0;
+    previewBusy = false;
     if (app.file && app.file.thumb) previewImg.src = app.file.thumb;
     else previewImg.removeAttribute('src');
+  }
+
+  let lastPreviewAt = 0;
+  let previewBusy = false;
+
+  function refreshPreview(p) {
+    if (!app.file || previewBusy || app.paused || app.cancelling) return;
+    if (typeof p.fraction !== 'number' || p.fraction <= 0 || p.fraction >= 1) return;
+    const now = Date.now();
+    if (now - lastPreviewAt < 1200) return;
+    lastPreviewAt = now;
+    previewBusy = true;
+    const t = Math.max(0, p.fraction * (app.file.durationSecs || 0));
+    invoke('preview_frame', { path: app.file.path, time: t, maxWidth: 960 })
+      .then((url) => { if (app.screen === 'processing' && url) previewImg.src = url; })
+      .catch(() => { /* 预览失败不影响处理 */ })
+      .finally(() => { previewBusy = false; });
   }
 
   function updateProcUI(p) {
@@ -551,10 +615,16 @@
         ? '<svg class="icon" aria-hidden="true"><use href="#i-play"/></svg><span>继续</span>'
         : '<svg class="icon" aria-hidden="true"><use href="#i-pause"/></svg><span>暂停</span>';
     }
+    refreshPreview(p);
   }
 
   async function startProcessing() {
     if (!app.file || app.running) return;
+    const miss = missingModels();
+    if (miss.length) {
+      toast(`缺少${miss.join('、')}模型文件：点右下角齿轮 → 模型文件，把文件放进去。`, 4200);
+      return;
+    }
     if (app.sheetOpen) openSheet(false, { silent: true });
     showPresetSave(false);
     app.running = true;
@@ -677,9 +747,19 @@
       const btn = document.createElement('button');
       btn.type = 'button';
       btn.className = 'recent-item';
-      btn.innerHTML = '<span class="recent-thumb recent-thumb-empty"><svg class="icon" aria-hidden="true"><use href="#i-film"/></svg></span>'
+      btn.innerHTML = '<span class="recent-thumb"></span>'
         + '<span class="recent-text"><span class="recent-name"></span><span class="recent-meta"></span></span>'
         + '<span class="recent-side">已完成<svg class="icon" aria-hidden="true"><use href="#i-folder"/></svg></span>';
+      const thumb = btn.querySelector('.recent-thumb');
+      if (it.thumb) {
+        const img = document.createElement('img');
+        img.src = it.thumb;
+        img.alt = '';
+        thumb.appendChild(img);
+      } else {
+        thumb.classList.add('recent-thumb-empty');
+        thumb.innerHTML = '<svg class="icon" aria-hidden="true"><use href="#i-film"/></svg>';
+      }
       btn.querySelector('.recent-name').textContent = it.outputName;
       btn.querySelector('.recent-meta').textContent = `来自 ${it.inputName} · ${formatRelative(it.updatedAt)}`;
       btn.addEventListener('click', () => {
@@ -798,6 +878,19 @@
         app.cfg.outDir = dir;
         renderSheet();
         persistSettings({ outputDir: dir });
+      } catch (e) {
+        toast(String(e));
+      }
+    });
+    el.openModelsBtn.addEventListener('click', () => {
+      const dir = app.boot && app.boot.modelsDir;
+      if (dir) invoke('open_path', { path: dir }).catch((e) => toast(String(e)));
+    });
+    el.copyDiagBtn.addEventListener('click', async () => {
+      try {
+        const text = await invoke('diagnostics');
+        const ok = await copyText(text);
+        toast(ok ? '诊断信息已复制，可以直接发给开发者。' : '复制失败：请手动截图这个页面的信息。');
       } catch (e) {
         toast(String(e));
       }

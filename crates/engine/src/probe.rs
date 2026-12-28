@@ -46,7 +46,8 @@ pub fn probe(ffprobe: &Path, input: &Path) -> EngineResult<MediaInfo> {
 
 /// 纯函数解析 ffprobe JSON，便于用固定样本做单测。
 pub fn parse_ffprobe_json(raw: &str, path: &str) -> EngineResult<MediaInfo> {
-    let v: Value = serde_json::from_str(raw).map_err(|e| EngineError::Probe(format!("JSON 解析失败：{e}")))?;
+    let v: Value =
+        serde_json::from_str(raw).map_err(|e| EngineError::Probe(format!("JSON 解析失败：{e}")))?;
     let streams = v
         .get("streams")
         .and_then(Value::as_array)
@@ -126,7 +127,7 @@ pub fn parse_ffprobe_json(raw: &str, path: &str) -> EngineResult<MediaInfo> {
                 .and_then(|s| s.parse::<f64>().ok())
         })
         .ok_or_else(|| EngineError::Probe("无法读取时长".into()))?;
-    if !(duration_secs > 0.0) {
+    if duration_secs.is_nan() || duration_secs <= 0.0 {
         return Err(EngineError::Probe("视频时长为 0".into()));
     }
 
@@ -268,7 +269,13 @@ mod tests {
 
     #[test]
     fn invalid_json_is_probe_error() {
-        assert!(matches!(parse_ffprobe_json("not json", "x"), Err(EngineError::Probe(_))));
-        assert!(matches!(parse_ffprobe_json("{}", "x"), Err(EngineError::Probe(_))));
+        assert!(matches!(
+            parse_ffprobe_json("not json", "x"),
+            Err(EngineError::Probe(_))
+        ));
+        assert!(matches!(
+            parse_ffprobe_json("{}", "x"),
+            Err(EngineError::Probe(_))
+        ));
     }
 }

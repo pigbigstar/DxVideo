@@ -5,9 +5,7 @@ use std::io::{self, BufReader, BufWriter, Write};
 use std::path::Path;
 use std::time::Instant;
 
-use tenve_inference::{
-    InterpEngine, InterpOptions, Runtime, UpscaleEngine, UpscaleOptions,
-};
+use tenve_inference::{InterpEngine, InterpOptions, Runtime, UpscaleEngine, UpscaleOptions};
 use tenve_worker::protocol::{
     decode_header, read_frame, write_frame, InitRequest, Request, Response,
 };
@@ -32,7 +30,9 @@ impl Worker {
         self.upscale = None;
         self.interp = None;
         let runtime = match &self.runtime {
-            Some((dll, dev, rt)) if dll == &init.runtime_dll && *dev == init.device_id => rt.clone(),
+            Some((dll, dev, rt)) if dll == &init.runtime_dll && *dev == init.device_id => {
+                rt.clone()
+            }
             _ => {
                 let rt = Runtime::init(Path::new(&init.runtime_dll), init.device_id)
                     .map_err(|e| ("runtime".to_string(), e.to_string(), false))?;
@@ -85,15 +85,9 @@ impl Worker {
                         false,
                     )
                 }
-                Err((code, message, oom)) => (
-                    Response::Error {
-                        code,
-                        message,
-                        oom,
-                    },
-                    Vec::new(),
-                    false,
-                ),
+                Err((code, message, oom)) => {
+                    (Response::Error { code, message, oom }, Vec::new(), false)
+                }
             },
             Request::Ping => (Response::Pong, Vec::new(), false),
             Request::Shutdown => (Response::Bye, Vec::new(), true),
@@ -105,7 +99,10 @@ impl Worker {
                 if payload.len() != expect {
                     return err(
                         "bad_payload",
-                        &format!("输入帧大小 {} 与 {width}x{height} 不符（期望 {expect}）", payload.len()),
+                        &format!(
+                            "输入帧大小 {} 与 {width}x{height} 不符（期望 {expect}）",
+                            payload.len()
+                        ),
                         false,
                     );
                 }

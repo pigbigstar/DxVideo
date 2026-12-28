@@ -131,7 +131,7 @@ impl TaskStore {
     /// 最近处理：按更新时间倒序，最多 `n` 条。
     pub fn recent(&self, n: usize) -> Vec<&Task> {
         let mut v: Vec<&Task> = self.tasks.iter().collect();
-        v.sort_by(|a, b| b.updated_at.cmp(&a.updated_at));
+        v.sort_by_key(|t| std::cmp::Reverse(t.updated_at));
         v.truncate(n);
         v
     }

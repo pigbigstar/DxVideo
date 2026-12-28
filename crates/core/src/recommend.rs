@@ -8,16 +8,12 @@ use crate::preset::Card;
 /// P2 可由界面让用户选（“这是动画还是实拍”），或以后用抽帧分类器自动判断。
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
+#[derive(Default)]
 pub enum ContentHint {
+    #[default]
     Auto,
     Anime,
     LiveAction,
-}
-
-impl Default for ContentHint {
-    fn default() -> Self {
-        ContentHint::Auto
-    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -52,7 +48,10 @@ pub fn recommend(media: &MediaInfo, hint: ContentHint, catalog: &Catalog) -> Rec
 
     let mut reasons = Vec::new();
     if low_res {
-        reasons.push(format!("画面只有 {}×{}，放大后细节会更清楚", media.width, h));
+        reasons.push(format!(
+            "画面只有 {}×{}，放大后细节会更清楚",
+            media.width, h
+        ));
     } else if low_bitrate {
         reasons.push("画面压缩得比较厉害，修复一下会更清楚".into());
     }
@@ -121,8 +120,9 @@ pub fn suggest_upscale_model(catalog: &Catalog, hint: ContentHint) -> Option<Str
         ContentHint::LiveAction => by_id("span-4x-nomos8k")
             .or_else(|| by_id("realesrgan-x4plus"))
             .or_else(|| verified.first().map(|m| m.id.clone())),
-        ContentHint::Auto => by_id("realesrgan-x4plus")
-            .or_else(|| verified.first().map(|m| m.id.clone())),
+        ContentHint::Auto => {
+            by_id("realesrgan-x4plus").or_else(|| verified.first().map(|m| m.id.clone()))
+        }
     }
 }
 
@@ -162,7 +162,10 @@ mod tests {
         let r = recommend(&media(1280, 720, 30.0, None), ContentHint::Auto, &c);
         assert_eq!(r.card, Card::Both);
         assert!(r.needs_clarity && r.needs_smoothness);
-        assert_eq!(r.suggested_upscale_model.as_deref(), Some("realesrgan-x4plus"));
+        assert_eq!(
+            r.suggested_upscale_model.as_deref(),
+            Some("realesrgan-x4plus")
+        );
         assert_eq!(r.suggested_interp_model.as_deref(), Some("rife-4.26"));
         assert_eq!(r.target_fps, Some(60.0));
     }
@@ -170,7 +173,11 @@ mod tests {
     #[test]
     fn hd_30_no_low_bitrate_recommends_smoothness_only() {
         let c = Catalog::builtin().unwrap();
-        let r = recommend(&media(1920, 1080, 30.0, Some(8_000_000)), ContentHint::Auto, &c);
+        let r = recommend(
+            &media(1920, 1080, 30.0, Some(8_000_000)),
+            ContentHint::Auto,
+            &c,
+        );
         assert_eq!(r.card, Card::Smoothness);
         assert!(!r.needs_clarity && r.needs_smoothness);
         assert!(r.suggested_upscale_model.is_none());
@@ -179,7 +186,11 @@ mod tests {
     #[test]
     fn hd_low_bitrate_needs_clarity() {
         let c = Catalog::builtin().unwrap();
-        let r = recommend(&media(1920, 1080, 60.0, Some(1_800_000)), ContentHint::Auto, &c);
+        let r = recommend(
+            &media(1920, 1080, 60.0, Some(1_800_000)),
+            ContentHint::Auto,
+            &c,
+        );
         assert_eq!(r.card, Card::Clarity);
         assert!(r.needs_clarity && !r.needs_smoothness);
     }
@@ -187,7 +198,11 @@ mod tests {
     #[test]
     fn uhd_60_falls_back_to_clarity_with_low_confidence() {
         let c = Catalog::builtin().unwrap();
-        let r = recommend(&media(3840, 2160, 60.0, Some(20_000_000)), ContentHint::Auto, &c);
+        let r = recommend(
+            &media(3840, 2160, 60.0, Some(20_000_000)),
+            ContentHint::Auto,
+            &c,
+        );
         assert_eq!(r.card, Card::Clarity);
         assert!(!r.needs_clarity && !r.needs_smoothness);
         assert!(r.confidence < 0.5);
@@ -199,7 +214,10 @@ mod tests {
         let c = Catalog::builtin().unwrap();
         let r = recommend(&media(640, 360, 24.0, None), ContentHint::LiveAction, &c);
         // span-4x-nomos8k 仍是 pending，回退到已可用的实拍模型 realesrgan-x4plus
-        assert_eq!(r.suggested_upscale_model.as_deref(), Some("realesrgan-x4plus"));
+        assert_eq!(
+            r.suggested_upscale_model.as_deref(),
+            Some("realesrgan-x4plus")
+        );
         assert_eq!(r.target_fps, Some(48.0));
         assert_eq!(
             suggest_upscale_model(&c, ContentHint::LiveAction).as_deref(),
@@ -218,7 +236,11 @@ mod tests {
     #[test]
     fn recommend_never_suggests_pending_models() {
         let c = Catalog::builtin().unwrap();
-        for hint in [ContentHint::Auto, ContentHint::Anime, ContentHint::LiveAction] {
+        for hint in [
+            ContentHint::Auto,
+            ContentHint::Anime,
+            ContentHint::LiveAction,
+        ] {
             let r = recommend(&media(720, 480, 24.0, None), hint, &c);
             for id in [&r.suggested_upscale_model, &r.suggested_interp_model]
                 .into_iter()

@@ -48,18 +48,7 @@ impl MediaInfo {
     }
 
     pub fn resolution_text(&self) -> String {
-        let tier = if self.height >= 2160 {
-            "4K"
-        } else if self.height >= 1440 {
-            "2K"
-        } else if self.height >= 1080 {
-            "1080p"
-        } else if self.height >= 720 {
-            "720p"
-        } else {
-            "标清"
-        };
-        format!("{}×{}", self.width, self.height) + if tier == "标清" { "" } else { "" }
+        format!("{}×{}", self.width, self.height)
     }
 
     /// 界面摘要：“2 分 13 秒 · 1920×1080 · 30 帧”
