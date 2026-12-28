@@ -37,6 +37,7 @@
 ## P2 · 界面（下一步）
 
 - [ ] P2.0 静态界面稿：HTML 原型（空/已载入/处理中/完成 + 更多设置），**用户验收“好不好看、好不好用”**
+  - 已产出：`prototype/index.html`（四态 + 更多设置 Sheet + 浅/深主题），说明见 `prototype/README.md`；**等待用户验收**
 - [ ] 验证 Tauri 2 在本机 GNU 工具链能否构建；不能则给出替代壳方案或请用户批准安装 MSVC Build Tools
 - [ ] Tauri 2 工程 + 设计系统 tokens + 基础组件（按 DESIGN.md）
 - [ ] 主屏四态接入真实引擎（probe、推荐、run、进度、取消/暂停、完成对比）

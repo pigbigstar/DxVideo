@@ -1,0 +1,343 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="light">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>10VE · 界面原型（P2.0 验收）</title>
+  <link rel="stylesheet" href="prototype.css">
+</head>
+<body>
+
+  <!-- 图标（Lucide 风格，1.5 描边，24 网格） -->
+  <svg xmlns="http://www.w3.org/2000/svg" style="display:none" aria-hidden="true">
+    <symbol id="i-sparkle" viewBox="0 0 24 24"><path d="M12 3.8c.5 4.7 2.9 7.1 7.6 7.6-4.7.5-7.1 2.9-7.6 7.6-.5-4.7-2.9-7.1-7.6-7.6 4.7-.5 7.1-2.9 7.6-7.6Z"/></symbol>
+    <symbol id="i-clarity" viewBox="0 0 24 24"><path d="M4 8.5V6.5A2.5 2.5 0 0 1 6.5 4h2"/><path d="M15.5 4h2A2.5 2.5 0 0 1 20 6.5v2"/><path d="M20 15.5v2a2.5 2.5 0 0 1-2.5 2.5h-2"/><path d="M8.5 20h-2A2.5 2.5 0 0 1 4 17.5v-2"/><path d="M12 7.6c.42 2.5 1.9 3.98 4.4 4.4-2.5.42-3.98 1.9-4.4 4.4-.42-2.5-1.9-3.98-4.4-4.4 2.5-.42 3.98-1.9 4.4-4.4Z"/></symbol>
+    <symbol id="i-smooth" viewBox="0 0 24 24"><path d="M17.7 7.7a2.5 2.5 0 1 1 1.8 4.3H2"/><path d="M9.6 4.6A2 2 0 1 1 11 8H2"/><path d="M12.6 19.4A2 2 0 1 0 14 16H2"/></symbol>
+    <symbol id="i-both" viewBox="0 0 24 24"><path d="M12 3.5 3.5 8 12 12.5 20.5 8 12 3.5Z"/><path d="m3.5 12 8.5 4.5 8.5-4.5"/><path d="m3.5 16 8.5 4.5 8.5-4.5"/></symbol>
+    <symbol id="i-gear" viewBox="0 0 24 24"><path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/><circle cx="12" cy="12" r="3"/></symbol>
+    <symbol id="i-film" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M7.5 4v16M16.5 4v16M3 9h4.5M3 15h4.5M16.5 9H21M16.5 15H21"/><path d="M10.2 9.3 14 12l-3.8 2.7V9.3Z"/></symbol>
+    <symbol id="i-lock" viewBox="0 0 24 24"><rect x="4.5" y="10.5" width="15" height="10" rx="2.5"/><path d="M8 10.5V7.5a4 4 0 0 1 8 0v3"/><path d="M12 14.5v2.5"/></symbol>
+    <symbol id="i-arrow-left" viewBox="0 0 24 24"><path d="M19 12H5"/><path d="m11 18-6-6 6-6"/></symbol>
+    <symbol id="i-pause" viewBox="0 0 24 24"><rect x="6.75" y="5" width="3.5" height="14" rx="1.3" fill="currentColor" stroke="none"/><rect x="13.75" y="5" width="3.5" height="14" rx="1.3" fill="currentColor" stroke="none"/></symbol>
+    <symbol id="i-play" viewBox="0 0 24 24"><path d="M8 5.6v12.8l10.5-6.4L8 5.6Z" fill="currentColor" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/></symbol>
+    <symbol id="i-x" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></symbol>
+    <symbol id="i-check" viewBox="0 0 24 24"><path d="m5 12.5 4.5 4.5L19 7.5"/></symbol>
+    <symbol id="i-chevron" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
+    <symbol id="i-folder" viewBox="0 0 24 24"><path d="M3 7.5A2.5 2.5 0 0 1 5.5 5h3.2a2 2 0 0 1 1.6.8l.9 1.2h7.3A2.5 2.5 0 0 1 21 9.5v7A2.5 2.5 0 0 1 18.5 19h-13A2.5 2.5 0 0 1 3 16.5v-9Z"/></symbol>
+    <symbol id="i-again" viewBox="0 0 24 24"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/></symbol>
+    <symbol id="i-swap" viewBox="0 0 24 24"><path d="M8 3.5 4.5 7 8 10.5"/><path d="M4.5 7h15"/><path d="m16 13.5 3.5 3.5-3.5 3.5"/><path d="M19.5 17h-15"/></symbol>
+    <symbol id="i-compare" viewBox="0 0 24 24"><path d="m9.5 7-5 5 5 5"/><path d="m14.5 7 5 5-5 5"/></symbol>
+  </svg>
+
+  <div class="stage">
+    <div class="window" role="application" aria-label="10VE 视频增强器">
+
+      <!-- 窗口顶栏 -->
+      <header class="titlebar">
+        <div class="brand">
+          <span class="brand-mark"><svg class="icon icon-fill" aria-hidden="true"><use href="#i-sparkle"/></svg></span>
+          <span>10VE</span>
+        </div>
+        <div class="win-controls" aria-hidden="true">
+          <button class="win-btn" tabindex="-1" type="button"><svg class="icon" viewBox="0 0 20 20"><path d="M4 10h12"/></svg></button>
+          <button class="win-btn" tabindex="-1" type="button"><svg class="icon" viewBox="0 0 20 20"><rect x="4.5" y="4.5" width="11" height="11" rx="1.5"/></svg></button>
+          <button class="win-btn close" tabindex="-1" type="button"><svg class="icon" viewBox="0 0 20 20"><path d="M5 5l10 10M15 5 5 15"/></svg></button>
+        </div>
+      </header>
+
+      <main class="content">
+
+        <!-- A · 空状态 -->
+        <section class="screen empty" data-screen="empty" aria-label="选择视频">
+          <button class="dropzone" id="dropzone" type="button">
+            <span class="drop-icon"><svg class="icon" aria-hidden="true"><use href="#i-film"/></svg></span>
+            <span class="drop-title" id="dropTitle">把视频拖到这里</span>
+            <span class="drop-sub">或 <span class="drop-link">点击选择</span></span>
+          </button>
+          <p class="privacy"><svg class="icon" aria-hidden="true"><use href="#i-lock"/></svg>视频只在这台电脑上处理，不会上传</p>
+        </section>
+
+        <!-- B · 已载入 -->
+        <section class="screen loaded" data-screen="loaded" aria-label="选择增强方式">
+          <div class="file-head">
+            <img class="file-thumb" id="fileThumb" src="assets/demo_beach.jpg" alt="">
+            <div class="file-text">
+              <span class="file-name" id="fileName">海边的小狗.mp4</span>
+              <span class="file-meta" id="fileMeta">2 分 13 秒 · 1280×720 · 30 帧</span>
+            </div>
+            <button class="btn-change" id="changeFileBtn" type="button">
+              <svg class="icon" aria-hidden="true"><use href="#i-arrow-left"/></svg>换一个
+            </button>
+          </div>
+
+          <div class="loaded-main">
+            <div class="cards" role="radiogroup" aria-label="增强方式">
+              <button class="card" type="button" role="radio" aria-checked="false" data-card="clarity">
+                <span class="card-icon"><svg class="icon" aria-hidden="true"><use href="#i-clarity"/></svg></span>
+                <span class="card-body">
+                  <span class="card-title">更清楚</span>
+                  <span class="card-desc">让画面更清晰，细节更多</span>
+                </span>
+              </button>
+              <button class="card" type="button" role="radio" aria-checked="false" data-card="smoothness">
+                <span class="card-icon"><svg class="icon" aria-hidden="true"><use href="#i-smooth"/></svg></span>
+                <span class="card-body">
+                  <span class="card-title">更流畅</span>
+                  <span class="card-desc">让动作更顺滑，像高帧率一样</span>
+                </span>
+              </button>
+              <button class="card" type="button" role="radio" aria-checked="true" data-card="both">
+                <span class="badge"><svg class="icon" aria-hidden="true"><use href="#i-sparkle"/></svg>推荐</span>
+                <span class="card-icon"><svg class="icon" aria-hidden="true"><use href="#i-both"/></svg></span>
+                <span class="card-body">
+                  <span class="card-title">两个都要</span>
+                  <span class="card-desc">又清晰又流畅，会慢一点</span>
+                </span>
+              </button>
+            </div>
+
+            <div class="start-wrap">
+              <button class="btn btn-primary btn-start" id="startBtn" type="button">开始</button>
+              <span class="eta" id="etaText">预计约 3 分钟</span>
+            </div>
+          </div>
+        </section>
+
+        <!-- C · 处理中 -->
+        <section class="screen processing" data-screen="processing" aria-label="正在处理">
+          <div class="proc-head">
+            <span class="proc-status">
+              <span class="pulse-dot" aria-hidden="true"></span>
+              <span id="procStage" aria-live="polite">正在让画面更清楚、更流畅</span>
+            </span>
+            <button class="btn-cancel" id="cancelBtn" type="button">取消</button>
+          </div>
+
+          <div class="preview">
+            <img id="previewImg" src="assets/demo_beach.jpg" alt="最新画面预览">
+            <span class="preview-chip">最新画面</span>
+            <div class="paused-overlay" aria-hidden="true">
+              <span class="paused-badge"><svg class="icon"><use href="#i-pause"/></svg></span>
+            </div>
+          </div>
+
+          <div class="progress-zone">
+            <div class="progress-track" id="progressTrack" role="progressbar" aria-label="处理进度" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
+              <div class="progress-fill" id="progressFill"></div>
+            </div>
+            <div class="progress-info">
+              <span id="procEta">还剩 2 分 39 秒</span>
+              <span class="progress-pct" id="procPct">0%</span>
+            </div>
+          </div>
+
+          <div class="proc-actions">
+            <button class="btn btn-secondary pause-btn" id="pauseBtn" type="button" data-mode="pause">
+              <svg class="icon" aria-hidden="true"><use href="#i-pause"/></svg><span>暂停</span>
+            </button>
+          </div>
+        </section>
+
+        <!-- D · 完成 -->
+        <section class="screen done" data-screen="done" aria-label="处理完成">
+          <div class="done-head">
+            <span class="done-check"><svg class="icon" aria-hidden="true"><use href="#i-check"/></svg></span>
+            <div class="done-titles">
+              <h1 class="done-title">处理好了</h1>
+              <div class="done-sub" id="doneSub">海边的小狗_enhanced.mp4 · 5120×2880 · 60 帧 · 用时 2 分 39 秒</div>
+            </div>
+            <button class="btn-change" id="doneChangeFileBtn" type="button">
+              <svg class="icon" aria-hidden="true"><use href="#i-arrow-left"/></svg>换一个
+            </button>
+          </div>
+
+          <div class="compare" id="compare" role="slider" tabindex="0" aria-label="原片与增强后对比"
+               aria-valuemin="0" aria-valuemax="100" aria-valuenow="50">
+            <img id="compareAfter" src="assets/demo_beach.jpg" alt="增强后">
+            <img class="compare-before" id="compareBefore" src="assets/demo_beach.jpg" alt="原片">
+            <span class="compare-divider" aria-hidden="true"></span>
+            <span class="compare-tag left" id="tagBefore">原片</span>
+            <span class="compare-tag right" id="tagAfter">增强后</span>
+            <span class="compare-handle" aria-hidden="true"><svg class="icon"><use href="#i-compare"/></svg></span>
+          </div>
+
+          <div class="done-actions">
+            <button class="btn btn-primary btn-compact" id="openFolderBtn" type="button">
+              <svg class="icon" aria-hidden="true"><use href="#i-folder"/></svg>打开所在文件夹
+            </button>
+            <button class="btn btn-secondary" id="againBtn" type="button">
+              <svg class="icon" aria-hidden="true"><use href="#i-again"/></svg>再做一次
+            </button>
+            <button class="btn btn-secondary" id="switchPlanBtn" type="button">
+              <svg class="icon" aria-hidden="true"><use href="#i-swap"/></svg>换个方案
+            </button>
+          </div>
+
+          <div class="recent">
+            <div class="recent-head"><span>最近处理</span></div>
+            <div class="recent-list">
+              <button class="recent-item" id="recentFirst" type="button">
+                <img class="recent-thumb" src="assets/demo_beach.jpg" alt="">
+                <span class="recent-text">
+                  <span class="recent-name">海边的小狗_enhanced.mp4</span>
+                  <span class="recent-meta">5120×2880 · 60 帧 · 刚刚</span>
+                </span>
+                <span class="recent-side">已完成<svg class="icon" aria-hidden="true"><use href="#i-folder"/></svg></span>
+              </button>
+              <button class="recent-item" type="button">
+                <img class="recent-thumb" src="assets/demo_town.jpg" alt="">
+                <span class="recent-text">
+                  <span class="recent-name">古镇的雨_enhanced.mp4</span>
+                  <span class="recent-meta">5120×2880 · 60 帧 · 昨天</span>
+                </span>
+                <span class="recent-side">已完成<svg class="icon" aria-hidden="true"><use href="#i-folder"/></svg></span>
+              </button>
+              <button class="recent-item" type="button">
+                <img class="recent-thumb" src="assets/demo_beach.jpg" style="object-position: 15% 30%; filter: saturate(.8) contrast(1.05);" alt="">
+                <span class="recent-text">
+                  <span class="recent-name">生日会_smooth.mp4</span>
+                  <span class="recent-meta">1280×720 · 60 帧 · 12月26日</span>
+                </span>
+                <span class="recent-side">已完成<svg class="icon" aria-hidden="true"><use href="#i-folder"/></svg></span>
+              </button>
+            </div>
+          </div>
+        </section>
+
+      </main>
+
+      <!-- 右下角齿轮 -->
+      <button class="gear" id="gearBtn" type="button" aria-label="更多设置" aria-controls="sheet" aria-expanded="false">
+        <svg class="icon" aria-hidden="true"><use href="#i-gear"/></svg>
+      </button>
+
+      <!-- 轻提示 -->
+      <div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+      <!-- 更多设置 Sheet -->
+      <div class="scrim" id="scrim"></div>
+      <aside class="sheet" id="sheet" aria-label="更多设置" aria-hidden="true" inert>
+        <header class="sheet-head">
+          <h2>更多设置</h2>
+          <button class="icon-btn" id="sheetClose" type="button" aria-label="关闭">
+            <svg class="icon" aria-hidden="true"><use href="#i-x"/></svg>
+          </button>
+        </header>
+
+        <div class="sheet-body">
+          <div class="field">
+            <label class="label" for="clarityModel">画面更清楚</label>
+            <div class="select-wrap">
+              <select id="clarityModel">
+                <option value="auto">自动推荐</option>
+                <option value="realesrgan-x4plus">实拍通用 · 4×</option>
+                <option value="esrgan-x4plus-anime">动漫高清 · 4×</option>
+                <option value="openproteus-2x">老片修复 · 2×</option>
+                <option value="span-4x-nomos8k">实拍快速 · 4×</option>
+                <option value="animejanai-v3-sharp-2x">动漫锐利 · 2×</option>
+                <option value="deh264">去压缩块 · 1×</option>
+                <option value="drunet">通用降噪 · 1×</option>
+              </select>
+              <svg class="icon chevron" aria-hidden="true"><use href="#i-chevron"/></svg>
+            </div>
+            <p class="help">不知道怎么选就用「自动推荐」，它会按画面内容来挑。</p>
+          </div>
+
+          <div class="field">
+            <span class="label" id="scaleLabel">放大倍率</span>
+            <div class="seg" id="scaleSeg" role="radiogroup" aria-labelledby="scaleLabel">
+              <button type="button" role="radio" data-scale="2" aria-checked="false">2×</button>
+              <button type="button" role="radio" data-scale="4" aria-checked="true" class="is-on">4×</button>
+            </div>
+            <p class="help" id="scaleHelp">4× 更清晰，处理时间也更长；2× 更快一些。</p>
+          </div>
+
+          <div class="field">
+            <div class="field-head">
+              <span class="label">动作更流畅</span>
+              <button class="switch" id="smoothSwitch" type="button" role="switch" aria-checked="true" aria-label="动作更流畅"></button>
+            </div>
+            <div class="select-wrap" id="interpBox">
+              <select id="interpModel" aria-label="流畅方案">
+                <option value="auto">自动选择</option>
+                <option value="rife-4.26">质量优先</option>
+                <option value="rife-4.22-lite">速度优先</option>
+              </select>
+              <svg class="icon chevron" aria-hidden="true"><use href="#i-chevron"/></svg>
+            </div>
+            <p class="help">把 30 帧变成 60 帧，动作更顺滑；画面已经够顺可以关掉。</p>
+          </div>
+
+          <div class="field-grid">
+            <div class="field">
+              <span class="label" id="qualityLabel">输出质量</span>
+              <div class="seg" id="qualitySeg" role="radiogroup" aria-labelledby="qualityLabel">
+                <button type="button" role="radio" data-quality="standard" aria-checked="false">标准</button>
+                <button type="button" role="radio" data-quality="high" aria-checked="true" class="is-on">高</button>
+                <button type="button" role="radio" data-quality="max" aria-checked="false">极高</button>
+              </div>
+              <p class="help">越高越清晰，文件也越大。</p>
+            </div>
+            <div class="field">
+              <span class="label" id="speedLabel">处理速度</span>
+              <div class="seg" id="speedSeg" role="radiogroup" aria-labelledby="speedLabel">
+                <button type="button" role="radio" data-speed="auto" aria-checked="true" class="is-on">自动</button>
+                <button type="button" role="radio" data-speed="faster" aria-checked="false">更快</button>
+                <button type="button" role="radio" data-speed="better" aria-checked="false">更好</button>
+              </div>
+              <p class="help">更快省时间，更好更精细。</p>
+            </div>
+          </div>
+
+          <div class="field">
+            <span class="label">保存位置</span>
+            <div class="path-row">
+              <span class="path-box" id="outDir">D:\Videos\10VE</span>
+              <button class="btn btn-secondary btn-sm" id="changeDirBtn" type="button">更改…</button>
+            </div>
+            <p class="help">原视频不会被改动，结果会另存一份。</p>
+          </div>
+
+          <hr class="divider">
+
+          <div class="field">
+            <label class="label" for="presetSelect">预设</label>
+            <div class="select-wrap">
+              <select id="presetSelect"></select>
+              <svg class="icon chevron" aria-hidden="true"><use href="#i-chevron"/></svg>
+            </div>
+            <p class="help" id="presetHelp">把这一整套设置存下来，下次点一下就用。</p>
+            <div class="preset-actions" id="presetActions">
+              <button class="btn btn-secondary btn-sm" id="savePresetBtn" type="button">另存为预设…</button>
+              <button class="btn btn-ghost btn-sm btn-danger-text" id="deletePresetBtn" type="button" hidden>删除</button>
+            </div>
+            <div class="preset-save" id="presetSaveRow" hidden>
+              <input class="input" id="presetNameInput" type="text" maxlength="12" placeholder="给预设起个名字" aria-label="预设名称">
+              <button class="btn btn-primary btn-sm" id="presetSaveConfirm" type="button">保存</button>
+              <button class="btn btn-ghost btn-sm" id="presetSaveCancel" type="button">取消</button>
+            </div>
+          </div>
+        </div>
+      </aside>
+
+    </div>
+  </div>
+
+  <!-- 原型演示条：仅用于验收切换状态，不属于正式界面 -->
+  <div class="reviewbar" role="group" aria-label="原型演示状态切换">
+    <span class="review-label" title="仅用于验收演示，不属于正式界面">原型演示</span>
+    <button class="review-btn" data-go="empty" type="button">空状态</button>
+    <button class="review-btn" data-go="loaded" type="button">已载入</button>
+    <button class="review-btn" data-go="processing" type="button">处理中</button>
+    <button class="review-btn" data-go="done" type="button">完成</button>
+    <span class="review-sep"></span>
+    <button class="review-btn" data-go="sheet" type="button">更多设置</button>
+    <span class="review-sep"></span>
+    <button class="review-btn" data-theme-set="light" type="button">浅色</button>
+    <button class="review-btn" data-theme-set="dark" type="button">深色</button>
+  </div>
+  <p class="hint">切状态看四套界面；窗口里的按钮、卡片、滑块和设置也都能直接点</p>
+
+  <script src="prototype.js"></script>
+</body>
+</html>
