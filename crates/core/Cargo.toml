@@ -1,6 +1,6 @@
 [package]
-name = "tenve-core"
-description = "10VE 领域模型：媒体信息、模型目录、预设、推荐规则、设置与任务"
+name = "dxvideo-core"
+description = "DxVideo 领域模型：媒体信息、模型目录、预设、推荐规则、设置与任务"
 version.workspace = true
 edition.workspace = true
 license.workspace = true

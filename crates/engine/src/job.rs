@@ -1,7 +1,7 @@
 use std::path::PathBuf;
 
+use dxvideo_core::AudioMode;
 use serde::{Deserialize, Serialize};
-use tenve_core::AudioMode;
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct UpscaleModelConfig {
@@ -39,6 +39,12 @@ pub struct PipelineJob {
     pub scene_cut_threshold: f32,
     /// 只处理前 N 个输入帧（冒烟测试/预览用）；None = 全片。
     pub max_frames: Option<u64>,
+    /// 只处理从第几秒开始的一段（预览用）；None = 从头。
+    #[serde(default)]
+    pub trim_start: Option<f64>,
+    /// 裁剪片段时长（秒，预览用）；None = 直到结尾。
+    #[serde(default)]
+    pub trim_duration: Option<f64>,
 }
 
 fn default_video_encoder() -> String {
@@ -84,6 +90,16 @@ impl PipelineJob {
         }
         if self.max_frames == Some(0) {
             return Err("max_frames 不能为 0".into());
+        }
+        if let Some(s) = self.trim_start {
+            if !s.is_finite() || s < 0.0 {
+                return Err(format!("trim_start 不合法：{s}"));
+            }
+        }
+        if let Some(d) = self.trim_duration {
+            if !d.is_finite() || d <= 0.0 {
+                return Err(format!("trim_duration 不合法：{d}"));
+            }
         }
         Ok(())
     }
@@ -131,6 +147,8 @@ mod tests {
             audio_mode: AudioMode::Copy,
             scene_cut_threshold: 20.0,
             max_frames: None,
+            trim_start: None,
+            trim_duration: None,
         }
     }
 
@@ -150,6 +168,15 @@ mod tests {
         assert!(j.validate().is_err());
         let mut j = job();
         j.crf = 60;
+        assert!(j.validate().is_err());
+        let mut j = job();
+        j.trim_start = Some(0.0);
+        j.trim_duration = Some(2.0);
+        assert!(j.validate().is_ok());
+        j.trim_duration = Some(0.0);
+        assert!(j.validate().is_err());
+        j.trim_duration = Some(2.0);
+        j.trim_start = Some(-1.0);
         assert!(j.validate().is_err());
     }
 

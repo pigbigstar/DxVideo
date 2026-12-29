@@ -1,12 +1,12 @@
 [package]
-name = "tenve-inference"
-description = "10VE 推理层：ORT/DirectML 会话、分块超分、RIFE 补帧、模型文件校验与导入"
+name = "dxvideo-inference"
+description = "DxVideo 推理层：ORT/DirectML 会话、分块超分、RIFE 补帧、模型文件校验与导入"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
 
 [dependencies]
-tenve-core.workspace = true
+dxvideo-core.workspace = true
 ort.workspace = true
 sha2.workspace = true
 thiserror.workspace = true

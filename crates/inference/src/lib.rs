@@ -1,4 +1,4 @@
-//! 10VE 推理层。
+//! DxVideo 推理层。
 //!
 //! 约定：
 //! - 推理固定走 ONNX Runtime 的 DirectML EP，运行库由 `onnxruntime.dll` 动态加载（`ort` 的 `load-dynamic`）。

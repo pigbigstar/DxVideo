@@ -1,43 +1,45 @@
 #!/usr/bin/env bash
-# 打绿色版（便携包）：dist/10VE-<版本>-win-x64/
-#   10VE.exe（桌面应用）· 10ve-worker.exe · 10ve-cli.exe
-#   onnxruntime.dll / DirectML.dll · models/（已验证模型）· README.txt · NOTICE.txt
-# 额外要求：ffmpeg / ffprobe 不随包分发，用户自行安装（应用会自动在 exe 同目录、%ProgramFiles%\FFmpeg、PATH 里找）。
+# 打绿色版（便携包）：dist/DxVideo-<版本>-win-x64/
+#   DxVideo.exe（桌面应用）· dxvideo-worker.exe · dxvideo-cli.exe
+#   onnxruntime.dll / DirectML.dll · models/（已验证模型）· ffmpeg/（内置 ffmpeg.exe + ffprobe.exe + 许可）
+#   README.txt · NOTICE.txt
+# FFmpeg 随包分发（BtbN FFmpeg-Builds，GPLv3 构建），放在 exe 同目录的 ffmpeg/ 下，应用会自动优先使用。
+# 可用 DXVIDEO_PACKAGE_FFMPEG 指定含 ffmpeg.exe/ffprobe.exe 的目录，默认 docs/poc/cache/ffmpeg/bin。
 # 需要：先能 bash scripts/build-desktop.sh；python 用于打 zip。
 set -euo pipefail
 cd "$(dirname "$0")/.."
 ROOT="$(pwd -W 2>/dev/null || pwd)"
 
 VERSION="$(grep -m1 '^version' apps/desktop/Cargo.toml | sed -E 's/.*"([^"]+)".*/\1/')"
-DIST="$ROOT/dist/10VE-${VERSION}-win-x64"
-ZIP="$ROOT/dist/10VE-${VERSION}-win-x64.zip"
+DIST="$ROOT/dist/DxVideo-${VERSION}-win-x64"
+ZIP="$ROOT/dist/DxVideo-${VERSION}-win-x64.zip"
 
-MODELS_SRC="$(printenv 10VE_PACKAGE_MODELS || true)"
+MODELS_SRC="$(printenv DXVIDEO_PACKAGE_MODELS || true)"
 if [ -z "$MODELS_SRC" ]; then
-  for cand in "$ROOT/docs/poc/cache" "$LOCALAPPDATA/10VE/models"; do
+  for cand in "$ROOT/docs/poc/cache" "$LOCALAPPDATA/DxVideo/models"; do
     if [ -f "$cand/esrgan_x4plus_fp16.onnx" ]; then MODELS_SRC="$cand"; break; fi
   done
 fi
-RUNTIME_SRC="$(printenv 10VE_PACKAGE_RUNTIME || true)"
+RUNTIME_SRC="$(printenv DXVIDEO_PACKAGE_RUNTIME || true)"
 if [ -z "$RUNTIME_SRC" ]; then
-  for cand in "$ROOT/docs/poc/cache/ort-runtime" "$LOCALAPPDATA/10VE/runtime"; do
+  for cand in "$ROOT/docs/poc/cache/ort-runtime" "$LOCALAPPDATA/DxVideo/runtime"; do
     if [ -f "$cand/onnxruntime.dll" ]; then RUNTIME_SRC="$cand"; break; fi
   done
 fi
 if [ -z "$MODELS_SRC" ] || [ -z "$RUNTIME_SRC" ]; then
-  echo "找不到模型或运行库（模型：$MODELS_SRC，运行库：$RUNTIME_SRC）；可用 10VE_PACKAGE_MODELS / 10VE_PACKAGE_RUNTIME 指定" >&2
+  echo "找不到模型或运行库（模型：$MODELS_SRC，运行库：$RUNTIME_SRC）；可用 DXVIDEO_PACKAGE_MODELS / DXVIDEO_PACKAGE_RUNTIME 指定" >&2
   exit 1
 fi
 
-echo "== 打包 10VE $VERSION -> $DIST"
+echo "== 打包 DxVideo $VERSION -> $DIST"
 rm -rf "$DIST" "$ZIP"
 mkdir -p "$DIST/models/rife"
 
-cp -f "$ROOT/apps/desktop/target/release/tenve-desktop.exe" "$DIST/10VE.exe"
+cp -f "$ROOT/apps/desktop/target/release/DxVideo.exe" "$DIST/DxVideo.exe"
 # Tauri 的 WebView2 引导库（缺了它 exe 会直接退出，退出码 127）
 cp -f "$ROOT/apps/desktop/target/release/WebView2Loader.dll" "$DIST/WebView2Loader.dll"
-cp -f "$ROOT/target/release/10ve-worker.exe" "$DIST/10ve-worker.exe"
-cp -f "$ROOT/target/release/10ve-cli.exe" "$DIST/10ve-cli.exe"
+cp -f "$ROOT/target/release/dxvideo-worker.exe" "$DIST/dxvideo-worker.exe"
+cp -f "$ROOT/target/release/dxvideo-cli.exe" "$DIST/dxvideo-cli.exe"
 cp -f "$RUNTIME_SRC/onnxruntime.dll" "$RUNTIME_SRC/DirectML.dll" "$DIST/"
 [ -f "$RUNTIME_SRC/onnxruntime_providers_shared.dll" ] && cp -f "$RUNTIME_SRC/onnxruntime_providers_shared.dll" "$DIST/"
 
@@ -63,6 +65,18 @@ if missing:
     print('缺少模型文件：', missing, file=sys.stderr)
     sys.exit(1)
 PYEOF
+
+FFMPEG_SRC="$(printenv DXVIDEO_PACKAGE_FFMPEG || true)"
+if [ -z "$FFMPEG_SRC" ]; then
+  FFMPEG_SRC="$ROOT/docs/poc/cache/ffmpeg/bin"
+fi
+if [ ! -f "$FFMPEG_SRC/ffmpeg.exe" ] || [ ! -f "$FFMPEG_SRC/ffprobe.exe" ]; then
+  echo "找不到内置 FFmpeg（$FFMPEG_SRC 下需要 ffmpeg.exe 和 ffprobe.exe）；可用 DXVIDEO_PACKAGE_FFMPEG 指定" >&2
+  exit 1
+fi
+mkdir -p "$DIST/ffmpeg"
+cp -f "$FFMPEG_SRC/ffmpeg.exe" "$FFMPEG_SRC/ffprobe.exe" "$DIST/ffmpeg/"
+cp -f "$ROOT/packaging/COPYING.GPLv3.txt" "$DIST/ffmpeg/COPYING.GPLv3.txt"
 
 cp -f "$ROOT/packaging/README.txt" "$DIST/README.txt"
 cp -f "$ROOT/NOTICE" "$DIST/NOTICE.txt"

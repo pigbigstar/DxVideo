@@ -4,9 +4,9 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::Duration;
 
+use dxvideo_core::ModelSpec;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
-use tenve_core::ModelSpec;
 
 use crate::error::{InferenceError, InferenceResult};
 
@@ -321,10 +321,10 @@ fn commit_part(part: &Path, dest: &Path) -> InferenceResult<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use tenve_core::{ModelKind, ModelStatus};
+    use dxvideo_core::{ModelKind, ModelStatus};
 
     fn temp_dir(tag: &str) -> PathBuf {
-        let d = std::env::temp_dir().join(format!("10ve-models-{tag}-{}", std::process::id()));
+        let d = std::env::temp_dir().join(format!("dxvideo-models-{tag}-{}", std::process::id()));
         let _ = fs::remove_dir_all(&d);
         fs::create_dir_all(&d).unwrap();
         d
@@ -337,6 +337,7 @@ mod tests {
             id: "fake".into(),
             kind: ModelKind::Upscale,
             name: "假模型".into(),
+            orig_name: None,
             role: "测试".into(),
             status: ModelStatus::Verified,
             file: Some("sub/fake.onnx".into()),
@@ -426,7 +427,7 @@ mod tests {
     }
 
     /// 真实走一遍 curl 下载 + sha256 校验 + 落盘（需要本机有 python 与 curl）。
-    /// 默认忽略，手动跑：`cargo test -p tenve-inference download_local_http -- --ignored --nocapture`
+    /// 默认忽略，手动跑：`cargo test -p dxvideo-inference download_local_http -- --ignored --nocapture`
     #[test]
     #[ignore = "需要 python 与 curl，手动运行"]
     fn download_local_http() {

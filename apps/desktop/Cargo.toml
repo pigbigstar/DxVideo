@@ -1,23 +1,27 @@
 [package]
-name = "tenve-desktop"
-version = "0.2.0"
+name = "dxvideo-desktop"
+version = "0.3.0"
 edition = "2021"
-description = "10VE desktop app — 本地高清放大 / 补帧"
+description = "DxVideo — 本地视频高清放大 / 补帧"
 
 [workspace]
+
+[[bin]]
+name = "DxVideo"
+path = "src/main.rs"
 
 [build-dependencies]
 tauri-build = { version = "2", features = [] }
 
 [dependencies]
-tauri = { version = "2", features = [] }
+tauri = { version = "2", features = ["protocol-asset"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 base64 = "0.22"
 rfd = "0.15"
-tenve-core = { path = "../../crates/core" }
-tenve-engine = { path = "../../crates/engine" }
-tenve-inference = { path = "../../crates/inference" }
+dxvideo-core = { path = "../../crates/core" }
+dxvideo-engine = { path = "../../crates/engine" }
+dxvideo-inference = { path = "../../crates/inference" }
 
 [profile.release]
 opt-level = 3

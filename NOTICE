@@ -1,4 +1,4 @@
-10VE · 第三方组件与模型声明
+DxVideo · 第三方组件与模型声明
 ================================
 
 本项目代码：MIT License（见 LICENSE）。
@@ -42,6 +42,15 @@
 - Tauri 2 / tao / wry / WebView2：Apache-2.0 / MIT；WebView2 运行时由系统自带（Edge WebView2 Runtime）。
 - WebView2Loader.dll：Microsoft Edge WebView2 SDK（随应用分发的引导库，按 Microsoft 可再分发条款）。
 
-不随包分发、需用户自行安装：
+随绿色版内置：
 
-- FFmpeg / FFprobe（LGPL-2.1+ / GPL 视构建而定）：https://ffmpeg.org/
+- FFmpeg / FFprobe（ffmpeg/ffmpeg.exe、ffmpeg/ffprobe.exe）
+  构建：BtbN/FFmpeg-Builds 的 win64 GPL 构建 ffmpeg-n8.1-latest-win64-gpl-8.1.zip
+        （实测 ffmpeg version n8.1.4-54-gc9f829d653-20261228，GPLv3）
+  许可：GNU General Public License v3（许可全文随包在 ffmpeg/COPYING.GPLv3.txt）
+  说明：FFmpeg 作为独立可执行程序随包分发，由 DxVideo 以命令行方式调用，不与 MIT 许可的主程序代码链接。
+  对应源码：https://github.com/BtbN/FFmpeg-Builds（构建脚本）与 https://ffmpeg.org/download.html（FFmpeg 源码）
+  校验值（本次内置文件）：
+    ffmpeg.exe  sha256 ca8d841241461bce37ccccaa67dc1e04b0c40342c10e0b695ead488b0ff504d5
+    ffprobe.exe sha256 2c58ffac6f18b5b03587fa95cd3d3ab7cae920eb3dc84935dbc908f27e479d7b
+    ffmpeg-n8.1-win64-gpl-8.1.zip sha256 a587b7e35e525b49fb24e552b52ddb733f37dab198046bd782b5588ddc43fc8a

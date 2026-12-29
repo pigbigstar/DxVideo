@@ -33,7 +33,7 @@
 └─ scripts/              构建、模型导出、POC 脚本
 ```
 
-数据目录（运行时）：`%LOCALAPPDATA%\10VE\`
+数据目录（运行时）：`%LOCALAPPDATA%\DxVideo\`（首次启动从旧 `%LOCALAPPDATA%\10VE\` 迁移 settings/presets/tasks）
 - `models/` 权重缓存；`presets.json` 用户预设；`settings.json`；`tasks.json`；`logs/`；`thumbs/`
 
 ## 3. 视频处理管线

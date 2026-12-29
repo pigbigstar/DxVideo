@@ -9,17 +9,17 @@ use base64::Engine as _;
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter, Manager, State};
 
-use tenve_core::{
+use dxvideo_core::{
     builtin_presets, paths, recommend, suggest_upscale_model, AudioMode, Card, Catalog,
     ContentHint, MediaInfo, Performance, Preset, PresetStore, Quality, Settings, TaskStatus,
     TaskStore,
 };
-use tenve_engine::{
+use dxvideo_engine::{
     encoder_display_zh, probe, resolve_output_path, resolve_video_encoder, run_pipeline, Control,
     EngineError, InterpModelConfig, PipelineJob, Progress, RunPaths, RunSummary,
     UpscaleModelConfig,
 };
-use tenve_inference::{ensure_model, model_status, ModelFileState};
+use dxvideo_inference::{ensure_model, model_status, ModelFileState};
 
 /* ============================================================
 状态
@@ -39,6 +39,7 @@ struct AppState {
 
 impl AppState {
     fn load() -> Result<Self, String> {
+        paths::migrate_legacy_data();
         let catalog = Catalog::builtin().map_err(|e| e.to_string())?;
         let _ = std::fs::create_dir_all(paths::data_dir());
         let settings = Settings::load(&paths::settings_path()).unwrap_or_default();
@@ -64,15 +65,17 @@ struct Ctx {
     device_id: i32,
 }
 
+/// 环境变量路径：新名字 `DXVIDEO_*` 优先，兼容旧 `10VE_*`。
 fn env_path(key: &str) -> Option<PathBuf> {
-    std::env::var(key)
-        .ok()
-        .map(|s| s.trim().to_string())
-        .filter(|s| !s.is_empty())
-        .map(PathBuf::from)
+    let legacy = key
+        .strip_prefix("DXVIDEO_")
+        .map(|rest| format!("10VE_{rest}"))
+        .unwrap_or_default();
+    paths::env_compat(key, &legacy).map(PathBuf::from)
 }
 
-/// 依次在：环境变量 → 设置 → exe 同目录 → 常见安装位置 中查找可执行文件；都找不到就用裸名字走 PATH。
+/// 依次在：环境变量 → 设置 → exe 同目录 → exe 同目录下的 ffmpeg/ → 常见安装位置 中查找可执行文件；
+/// 都找不到就用裸名字走 PATH。
 fn locate_tool(
     name: &str,
     env_key: &str,
@@ -89,7 +92,7 @@ fn locate_tool(
         }
     }
     let file = format!("{name}.exe");
-    let mut candidates = vec![exe_dir.join(&file)];
+    let mut candidates = vec![exe_dir.join(&file), exe_dir.join("ffmpeg").join(&file)];
     if let Ok(pf) = std::env::var("ProgramFiles") {
         candidates.push(Path::new(&pf).join("FFmpeg").join("bin").join(&file));
         candidates.push(Path::new(&pf).join("FFmpeg").join(&file));
@@ -117,7 +120,7 @@ impl Ctx {
             .unwrap_or_else(|| PathBuf::from("."));
 
         let bundled_models = exe_dir.join("models");
-        let models_dir = env_path("10VE_MODELS_DIR")
+        let models_dir = env_path("DXVIDEO_MODELS_DIR")
             .or_else(|| {
                 settings
                     .models_dir
@@ -137,13 +140,13 @@ impl Ctx {
 
         let ffmpeg = locate_tool(
             "ffmpeg",
-            "10VE_FFMPEG",
+            "DXVIDEO_FFMPEG",
             settings.ffmpeg_path.clone(),
             &exe_dir,
         );
         let ffprobe = locate_tool(
             "ffprobe",
-            "10VE_FFPROBE",
+            "DXVIDEO_FFPROBE",
             settings.ffprobe_path.clone(),
             &exe_dir,
         );
@@ -155,7 +158,7 @@ impl Ctx {
             .map(|s| s.trim())
             .filter(|s| !s.is_empty())
             .map(PathBuf::from)
-            .or_else(|| env_path("10VE_ORT_DLL"))
+            .or_else(|| env_path("DXVIDEO_ORT_DLL"))
             .or_else(|| {
                 if bundled_runtime.is_file() {
                     Some(bundled_runtime)
@@ -165,8 +168,8 @@ impl Ctx {
             })
             .unwrap_or_else(|| paths::runtime_dir().join("onnxruntime.dll"));
 
-        let bundled_worker = exe_dir.join("10ve-worker.exe");
-        let worker_exe = env_path("10VE_WORKER")
+        let bundled_worker = exe_dir.join("dxvideo-worker.exe");
+        let worker_exe = env_path("DXVIDEO_WORKER")
             .or_else(|| {
                 if bundled_worker.is_file() {
                     Some(bundled_worker)
@@ -174,7 +177,7 @@ impl Ctx {
                     None
                 }
             })
-            .unwrap_or_else(|| exe_dir.join("10ve-worker.exe"));
+            .unwrap_or_else(|| exe_dir.join("dxvideo-worker.exe"));
 
         Self {
             models_dir,
@@ -218,6 +221,7 @@ struct ModelView {
     id: String,
     kind: String,
     name: String,
+    orig_name: Option<String>,
     role: String,
     scale: Option<u32>,
     ready: bool,
@@ -229,6 +233,7 @@ struct ModelView {
 struct RecentView {
     id: String,
     input_name: String,
+    input_path: String,
     output_path: String,
     output_name: String,
     updated_at: u64,
@@ -268,9 +273,9 @@ struct Bootstrap {
     startup_file: Option<String>,
 }
 
-/// 取命令行第一个存在的文件，或 `10VE_OPEN_FILE` 指定的文件。
+/// 取命令行第一个存在的文件，或 `DXVIDEO_OPEN_FILE` 指定的文件。
 fn startup_file() -> Option<String> {
-    if let Ok(v) = std::env::var("10VE_OPEN_FILE") {
+    if let Some(v) = paths::env_compat("DXVIDEO_OPEN_FILE", "10VE_OPEN_FILE") {
         let p = v.trim().trim_matches('"').to_string();
         if !p.is_empty() && Path::new(&p).is_file() {
             return Some(p);
@@ -331,6 +336,15 @@ struct StartRequest {
     output_dir: Option<String>,
     #[serde(default)]
     preset_id: Option<String>,
+    /// true = 只处理一小段用于“先看效果”，不保存到最近处理。
+    #[serde(default)]
+    preview: bool,
+    /// 预览起点（秒），默认 0。
+    #[serde(default)]
+    start_secs: Option<f64>,
+    /// 预览时长（秒），默认 2。
+    #[serde(default)]
+    duration_secs: Option<f64>,
 }
 
 fn default_auto() -> String {
@@ -349,6 +363,7 @@ struct StartResponse {
     task_id: String,
     output_path: String,
     output_name: String,
+    preview: bool,
 }
 
 #[derive(Serialize, Clone)]
@@ -540,6 +555,13 @@ fn model_state_str(state: ModelFileState) -> &'static str {
     }
 }
 
+/// 只放行这一个文件给 WebView 的 <video> 播放（资源协议），不做全局放开。
+fn allow_asset(app: &AppHandle, path: &str) {
+    if !path.is_empty() {
+        let _ = app.asset_protocol_scope().allow_file(Path::new(path));
+    }
+}
+
 fn hide_console(cmd: &mut Command) {
     #[cfg(windows)]
     {
@@ -584,7 +606,7 @@ fn extract_frame_data_url(
 }
 
 /// 取出最近完成的 3 条任务（拷出来，避免后面做 ffmpeg 时还拿着锁）。
-fn recent_done_tasks(tasks: &TaskStore) -> Vec<tenve_core::Task> {
+fn recent_done_tasks(tasks: &TaskStore) -> Vec<dxvideo_core::Task> {
     tasks
         .recent(12)
         .into_iter()
@@ -595,7 +617,7 @@ fn recent_done_tasks(tasks: &TaskStore) -> Vec<tenve_core::Task> {
 }
 
 /// 最近处理记录的缩略图列表（按时间倒序，最多 3 条）。
-fn build_recent_views(ffmpeg: &Path, rows: Vec<tenve_core::Task>) -> Vec<RecentView> {
+fn build_recent_views(ffmpeg: &Path, rows: Vec<dxvideo_core::Task>) -> Vec<RecentView> {
     rows.into_iter()
         .map(|t| {
             let thumb = if Path::new(&t.output_path).is_file() {
@@ -608,6 +630,7 @@ fn build_recent_views(ffmpeg: &Path, rows: Vec<tenve_core::Task>) -> Vec<RecentV
             RecentView {
                 id: t.id.clone(),
                 input_name: file_name_of(&t.input_path),
+                input_path: t.input_path.clone(),
                 output_path: t.output_path.clone(),
                 output_name: file_name_of(&t.output_path),
                 updated_at: t.updated_at,
@@ -659,10 +682,11 @@ async fn bootstrap(state: State<'_, AppState>) -> Result<Bootstrap, String> {
             ModelView {
                 id: m.id.clone(),
                 kind: match m.kind {
-                    tenve_core::ModelKind::Upscale => "upscale".into(),
-                    tenve_core::ModelKind::Interp => "interp".into(),
+                    dxvideo_core::ModelKind::Upscale => "upscale".into(),
+                    dxvideo_core::ModelKind::Interp => "interp".into(),
                 },
                 name: m.name.clone(),
+                orig_name: m.orig_name.clone(),
                 role: m.role.clone(),
                 scale: m.scale,
                 ready: st.state == ModelFileState::Ready,
@@ -728,12 +752,17 @@ async fn pick_folder(current: Option<String>) -> Result<Option<String>, String> 
 }
 
 #[tauri::command]
-async fn probe_video(path: String, state: State<'_, AppState>) -> Result<VideoView, String> {
+async fn probe_video(
+    app: AppHandle,
+    path: String,
+    state: State<'_, AppState>,
+) -> Result<VideoView, String> {
     let settings = state.settings.lock().unwrap().clone();
     let ctx = Ctx::resolve(&settings);
     if !Path::new(&path).is_file() {
         return Err("这个文件找不到了，可能被移动或删除了。".into());
     }
+    allow_asset(&app, &path);
     let media: MediaInfo =
         probe(&ctx.ffprobe, Path::new(&path)).map_err(|e| e.user_message_zh())?;
     let rec = recommend(&media, ContentHint::Auto, &state.catalog);
@@ -859,7 +888,7 @@ fn start_run(
         let id = if req.interp_model.trim().is_empty() || req.interp_model == "auto" {
             state
                 .catalog
-                .verified(tenve_core::ModelKind::Interp)
+                .verified(dxvideo_core::ModelKind::Interp)
                 .first()
                 .map(|m| m.id.clone())
                 .ok_or_else(|| "没有可用的补帧模型，请先在设置里检查模型文件。".to_string())?
@@ -897,8 +926,27 @@ fn start_run(
     if let Some(dir) = &out_dir {
         let _ = std::fs::create_dir_all(dir);
     }
-    let output = resolve_output_path(&input, out_dir.as_deref(), card_suffix(card))
-        .map_err(|e| e.to_string())?;
+    let is_preview = req.preview;
+    let (output, trim_start, trim_duration) = if is_preview {
+        let dir = paths::data_dir().join("preview");
+        let _ = std::fs::create_dir_all(&dir);
+        let out = dir.join("preview.mp4");
+        let _ = std::fs::remove_file(&out);
+        let start = req
+            .start_secs
+            .filter(|v| v.is_finite() && *v >= 0.0)
+            .unwrap_or(0.0);
+        let dur = req
+            .duration_secs
+            .filter(|v| v.is_finite() && *v > 0.0)
+            .unwrap_or(2.0)
+            .clamp(0.5, 10.0);
+        (out, Some(start), Some(dur))
+    } else {
+        let out = resolve_output_path(&input, out_dir.as_deref(), card_suffix(card))
+            .map_err(|e| e.to_string())?;
+        (out, None, None)
+    };
 
     let job = PipelineJob {
         input: input.clone(),
@@ -911,6 +959,8 @@ fn start_run(
         audio_mode: settings.audio_mode,
         scene_cut_threshold: 20.0,
         max_frames: None,
+        trim_start,
+        trim_duration,
     };
     job.validate().map_err(|e| format!("方案不合法：{e}"))?;
 
@@ -923,16 +973,16 @@ fn start_run(
     }
 
     let task_id = format!("task-{}", now_millis());
-    let mut task = tenve_core::Task::new(
-        task_id.clone(),
-        input.display().to_string(),
-        output.display().to_string(),
-        req.preset_id.clone().unwrap_or_else(|| "custom".into()),
-    );
-    task.status = TaskStatus::Running;
-    {
+    if !is_preview {
+        let mut task = dxvideo_core::Task::new(
+            task_id.clone(),
+            input.display().to_string(),
+            output.display().to_string(),
+            req.preset_id.clone().unwrap_or_else(|| "custom".into()),
+        );
+        task.status = TaskStatus::Running;
         let mut tasks = state.tasks.lock().unwrap();
-        tasks.upsert(task.clone());
+        tasks.upsert(task);
         let _ = tasks.save(&paths::tasks_path());
     }
 
@@ -953,6 +1003,8 @@ fn start_run(
         request_timeout_secs: 180,
         max_worker_restarts: 2,
     };
+    allow_asset(&app, &input.display().to_string());
+    allow_asset(&app, &output.display().to_string());
     let app_for_thread = app.clone();
     let task_id_for_thread = task_id.clone();
     let control_for_thread = control.clone();
@@ -972,26 +1024,32 @@ fn start_run(
 
         match result {
             Ok(summary) => {
-                finish_task(&app_for_thread, &task_id_for_thread, TaskStatus::Done, None);
+                if !is_preview {
+                    finish_task(&app_for_thread, &task_id_for_thread, TaskStatus::Done, None);
+                }
                 let _ = app_for_thread.emit("run-done", done_view(&summary));
             }
             Err(EngineError::Cancelled) => {
-                finish_task(
-                    &app_for_thread,
-                    &task_id_for_thread,
-                    TaskStatus::Cancelled,
-                    None,
-                );
+                if !is_preview {
+                    finish_task(
+                        &app_for_thread,
+                        &task_id_for_thread,
+                        TaskStatus::Cancelled,
+                        None,
+                    );
+                }
                 let _ = app_for_thread.emit("run-cancelled", ());
             }
             Err(e) => {
                 let msg = e.user_message_zh();
-                finish_task(
-                    &app_for_thread,
-                    &task_id_for_thread,
-                    TaskStatus::Failed,
-                    Some(format!("{msg}（{e}）")),
-                );
+                if !is_preview {
+                    finish_task(
+                        &app_for_thread,
+                        &task_id_for_thread,
+                        TaskStatus::Failed,
+                        Some(format!("{msg}（{e}）")),
+                    );
+                }
                 let _ = app_for_thread.emit("run-error", RunErrorView { message: msg });
             }
         }
@@ -1001,6 +1059,7 @@ fn start_run(
         task_id,
         output_path: output.display().to_string(),
         output_name: file_name_of(&output.display().to_string()),
+        preview: is_preview,
     })
 }
 
@@ -1035,11 +1094,16 @@ fn done_view(s: &RunSummary) -> RunDoneView {
 }
 
 #[tauri::command]
-async fn recent(state: State<'_, AppState>) -> Result<Vec<RecentView>, String> {
+async fn recent(app: AppHandle, state: State<'_, AppState>) -> Result<Vec<RecentView>, String> {
     let settings = state.settings.lock().unwrap().clone();
     let ctx = Ctx::resolve(&settings);
     let rows = recent_done_tasks(&state.tasks.lock().unwrap());
-    Ok(build_recent_views(&ctx.ffmpeg, rows))
+    let views = build_recent_views(&ctx.ffmpeg, rows);
+    for v in &views {
+        allow_asset(&app, &v.input_path);
+        allow_asset(&app, &v.output_path);
+    }
+    Ok(views)
 }
 
 /// 把用户目录替换成占位符，复制出去时不带用户名。
@@ -1104,7 +1168,7 @@ async fn diagnostics(state: State<'_, AppState>) -> Result<String, String> {
         .filter(|m| !m.is_ready())
         .count();
     let mut lines = vec![
-        format!("10VE 诊断信息 · 版本 {}", env!("CARGO_PKG_VERSION")),
+        format!("DxVideo 诊断信息 · 版本 {}", env!("CARGO_PKG_VERSION")),
         format!("系统：{} {}", std::env::consts::OS, std::env::consts::ARCH),
         "推理：显卡（DirectML）".to_string(),
         format!("视频编码：{}（{}）", encoder_display_zh(&enc), enc),
@@ -1212,7 +1276,7 @@ fn save_preset(
         let id = if req.interp_model.trim().is_empty() || req.interp_model == "auto" {
             state
                 .catalog
-                .verified(tenve_core::ModelKind::Interp)
+                .verified(dxvideo_core::ModelKind::Interp)
                 .first()
                 .map(|m| m.id.clone())
                 .ok_or_else(|| "没有可用的补帧模型。".to_string())?
@@ -1225,7 +1289,7 @@ fn save_preset(
     };
 
     let preset = Preset {
-        schema: tenve_core::preset::PRESET_SCHEMA,
+        schema: dxvideo_core::preset::PRESET_SCHEMA,
         id: format!("user-{}", now_millis()),
         name,
         description: String::new(),
@@ -1245,7 +1309,7 @@ fn save_preset(
 
     let mut store = state.presets.lock().unwrap();
     store.upsert(preset, &state.catalog).map_err(|e| match e {
-        tenve_core::CoreError::Validation(m) if m.contains("同名") => {
+        dxvideo_core::CoreError::Validation(m) if m.contains("同名") => {
             "已经有同名的预设了。".into()
         }
         other => format!("保存预设失败：{other}"),
@@ -1339,5 +1403,5 @@ fn main() {
             open_path
         ])
         .run(tauri::generate_context!())
-        .expect("error while running 10VE");
+        .expect("error while running DxVideo");
 }

@@ -1,17 +1,17 @@
 // 桌面应用端到端自测（可选，开发用）
 //
-// 做法：启动真实的 tenve-desktop.exe（带一个命令行视频），打开 WebView2 远程调试端口，
+// 做法：启动真实的 DxVideo.exe（带一个命令行视频），打开 WebView2 远程调试端口，
 // 用 CDP 驱动界面点击并断言界面状态、生成的文件。跑一遍约 1 分钟。
 //
 // 用法：node apps/desktop/tests/e2e.mjs
 // 可用环境变量：
-//   TENVE_APP          桌面 exe 路径（默认 apps/desktop/target/release/tenve-desktop.exe）
-//   TENVE_E2E_DIR      测试工作目录（默认 <系统临时目录>/10ve-e2e）
-//   TENVE_MODELS_SRC   模型来源目录（默认 docs/poc/cache；也可以指 %LOCALAPPDATA%\10VE\models）
-//   TENVE_RUNTIME_SRC  运行库目录（默认 docs/poc/cache/ort-runtime；或 %LOCALAPPDATA%\10VE\runtime）
-//   FFMPEG             ffmpeg 可执行文件（默认 PATH 里的 ffmpeg）
-//   TENVE_WV2_ARGS     附加的 WebView2 浏览器参数（默认 --no-sandbox，见下方说明）
-//   TENVE_E2E_BUNDLED  设为 1 时模拟“绿色版”：不往数据目录拷模型/运行库，验证应用能从 exe 同目录找到它们
+//   DXVIDEO_E2E_APP          桌面 exe 路径（默认 apps/desktop/target/release/DxVideo.exe）
+//   DXVIDEO_E2E_DIR      测试工作目录（默认 <系统临时目录>/dxvideo-e2e）
+//   DXVIDEO_E2E_MODELS_SRC   模型来源目录（默认 docs/poc/cache；也可以指 %LOCALAPPDATA%\DxVideo\models）
+//   DXVIDEO_E2E_RUNTIME_SRC  运行库目录（默认 docs/poc/cache/ort-runtime；或 %LOCALAPPDATA%\DxVideo\runtime）
+//   FFMPEG             ffmpeg 可执行文件（默认 docs/poc/cache/ffmpeg/bin 里的缓存，其次 PATH）
+//   DXVIDEO_E2E_WV2_ARGS     附加的 WebView2 浏览器参数（默认 --no-sandbox，见下方说明）
+//   DXVIDEO_E2E_BUNDLED  设为 1 时模拟“绿色版”：不往数据目录拷模型/运行库，验证应用能从 exe 同目录找到它们
 import { spawn, execFileSync } from 'node:child_process';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
@@ -21,21 +21,32 @@ import os from 'node:os';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(HERE, '../../..');
-const E = process.env.TENVE_E2E_DIR || path.join(os.tmpdir(), '10ve-e2e');
-const APP = process.env.TENVE_APP || path.join(ROOT, 'apps/desktop/target/release/tenve-desktop.exe');
-const FFMPEG = process.env.FFMPEG || 'ffmpeg';
-const FFPROBE = process.env.FFPROBE || 'ffprobe';
-const MODELS_SRC = process.env.TENVE_MODELS_SRC || path.join(ROOT, 'docs/poc/cache');
-const RUNTIME_SRC = process.env.TENVE_RUNTIME_SRC || path.join(ROOT, 'docs/poc/cache/ort-runtime');
-const PORT = Number(process.env.TENVE_E2E_PORT || 9224);
+const E = process.env.DXVIDEO_E2E_DIR || path.join(os.tmpdir(), 'dxvideo-e2e');
+const APP = process.env.DXVIDEO_E2E_APP || path.join(ROOT, 'apps/desktop/target/release/DxVideo.exe');
+const FFMPEG_CACHE = path.join(ROOT, 'docs/poc/cache/ffmpeg/bin');
+const FFMPEG = process.env.FFMPEG || (fs.existsSync(path.join(FFMPEG_CACHE, 'ffmpeg.exe'))
+  ? path.join(FFMPEG_CACHE, 'ffmpeg.exe') : 'ffmpeg');
+const FFPROBE = process.env.FFPROBE || (fs.existsSync(path.join(FFMPEG_CACHE, 'ffprobe.exe'))
+  ? path.join(FFMPEG_CACHE, 'ffprobe.exe') : 'ffprobe');
+const MODELS_SRC = process.env.DXVIDEO_E2E_MODELS_SRC || path.join(ROOT, 'docs/poc/cache');
+const RUNTIME_SRC = process.env.DXVIDEO_E2E_RUNTIME_SRC || path.join(ROOT, 'docs/poc/cache/ort-runtime');
+const PORT = Number(process.env.DXVIDEO_E2E_PORT || 9224);
 /*
  * 说明：Chromium 渲染进程的沙箱在受限的自动化环境里可能起不来（界面会一片空白），
  * 所以测试里的 WebView2 默认带 --no-sandbox；正常双击启动不需要它。
  */
-const WV2_ARGS = process.env.TENVE_WV2_ARGS || '--no-sandbox';
-const BUNDLED = process.env.TENVE_E2E_BUNDLED === '1';
+const WV2_ARGS = process.env.DXVIDEO_E2E_WV2_ARGS || '--no-sandbox';
+const BUNDLED = process.env.DXVIDEO_E2E_BUNDLED === '1';
 
 const VIDEO = path.join(E, 'tiny.mp4');
+const taskCount = () => {
+  try {
+    const store = JSON.parse(fs.readFileSync(path.join(E, 'data/tasks.json'), 'utf8'));
+    return (store.tasks || []).length;
+  } catch (_) {
+    return 0;
+  }
+};
 const OUT_SMOOTH = path.join(E, 'tiny_smooth.mp4');
 const OUT_CLEAR = path.join(E, 'tiny_clear.mp4');
 const OUT_ENHANCED = path.join(E, 'tiny_enhanced.mp4');
@@ -74,9 +85,9 @@ function prepare() {
       const d = path.join(E, 'data/runtime', dll);
       if (!fs.existsSync(d)) fs.copyFileSync(path.join(RUNTIME_SRC, dll), d);
     }
-    const worker = path.join(path.dirname(APP), '10ve-worker.exe');
+    const worker = path.join(path.dirname(APP), 'dxvideo-worker.exe');
     if (!fs.existsSync(worker)) {
-      fs.copyFileSync(path.join(ROOT, 'target/release/10ve-worker.exe'), worker);
+      fs.copyFileSync(path.join(ROOT, 'target/release/dxvideo-worker.exe'), worker);
     }
   }
   if (!fs.existsSync(VIDEO)) {
@@ -118,6 +129,16 @@ async function waitFor(expr, timeoutMs = 20000, label = expr) {
   throw new Error('timeout waiting for: ' + label);
 }
 
+const READY_VIDEO = `(() => {
+  const c = document.querySelector('#compare');
+  const v = document.querySelector('#cmpAfterVideo');
+  const b = document.querySelector('#cmpBeforeVideo');
+  if (!document.querySelector('.screen.done.is-active')) return false;
+  return !c.classList.contains('is-frames') && v.readyState >= 2 && b.readyState >= 2
+    && !document.querySelector('#cmpBar').hidden
+    && document.querySelector('#compareLoading').classList.contains('is-hidden');
+})()`;
+
 async function shot(name) {
   const r = await send('Page.captureScreenshot', { format: 'png' });
   fs.writeFileSync(path.join(SHOTS, `${name}.png`), Buffer.from(r.data, 'base64'));
@@ -129,18 +150,20 @@ async function main() {
     ...process.env,
     WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: `${WV2_ARGS} --remote-debugging-port=${PORT} --remote-allow-origins=*`,
     WEBVIEW2_USER_DATA_FOLDER: path.join(E, 'wv2-e2e'),
-    '10VE_DATA_DIR': path.join(E, 'data'),
+    'DXVIDEO_DATA_DIR': path.join(E, 'data'),
   };
   if (!BUNDLED) {
-    env['10VE_MODELS_DIR'] = path.join(E, 'data/models');
-    env['10VE_ORT_DLL'] = path.join(E, 'data/runtime/onnxruntime.dll');
+    env['DXVIDEO_MODELS_DIR'] = path.join(E, 'data/models');
+    env['DXVIDEO_ORT_DLL'] = path.join(E, 'data/runtime/onnxruntime.dll');
+    env['DXVIDEO_FFMPEG'] = FFMPEG;
+    env['DXVIDEO_FFPROBE'] = FFPROBE;
   } else {
     // 确保不走环境变量覆盖，强制应用按 exe 同目录去找模型/运行库/worker
-    delete env['10VE_MODELS_DIR'];
-    delete env['10VE_ORT_DLL'];
-    delete env['10VE_WORKER'];
-    delete env['10VE_FFMPEG'];
-    delete env['10VE_FFPROBE'];
+    delete env['DXVIDEO_MODELS_DIR'];
+    delete env['DXVIDEO_ORT_DLL'];
+    delete env['DXVIDEO_WORKER'];
+    delete env['DXVIDEO_FFMPEG'];
+    delete env['DXVIDEO_FFPROBE'];
   }
   const app = spawn(APP, [VIDEO], { env, stdio: 'ignore' });
   const cleanup = () => {
@@ -150,7 +173,7 @@ async function main() {
       if (process.platform === 'win32') execFileSync('taskkill', ['/F', '/PID', String(app.pid)], { stdio: 'ignore' });
     } catch (_) {}
     try {
-      if (process.platform === 'win32') execFileSync('taskkill', ['/F', '/IM', 'tenve-desktop.exe'], { stdio: 'ignore' });
+      if (process.platform === 'win32') execFileSync('taskkill', ['/F', '/IM', 'DxVideo.exe'], { stdio: 'ignore' });
     } catch (_) {}
   };
 
@@ -193,6 +216,8 @@ async function main() {
       r.hw = document.querySelector('#hwInfo span').textContent;
       r.upOpts = [...document.querySelector('#clarityModel').options].map(o => o.value);
       r.ipOpts = [...document.querySelector('#interpModel').options].map(o => o.value);
+      r.upLabels = [...document.querySelector('#clarityModel').options].map(o => o.textContent);
+      r.ipLabels = [...document.querySelector('#interpModel').options].map(o => o.textContent);
       r.cards = [...document.querySelectorAll('.card')].map(c => ({card:c.dataset.card, badge:!c.querySelector('.badge').hidden}));
       r.summary = document.querySelector('#outSummary').textContent;
       r.thumb = (document.querySelector('#fileThumb').src || '').slice(0, 23);
@@ -204,6 +229,7 @@ async function main() {
     ok(/显卡编码/.test(boot.hw) && /DirectML/.test(boot.hw), '硬件加速信息', boot.hw);
     ok(boot.upOpts.length === 8 && boot.upOpts[1] === 'realesrgan-x4plus', '放大模型列表', JSON.stringify(boot.upOpts));
     ok(boot.ipOpts.length === 3 && boot.ipOpts[1] === 'rife-4.26', '补帧方案列表', JSON.stringify(boot.ipOpts));
+    ok(boot.upLabels.some(t => t.includes('（Real-ESRGAN x4plus）')) && boot.ipLabels.some(t => t.includes('（RIFE 4.26）')), '选项附原模型名', JSON.stringify(boot.upLabels.slice(0, 3)));
     ok(boot.cards.some(c => c.badge), '有推荐角标');
     ok(/MP4/.test(boot.summary), '输出摘要含 MP4', boot.summary);
     await sleep(300);
@@ -225,6 +251,7 @@ async function main() {
     ok(/models/i.test(sheet.modelsDir), '模型文件夹路径显示', sheet.modelsDir);
     const diag = await ev(`window.__TAURI__.core.invoke('diagnostics')`);
     ok(/视频编码：/.test(diag) && /模型：/.test(diag) && /导出格式：MP4/.test(diag), '诊断信息内容', diag);
+    ok(/ffmpeg：ffmpeg version n8/.test(diag), '诊断信息含 FFmpeg 版本', diag.split('\n').find(l => l.startsWith('ffmpeg：')) || diag);
     ok(!/zxc/i.test(diag), '诊断信息不含用户名', diag);
     await shot('02-sheet');
     await ev(`document.querySelector('#sheetClose').click()`);
@@ -269,25 +296,103 @@ async function main() {
     await sleep(1600);
     await shot('03-processing');
     await waitFor(`document.querySelector('.screen.done.is-active') !== null`, 90000, 'done screen (smooth)');
-    await waitFor(`(document.querySelector('#compareBefore').src || '').startsWith('data:image') && (document.querySelector('#compareAfter').src || '').startsWith('data:image')`, 15000, 'compare images');
+    await waitFor(READY_VIDEO, 15000, 'compare player (smooth)');
     await sleep(300);
     const done1 = await ev(`({
       sub: document.querySelector('#doneSub').textContent,
       title: document.querySelector('#doneSub').title,
+      titleText: document.querySelector('#doneTitle').textContent,
       loading: document.querySelector('#compareLoading').classList.contains('is-hidden'),
-      before: document.querySelector('#compareBefore').src.length,
-      after: document.querySelector('#compareAfter').src.length,
+      mode: document.querySelector('#compare').classList.contains('is-frames') ? 'frames' : 'video',
+      barHidden: document.querySelector('#cmpBar').hidden,
+      time: document.querySelector('#cmpTime').textContent,
+      afterDur: document.querySelector('#cmpAfterVideo').duration,
+      beforeDur: document.querySelector('#cmpBeforeVideo').duration,
       recent: document.querySelectorAll('#recentList .recent-item').length,
       recentThumb: (document.querySelector('#recentList .recent-thumb img')?.src || '').slice(0, 23),
       recentHidden: document.querySelector('#recentSection').hidden,
     })`);
     ok(/tiny_smooth\.mp4/.test(done1.sub) && /32 帧/.test(done1.sub), '完成页输出信息', done1.sub);
     ok(/显卡加速/.test(done1.sub), '完成页标注显卡加速', done1.sub);
-    ok(done1.loading && done1.before > 1000 && done1.after > 1000, '前后对比图已加载', JSON.stringify(done1));
+    ok(done1.titleText === '处理好了', '完成页标题', done1.titleText);
+    ok(done1.loading && done1.mode === 'video' && !done1.barHidden, '整段视频对比播放器就绪', JSON.stringify(done1));
+    ok(done1.time === '00:00.0 / 00:00.5' && done1.afterDur > 0 && done1.beforeDur > 0, '对比时间码与时长', JSON.stringify({time:done1.time, afterDur:done1.afterDur, beforeDur:done1.beforeDur}));
     ok(!done1.recentHidden && done1.recent >= 1, '最近处理有记录', JSON.stringify(done1));
     ok(done1.recentThumb.startsWith('data:image/jpeg'), '最近处理带真实缩略图', done1.recentThumb);
     await shot('04-done');
     ok(fs.existsSync(OUT_SMOOTH), '补帧输出文件存在', OUT_SMOOTH);
+
+    // 对比播放器：拖动时间轴 / 逐帧 / 播放 / 左右拖动分界线
+    const seekRes = await ev(`(() => {
+      const s = document.querySelector('#cmpSeek');
+      s.value = '500';
+      s.dispatchEvent(new Event('input', { bubbles: true }));
+      const v = document.querySelector('#cmpAfterVideo');
+      const b = document.querySelector('#cmpBeforeVideo');
+      return { t: v.currentTime, bt: b.currentTime, dur: v.duration,
+               time: document.querySelector('#cmpTime').textContent };
+    })()`);
+    ok(Math.abs(seekRes.t - seekRes.dur / 2) < 0.08 && Math.abs(seekRes.bt - seekRes.dur / 2) < 0.08,
+      '时间轴拖动到任意位置（前后同步）', JSON.stringify(seekRes));
+
+    const stepRes = await ev(`(async () => {
+      const v = document.querySelector('#cmpAfterVideo');
+      const before = v.currentTime;
+      document.querySelector('#cmpPrevBtn').click();
+      await new Promise(r => setTimeout(r, 150));
+      const prev = v.currentTime;
+      document.querySelector('#cmpNextBtn').click();
+      await new Promise(r => setTimeout(r, 150));
+      return { before, prev, next: v.currentTime, time: document.querySelector('#cmpTime').textContent };
+    })()`);
+    ok(stepRes.prev < stepRes.before || stepRes.prev === 0, '上一帧按钮可逐帧后退', JSON.stringify(stepRes));
+    ok(stepRes.next > stepRes.prev, '下一帧按钮可逐帧前进', JSON.stringify(stepRes));
+
+    const playRes = await ev(`(async () => {
+      const s = document.querySelector('#cmpSeek');
+      s.value = '0';
+      s.dispatchEvent(new Event('input', { bubbles: true }));
+      const btn = document.querySelector('#cmpPlayBtn');
+      const v = document.querySelector('#cmpAfterVideo');
+      const b = document.querySelector('#cmpBeforeVideo');
+      btn.click();
+      await new Promise(r => setTimeout(r, 220));
+      const mid = { t: v.currentTime, bt: b.currentTime, paused: v.paused, title: btn.title };
+      btn.click();
+      await new Promise(r => setTimeout(r, 120));
+      return { mid, endPaused: v.paused, endTitle: btn.title, endBt: b.currentTime };
+    })()`);
+    ok(playRes.mid.t > 0.03 && playRes.mid.bt > 0.03 && playRes.mid.paused === false && playRes.mid.title === '暂停',
+      '对比播放器可播放（前后同步）', JSON.stringify(playRes));
+    ok(playRes.endPaused === true && playRes.endTitle === '播放', '对比播放器可暂停', JSON.stringify(playRes));
+
+    const dragRes = await ev(`(() => {
+      const c = document.querySelector('#compare');
+      const before = c.getAttribute('aria-valuenow');
+      c.focus();
+      c.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }));
+      return { before, after: c.getAttribute('aria-valuenow'), pos: c.style.getPropertyValue('--pos') };
+    })()`);
+    ok(dragRes.before !== dragRes.after && /%$/.test(dragRes.pos), '分界线可左右拖动', JSON.stringify(dragRes));
+
+    // 最近处理：点开即可整段对比，并能返回
+    await ev(`document.querySelector('#recentList .recent-item').click()`);
+    await waitFor(`document.querySelector('#doneTitle').textContent === '上次处理的结果'`, 5000, 'recent detail title');
+    await waitFor(READY_VIDEO, 15000, 'recent compare player');
+    const recentView = await ev(`({
+      sub: document.querySelector('#doneSub').textContent,
+      againHidden: document.querySelector('#againBtn').hidden,
+      switchHidden: document.querySelector('#switchPlanBtn').hidden,
+      backHidden: document.querySelector('#recentBackBtn').hidden,
+      dur: document.querySelector('#cmpAfterVideo').duration,
+    })`);
+    ok(/tiny_smooth\.mp4/.test(recentView.sub) && recentView.againHidden && recentView.switchHidden && !recentView.backHidden,
+      '最近处理条目可点开查看对比', JSON.stringify(recentView));
+    ok(recentView.dur > 0, '最近处理对比播放器有时长', String(recentView.dur));
+    await sleep(200);
+    await shot('05-recent-compare');
+    await ev(`document.querySelector('#recentBackBtn').click()`);
+    await waitFor(`document.querySelector('.screen.loaded.is-active') !== null`, 5000, 'back to loaded from recent');
 
     // ---------- F. 换个方案 → 高清放大 ----------
     await ev(`document.querySelector('#switchPlanBtn').click()`);
@@ -301,7 +406,7 @@ async function main() {
     await ev(`document.querySelector('#startBtn').click()`);
     await waitFor(`document.querySelector('.screen.processing.is-active') !== null`, 8000, 'processing screen 2');
     await waitFor(`document.querySelector('.screen.done.is-active') !== null`, 120000, 'done screen (clarity)');
-    await waitFor(`(document.querySelector('#compareAfter').src || '').startsWith('data:image')`, 15000, 'compare images 2');
+    await waitFor(READY_VIDEO, 15000, 'compare player (clarity)');
     const done2 = await ev(`document.querySelector('#doneSub').textContent`);
     ok(/tiny_clear\.mp4/.test(done2) && /640×360/.test(done2), '放大完成页信息', done2);
     ok(/显卡加速/.test(done2), '放大也走显卡编码', done2);
@@ -362,6 +467,66 @@ async function main() {
     const probeBoth = execFileSync(FFPROBE, ['-v', 'error', '-select_streams', 'v:0',
       '-show_entries', 'stream=width,height,r_frame_rate,nb_frames', '-of', 'csv=p=0', OUT_ENHANCED]).toString().trim();
     ok(/^640,360,32\/1,16$/.test(probeBoth), '一起做产物 640×360 · 32fps · 16 帧（8 源帧 ×2）', probeBoth);
+
+    // ---------- I. 转换前先看 2 秒效果（预览） ----------
+    await ev(`document.querySelector('#switchPlanBtn').click()`);
+    await waitFor(`document.querySelector('.screen.loaded.is-active') !== null`, 5000, 'back to loaded (preview)');
+    await ev(`document.querySelector('.card[data-card="clarity"]').click()`);
+    await sleep(150);
+    await ev(`(() => { const s = document.querySelector('#clarityModel'); s.value = 'deh264'; s.dispatchEvent(new Event('change', { bubbles: true })); })()`);
+    await sleep(200);
+    const beforeTasks = taskCount();
+    const beforeRecent = await ev(`window.__TAURI__.core.invoke('recent').then((a) => a.length)`);
+    await ev(`document.querySelector('#previewBtn').click()`);
+    await waitFor(`document.querySelector('.screen.processing.is-active') !== null`, 8000, 'processing screen (preview)');
+    const pvStage = await ev(`document.querySelector('#procStage').textContent`);
+    ok(/预览/.test(pvStage), '预览处理的阶段文案', pvStage);
+    await waitFor(`document.querySelector('.screen.done.is-active') !== null`, 90000, 'done screen (preview)');
+    await waitFor(READY_VIDEO, 15000, 'compare player (preview)');
+    await sleep(250);
+    const prev = await ev(`({
+      title: document.querySelector('#doneTitle').textContent,
+      sub: document.querySelector('#doneSub').textContent,
+      previewHidden: document.querySelector('#previewActions').hidden,
+      doneHidden: document.querySelector('#doneActions').hidden,
+      recentHidden: document.querySelector('#recentSection').hidden,
+      acceptText: document.querySelector('#previewAcceptBtn').textContent,
+    })`);
+    ok(prev.title === '预览效果' && /前 2 秒/.test(prev.sub) && /160×90/.test(prev.sub) && /预览不会保存/.test(prev.sub),
+      '预览完成页文案', JSON.stringify(prev));
+    ok(!prev.previewHidden && prev.doneHidden && prev.recentHidden && /处理整段/.test(prev.acceptText),
+      '预览页显示“满意，处理整段视频”', JSON.stringify(prev));
+    const previewPath = path.join(E, 'data/preview/preview.mp4');
+    ok(fs.existsSync(previewPath), '预览文件已生成', previewPath);
+    const previewDur = Number(execFileSync(FFPROBE, ['-v', 'error', '-show_entries', 'format=duration', '-of', 'csv=p=0', previewPath]).toString().trim());
+    ok(previewDur > 0 && previewDur <= 2.1, '预览时长不超过 2 秒', String(previewDur));
+    const afterPreviewRecent = await ev(`window.__TAURI__.core.invoke('recent').then((a) => a.length)`);
+    ok(taskCount() === beforeTasks && afterPreviewRecent === beforeRecent, '预览不写入最近处理/任务记录', `tasks ${beforeTasks} -> ${taskCount()}, recent ${beforeRecent} -> ${afterPreviewRecent}`);
+    await shot('09-preview-done');
+
+    await ev(`document.querySelector('#previewAcceptBtn').click()`);
+    await waitFor(`document.querySelector('.screen.processing.is-active') !== null`, 8000, 'processing screen (accept)');
+    await waitFor(`document.querySelector('.screen.done.is-active') !== null`, 90000, 'done screen (accept)');
+    await waitFor(READY_VIDEO, 15000, 'compare player (accept)');
+    const accepted = await ev(`({
+      title: document.querySelector('#doneTitle').textContent,
+      sub: document.querySelector('#doneSub').textContent,
+      previewHidden: document.querySelector('#previewActions').hidden,
+      doneHidden: document.querySelector('#doneActions').hidden,
+      backHidden: document.querySelector('#recentBackBtn').hidden,
+    })`);
+    ok(accepted.title === '处理好了' && /tiny_clear(_\d+)?\.mp4/.test(accepted.sub) && /160×90/.test(accepted.sub)
+      && accepted.previewHidden && !accepted.doneHidden && accepted.backHidden, '预览满意后处理整段并进入完成页', JSON.stringify(accepted));
+    const afterAcceptRecent = await ev(`window.__TAURI__.core.invoke('recent').then((a) => a.length)`);
+    ok(taskCount() === beforeTasks + 1 && afterAcceptRecent >= 1, '整段处理写入任务记录', `tasks ${beforeTasks} -> ${taskCount()}, recent ${afterAcceptRecent}`);
+    const acceptName = accepted.sub.split(' · ')[0];
+    const acceptPath = path.join(E, acceptName);
+    ok(fs.existsSync(acceptPath), '整段处理输出文件存在', acceptPath);
+    const acceptProbe = execFileSync(FFPROBE, ['-v', 'error', '-select_streams', 'v:0',
+      '-show_entries', 'stream=nb_frames', '-of', 'csv=p=0', acceptPath]).toString().trim();
+    ok(/^8$/.test(acceptProbe), '整段处理输出了完整视频（8 帧）', acceptProbe);
+    await sleep(200);
+    await shot('10-accepted');
 
     console.log('console:', consoleMsgs.slice(-10));
   } finally {

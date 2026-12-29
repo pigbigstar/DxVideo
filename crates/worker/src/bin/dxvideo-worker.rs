@@ -1,12 +1,12 @@
 //! 推理 worker 可执行文件：stdin/stdout 跑帧协议，stderr 打日志。
-//! 用法：`10ve-worker`（由主程序拉起，不面向用户直接运行）。
+//! 用法：`dxvideo-worker`（由主程序拉起，不面向用户直接运行）。
 
 use std::io::{self, BufReader, BufWriter, Write};
 use std::path::Path;
 use std::time::Instant;
 
-use tenve_inference::{InterpEngine, InterpOptions, Runtime, UpscaleEngine, UpscaleOptions};
-use tenve_worker::protocol::{
+use dxvideo_inference::{InterpEngine, InterpOptions, Runtime, UpscaleEngine, UpscaleOptions};
+use dxvideo_worker::protocol::{
     decode_header, read_frame, write_frame, InitRequest, Request, Response,
 };
 

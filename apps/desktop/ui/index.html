@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>10VE</title>
+  <title>DxVideo</title>
   <link rel="stylesheet" href="app.css">
 </head>
 <body>
@@ -30,12 +30,12 @@
     <symbol id="i-zap" viewBox="0 0 24 24"><path d="M13 2 4 14h6l-1 8 9-12h-6l1-8Z"/></symbol>
   </svg>
 
-  <div class="window" role="application" aria-label="10VE 视频高清放大与补帧">
+  <div class="window" role="application" aria-label="DxVideo 视频高清放大与补帧">
 
     <header class="appbar">
       <div class="brand">
         <span class="brand-mark"><svg class="icon icon-fill" aria-hidden="true"><use href="#i-sparkle"/></svg></span>
-        <span>10VE</span>
+        <span>DxVideo</span>
       </div>
       <span class="appbar-sub">本地高清放大 · 补帧 · 不上传</span>
     </header>
@@ -146,7 +146,10 @@
           </div>
 
           <div class="start-wrap">
-            <button class="btn btn-primary btn-start" id="startBtn" type="button">开始</button>
+            <div class="start-row">
+              <button class="btn btn-secondary btn-preview" id="previewBtn" type="button" title="用当前模型先处理前 2 秒，满意了再处理整段">先看 2 秒效果</button>
+              <button class="btn btn-primary btn-start" id="startBtn" type="button">开始</button>
+            </div>
             <span class="out-summary" id="outSummary">—</span>
           </div>
         </div>
@@ -192,7 +195,7 @@
         <div class="done-head">
           <span class="done-check"><svg class="icon" aria-hidden="true"><use href="#i-check"/></svg></span>
           <div class="done-titles">
-            <h1 class="done-title">处理好了</h1>
+            <h1 class="done-title" id="doneTitle">处理好了</h1>
             <div class="done-sub" id="doneSub">—</div>
           </div>
           <button class="btn-change" id="doneChangeFileBtn" type="button">
@@ -202,8 +205,14 @@
 
         <div class="compare" id="compare" role="slider" tabindex="0" aria-label="原片与处理后对比"
              aria-valuemin="0" aria-valuemax="100" aria-valuenow="50">
-          <div class="compare-after-wrap"><img id="compareAfter" alt="处理后"></div>
-          <img class="compare-before" id="compareBefore" alt="原片">
+          <div class="compare-after-wrap">
+            <video class="compare-video" id="cmpAfterVideo" playsinline muted preload="auto"></video>
+            <img id="compareAfter" alt="处理后">
+          </div>
+          <div class="compare-before-wrap">
+            <video class="compare-video" id="cmpBeforeVideo" playsinline muted preload="auto"></video>
+            <img class="compare-before" id="compareBefore" alt="原片">
+          </div>
           <div class="compare-loading" id="compareLoading">正在生成对比画面…</div>
           <span class="compare-divider" aria-hidden="true"></span>
           <span class="compare-tag left" id="tagBefore">原片</span>
@@ -211,7 +220,26 @@
           <span class="compare-handle" aria-hidden="true"><svg class="icon"><use href="#i-compare"/></svg></span>
         </div>
 
-        <div class="done-actions">
+        <div class="cmp-bar" id="cmpBar" hidden>
+          <button class="cmp-btn" id="cmpPrevBtn" type="button" title="上一帧" aria-label="上一帧">‹</button>
+          <button class="cmp-btn cmp-play" id="cmpPlayBtn" type="button" title="播放" aria-label="播放">
+            <svg class="icon" aria-hidden="true"><use href="#i-play"/></svg>
+          </button>
+          <button class="cmp-btn" id="cmpNextBtn" type="button" title="下一帧" aria-label="下一帧">›</button>
+          <input class="cmp-seek" id="cmpSeek" type="range" min="0" max="1000" step="1" value="0" aria-label="视频时间轴">
+          <span class="cmp-time" id="cmpTime">00:00 / 00:00</span>
+        </div>
+
+        <div class="done-preview-actions" id="previewActions" hidden>
+          <button class="btn btn-primary btn-compact" id="previewAcceptBtn" type="button">
+            <svg class="icon" aria-hidden="true"><use href="#i-sparkle"/></svg>满意，处理整段视频
+          </button>
+          <button class="btn btn-secondary" id="previewBackBtn" type="button">
+            <svg class="icon" aria-hidden="true"><use href="#i-arrow-left"/></svg>返回调整
+          </button>
+        </div>
+
+        <div class="done-actions" id="doneActions">
           <button class="btn btn-primary btn-compact" id="openFolderBtn" type="button">
             <svg class="icon" aria-hidden="true"><use href="#i-folder"/></svg>打开所在文件夹
           </button>
@@ -220,6 +248,9 @@
           </button>
           <button class="btn btn-secondary" id="switchPlanBtn" type="button">
             <svg class="icon" aria-hidden="true"><use href="#i-swap"/></svg>换个方案
+          </button>
+          <button class="btn btn-secondary" id="recentBackBtn" type="button" hidden>
+            <svg class="icon" aria-hidden="true"><use href="#i-arrow-left"/></svg>返回
           </button>
         </div>
 

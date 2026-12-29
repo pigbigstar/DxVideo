@@ -63,7 +63,7 @@ GMFSS / IFRNet / AnimeSR / TSPAN / GIMM：PyTorch 专属实现、ONNX 导出链�
 | RIFE 4.26 | HF `lopi999/rife_v4.26`（`IFNet_HDv3.py` + `flownet.pkl`，pkl sha256 `45c7f741…6f53f`）；**发布前换官方 `hzwer/Practical-RIFE` 来源** | `rife/rife426.onnx`，22,786,858 字节，sha256 `577beda35445a576307747adad0a8965d28ac6bd6f56b8202ee3f5124eb31088` | 1280×768 29.0ms/帧；vs PyTorch PSNR 100.28dB；要求 H/W 为 64 倍数 |
 
 > 两条经验：ESRGAN 先转 fp16 再上 DirectML（速度 +58%）；RIFE 动态 warp 需要 `scripts/poc/rife_warp.py` 重写（原版 `warplayer` 会把尺寸固化），管线对边缘复制 pad 后裁回。
-> 导入命令：`10ve-cli models import <模型id> <onnx文件>`（校验 sha256 后原子落盘）。
+> 导入命令：`dxvideo-cli models import <模型id> <onnx文件>`（校验 sha256 后原子落盘）。
 
 ## 6. 待办（P2 界面成型后、P4 打包前）
 
@@ -72,3 +72,40 @@ GMFSS / IFRNet / AnimeSR / TSPAN / GIMM：PyTorch 专属实现、ONNX 导出链�
 - [ ] 发布前复核许可：`animejanai-v3-sharp-2x` 为 CC BY-NC-SA 4.0（非商用、署名、同许可）；`openproteus-2x` 作者发布页未声明许可，需确认或替换后再公开分发
 - [ ] 为已验证模型准备公开下载地址（`download_url`），让 `models fetch` 与界面引导下载可用
 - [ ] 发布前逐项复核 license 字段；无法确认许可的模型不随发行版下载
+
+## 7. 许可复查与替换建议（2026-12-29，待用户确认，**尚未执行**）
+
+用户要求内置模型“完全开源、不需要再跟作者逐一复核”。以下为当前 9 个模型的许可复查结论与建议替换清单；本版 v0.3 仍使用现有 9 个模型（仅补 `orig_name` 显示原模型名），待确认后再换。
+
+### 7.1 现状
+
+| 模型 | 许可 | 能否直接再分发（含商用） | 说明 |
+|---|---|---|---|
+| `realesrgan-x4plus`、`esrgan-x4plus-anime` | BSD-3-Clause | 可以 | 权重随官方 xinntao/Real-ESRGAN 仓库发布，保留版权声明即可；**不需要**“发布前复核” |
+| `span-4x-nomos8k`、`deh264` | CC BY 4.0 | 可以（只需署名） | Phips 发布页明确标注 |
+| `drunet` | MIT（DPIR）/ BSD-3（deepinv） | 可以 | 作者 cszn / deepinv 明确 |
+| `rife-4.26`、`rife-4.22-lite` | MIT（Practical-RIFE 仓库原文：模型下载链接与项目同为 MIT） | 可以 | 建议改从官方 `hzwer/Practical-RIFE` 重新下载权重并核对 sha256，去掉第三方镜像来源 |
+| `openproteus-2x` | 作者发布页未声明 | **不确定** | 无法确认即不应随公开发行版分发 |
+| `animejanai-v3-sharp-2x` | CC BY-NC-SA 4.0 | **不可商用** | 非商业条款，自用可以，公开分发/商用不行 |
+
+### 7.2 建议替换（替换后全部可商用、无需联系作者）
+
+| 替换对象 | 推荐模型 | 许可 | 备注 |
+|---|---|---|---|
+| `openproteus-2x`（实拍高画质 2×） | `2x-NomosUni_span_multijpg`（Phips，SPAN 2×，2023-12） | CC BY 4.0 | 同为 Phips 的 CC BY 4.0 系列，可直接替换角色；需导出 ONNX fp16、哈希与实测 |
+| `animejanai-v3-sharp-2x`（动漫锐利 2×） | `2x-ModernSpanimationV1`（TNTwise，SPAN 2×，2024-04，面向现代动漫视频） | MIT | 动漫 2×、MIT 可商用；需导出 ONNX fp16、哈希与实测 |
+| `rife-4.26`、`rife-4.22-lite` 来源 | 官方 `hzwer/Practical-RIFE` 发布的权重 | MIT | 仅更换下载来源并核对 sha256，模型行为不变 |
+
+替换后许可构成：BSD-3 ×2、CC BY 4.0 ×3、MIT ×4 —— 全部允许再分发与商用（CC BY 4.0 在 NOTICE 中署名即可），不再需要逐一联系作者确认。
+
+### 7.3 其他候选（均 CC BY 4.0，Phips）
+
+- `2xHFA2kSPAN`、`2xHFA2kAVCOmniSR`、`2xHFA2kAVCSRFormer_light`、`2xHFA2kShallowESRGAN`：可作备选。
+- **不可用（非商用 NC）**：`2x-AnimeUp`、`2x-AniScale`、`Ani4K v2`、`2x-AnimeSharpV4`。
+
+### 7.4 确认后要做的事
+
+1. 下载/导出新权重为 ONNX（fp16 优先），数值对照并记录 sha256 到本文件第 5 节与 `NOTICE`。
+2. 更新 `models/catalog.json`（id、file、sha256、license、source、orig_name），同步 `NOTICE` 与 `README`/`packaging/README.txt` 的模型列表。
+3. 更新 e2e 的模型 id / 输出尺寸断言与预设推荐规则，重跑工作区测试、e2e（开发布局 + 绿色版）、重打绿色版。
+4. 若用户不想换：保留现状，但公开分发前需就 `openproteus-2x` 联系作者确认许可、并将 `animejanai-v3-sharp-2x` 限定为自用（勿公开分发）。

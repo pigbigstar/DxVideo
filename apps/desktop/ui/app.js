@@ -1,5 +1,5 @@
 /* ============================================================
-   10VE · 桌面应用前端（Tauri 2，纯静态页，无打包步骤）
+   DxVideo · 桌面应用前端（Tauri 2，纯静态页，无打包步骤）
    与 prototype/ 的界面稿一致，接真实引擎命令与事件。
    ============================================================ */
 (() => {
@@ -11,7 +11,7 @@
   const tauri = window.__TAURI__;
   if (!tauri) {
     const t = document.getElementById('dropTitle');
-    if (t) t.textContent = '请通过 10VE 桌面应用打开';
+    if (t) t.textContent = '请通过 DxVideo 桌面应用打开';
     return;
   }
   const { invoke } = tauri.core;
@@ -69,6 +69,8 @@
     lastProgress: null,
     lastRun: null,
     currentOutput: '',
+    previewing: false,
+    previewMode: false,
   };
 
   /* ---------- DOM ---------- */
@@ -100,9 +102,24 @@
   const compareLoading = $('#compareLoading');
   const tagBefore = $('#tagBefore');
   const tagAfter = $('#tagAfter');
+  const cmpBeforeVideo = $('#cmpBeforeVideo');
+  const cmpAfterVideo = $('#cmpAfterVideo');
+  const cmpBar = $('#cmpBar');
+  const cmpPrevBtn = $('#cmpPrevBtn');
+  const cmpNextBtn = $('#cmpNextBtn');
+  const cmpPlayBtn = $('#cmpPlayBtn');
+  const cmpSeek = $('#cmpSeek');
+  const cmpTime = $('#cmpTime');
+  const doneTitle = $('#doneTitle');
+  const previewActions = $('#previewActions');
+  const previewAcceptBtn = $('#previewAcceptBtn');
+  const previewBackBtn = $('#previewBackBtn');
+  const doneActions = $('#doneActions');
+  const previewBtn = $('#previewBtn');
   const openFolderBtn = $('#openFolderBtn');
   const againBtn = $('#againBtn');
   const switchPlanBtn = $('#switchPlanBtn');
+  const recentBackBtn = $('#recentBackBtn');
   const recentSection = $('#recentSection');
   const recentList = $('#recentList');
   const gearBtn = $('#gearBtn');
@@ -254,7 +271,7 @@
 
   function initTheme() {
     let saved = '';
-    try { saved = localStorage.getItem('10ve-theme') || ''; } catch (_) { /* noop */ }
+    try { saved = localStorage.getItem('dxvideo-theme') || localStorage.getItem('10ve-theme') || ''; } catch (_) { /* noop */ }
     if (!saved) {
       saved = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
     }
@@ -263,13 +280,17 @@
 
   function setTheme(t) {
     applyTheme(t);
-    try { localStorage.setItem('10ve-theme', t); } catch (_) { /* noop */ }
+    try { localStorage.setItem('dxvideo-theme', t); } catch (_) { /* noop */ }
   }
 
   /* ---------- 屏幕切换 ---------- */
   function setScreen(name) {
     app.screen = name;
     if (name !== 'loaded') showPresetSave(false);
+    if (name !== 'done') {
+      app.previewMode = false;
+      closeCompare();
+    }
     screens.forEach((s) => s.classList.toggle('is-active', s.dataset.screen === name));
     if (name === 'loaded') renderLoaded();
     if (name === 'done' && app.lastRun) renderDone(app.lastRun);
@@ -361,7 +382,10 @@
     if (miss.includes('放大')) el.upscaleHint.textContent = '缺少放大模型文件';
     if (miss.includes('补帧')) el.interpHint.textContent = '缺少补帧模型文件';
     startBtn.disabled = miss.length > 0;
-    startBtn.title = miss.length ? '模型文件还没放好：点右下角齿轮 → 模型文件' : '';
+    previewBtn.disabled = miss.length > 0;
+    const missTitle = miss.length ? '模型文件还没放好：点右下角齿轮 → 模型文件' : '';
+    startBtn.title = missTitle;
+    previewBtn.title = miss.length ? missTitle : '用当前模型先处理前 2 秒，满意了再处理整段';
   }
 
   function renderSheet() {
@@ -543,7 +567,7 @@
     progressFill.style.width = '0%';
     progressTrack.setAttribute('aria-valuenow', '0');
     procPct.textContent = '0%';
-    procStage.textContent = '正在准备…';
+    procStage.textContent = app.previewing ? '正在生成预览…' : '正在准备…';
     procEta.textContent = '正在读取视频信息…';
     procScreen.classList.remove('is-paused');
     pauseBtn.disabled = false;
@@ -584,7 +608,8 @@
     } else if (paused) {
       procStage.textContent = '已暂停';
     } else {
-      procStage.textContent = STAGE_LABEL[p.stage] || CARD_STAGE[app.cfg.card] || '正在处理…';
+      const baseStage = STAGE_LABEL[p.stage] || CARD_STAGE[app.cfg.card] || '正在处理…';
+      procStage.textContent = (app.previewing ? '预览 · ' : '') + baseStage;
     }
     procScreen.classList.toggle('is-paused', paused);
 
@@ -618,7 +643,8 @@
     refreshPreview(p);
   }
 
-  async function startProcessing() {
+  async function startProcessing(preview) {
+    const isPreview = preview === true;
     if (!app.file || app.running) return;
     const miss = missingModels();
     if (miss.length) {
@@ -630,6 +656,8 @@
     app.running = true;
     app.paused = false;
     app.cancelling = false;
+    app.previewing = isPreview;
+    app.previewMode = false;
     app.lastProgress = null;
     app.lastRun = null;
     resetProcUI();
@@ -645,11 +673,14 @@
           speed: app.cfg.speed,
           outputDir: app.cfg.outDir || null,
           presetId: app.cfg.presetId && app.cfg.presetId.startsWith('user-') ? app.cfg.presetId : null,
+          preview: isPreview,
+          durationSecs: isPreview ? PREVIEW_SECS : null,
         },
       });
       app.currentOutput = res.outputPath;
     } catch (e) {
       app.running = false;
+      app.previewing = false;
       setScreen('loaded');
       toast(String(e), 4200);
     }
@@ -684,38 +715,35 @@
     }
   }
 
-  /* ---------- 完成页 ---------- */
+  /* ---------- 完成页：整段视频对比播放器 ---------- */
+  const PREVIEW_SECS = 2;
+  const convertFileSrc = (p) => {
+    const core = window.__TAURI__ && window.__TAURI__.core;
+    return core && core.convertFileSrc ? core.convertFileSrc(p) : p;
+  };
+
+  function fmtClock(sec, totalSec) {
+    const v = Math.max(0, sec || 0);
+    const s = Math.floor(v);
+    const m = Math.floor(s / 60);
+    const r = s % 60;
+    const h = Math.floor(m / 60);
+    if (h > 0) return `${h}:${String(m % 60).padStart(2, '0')}:${String(r).padStart(2, '0')}`;
+    const mmss = `${String(m).padStart(2, '0')}:${String(r).padStart(2, '0')}`;
+    // 很短的片段（<10 秒）显示到十分之一秒，逐帧对比时才看得出位置
+    if (totalSec > 0 && totalSec < 10) {
+      const tenth = Math.min(9, Math.floor((v - s) * 10 + 1e-6));
+      return `${mmss}.${tenth}`;
+    }
+    return mmss;
+  }
+
   function renderDone(run) {
     if (!run) return;
     const meta = `${run.outputWidth}×${run.outputHeight} · ${fmtFps(run.outputFps)} 帧`;
     doneSub.textContent = `${run.outputName} · ${meta} · 用时 ${fmtDuration(run.elapsedSecs)}${run.hardwareEncode ? ' · 显卡加速' : ''}`;
     doneSub.title = run.videoEncoderLabel || '';
     setComparePos(0.5);
-  }
-
-  function chooseCompareTime() {
-    const f = app.file;
-    if (!f) return 0;
-    return f.durationSecs > 2 ? 1 : 0;
-  }
-
-  async function loadCompare(run) {
-    if (!app.file || !run) return;
-    compareBefore.removeAttribute('src');
-    compareAfter.removeAttribute('src');
-    compareLoading.classList.remove('is-hidden');
-    try {
-      const imgs = await invoke('compare_images', {
-        input: app.file.path,
-        output: run.outputPath,
-        time: chooseCompareTime(),
-      });
-      compareBefore.src = imgs.before;
-      compareAfter.src = imgs.after;
-    } catch (e) {
-      console.warn('compare images failed:', e);
-    }
-    compareLoading.classList.add('is-hidden');
   }
 
   let comparePos = 0.5;
@@ -725,6 +753,282 @@
     compare.setAttribute('aria-valuenow', String(Math.round(comparePos * 100)));
     tagBefore.style.opacity = comparePos < 0.16 ? '0' : '1';
     tagAfter.style.opacity = comparePos > 0.84 ? '0' : '1';
+  }
+
+  /* 播放器状态：video = 两个 <video> 同步播放；frames = 解码失败时回退逐帧抽图 */
+  const player = {
+    token: 0,
+    mode: 'idle',
+    opts: null,
+    duration: 0,
+    fps: 30,
+    time: 0,
+    playing: false,
+    raf: 0,
+    frameTimer: 0,
+    firstFrameDone: false,
+  };
+
+  function renderPlayerTime(t) {
+    const dur = player.duration || 0;
+    player.time = Math.max(0, Math.min(dur, t));
+    cmpSeek.value = dur > 0 ? String(Math.round((player.time / dur) * 1000)) : '0';
+    cmpTime.textContent = `${fmtClock(player.time, dur)} / ${fmtClock(dur, dur)}`;
+  }
+
+  function updatePlayBtn() {
+    cmpPlayBtn.innerHTML = player.playing
+      ? '<svg class="icon" aria-hidden="true"><use href="#i-pause"/></svg>'
+      : '<svg class="icon" aria-hidden="true"><use href="#i-play"/></svg>';
+    cmpPlayBtn.title = player.playing ? '暂停' : '播放';
+  }
+
+  function stopVideos() {
+    for (const v of [cmpBeforeVideo, cmpAfterVideo]) {
+      try { v.pause(); } catch (_) { /* noop */ }
+      v.removeAttribute('src');
+      try { v.load(); } catch (_) { /* noop */ }
+    }
+  }
+
+  function pausePlayback() {
+    player.playing = false;
+    cancelAnimationFrame(player.raf);
+    try { cmpAfterVideo.pause(); cmpBeforeVideo.pause(); } catch (_) { /* noop */ }
+    updatePlayBtn();
+  }
+
+  function waitVideoReady(video, url, timeoutMs = 3500) {
+    return new Promise((resolve, reject) => {
+      let done = false;
+      const finish = (err) => {
+        if (done) return;
+        done = true;
+        clearTimeout(timer);
+        video.removeEventListener('loadeddata', onOk);
+        video.removeEventListener('error', onErr);
+        if (err) reject(err);
+        else resolve();
+      };
+      const onOk = () => finish(null);
+      const onErr = () => finish(new Error('video decode failed'));
+      const timer = setTimeout(() => finish(new Error('video load timeout')), timeoutMs);
+      video.addEventListener('loadeddata', onOk);
+      video.addEventListener('error', onErr);
+      video.muted = true;
+      try { video.load(); } catch (_) { /* noop */ }
+      video.src = url;
+    });
+  }
+
+  async function setupVideoCompare(opts) {
+    const stamp = Date.now();
+    await Promise.all([
+      waitVideoReady(cmpBeforeVideo, `${convertFileSrc(opts.input)}?t=${stamp}`),
+      waitVideoReady(cmpAfterVideo, `${convertFileSrc(opts.output)}?t=${stamp}`),
+    ]);
+    const durs = [cmpBeforeVideo.duration, cmpAfterVideo.duration]
+      .filter((d) => Number.isFinite(d) && d > 0);
+    if (!durs.length) throw new Error('no duration');
+    player.duration = Math.min(...durs);
+  }
+
+  async function frameCompareAt(opts, t, token) {
+    if (!player.firstFrameDone) {
+      compareLoading.classList.remove('is-hidden');
+      compareLoading.textContent = '正在生成对比画面…';
+    }
+    try {
+      const imgs = await invoke('compare_images', { input: opts.input, output: opts.output, time: t });
+      if (token !== player.token) return;
+      compareBefore.src = imgs.before;
+      compareAfter.src = imgs.after;
+      player.firstFrameDone = true;
+    } catch (e) {
+      if (token === player.token) {
+        compareLoading.textContent = '这个位置取不到画面';
+        compareLoading.classList.remove('is-hidden');
+      }
+      return;
+    }
+    if (token === player.token) compareLoading.classList.add('is-hidden');
+  }
+
+  function scheduleFrameCompare(t) {
+    clearTimeout(player.frameTimer);
+    const opts = player.opts;
+    const token = player.token;
+    if (!opts) return;
+    player.frameTimer = setTimeout(() => { frameCompareAt(opts, t, token); }, 120);
+  }
+
+  function seekTo(t, silent) {
+    const dur = player.duration || 0;
+    const tt = Math.max(0, Math.min(dur, t));
+    if (player.mode === 'video') {
+      try { cmpBeforeVideo.currentTime = tt; } catch (_) { /* noop */ }
+      try { cmpAfterVideo.currentTime = tt; } catch (_) { /* noop */ }
+    }
+    renderPlayerTime(tt);
+    if (player.mode === 'frames' && !silent) scheduleFrameCompare(tt);
+  }
+
+  function stepFrame(dir) {
+    if (player.mode !== 'video' && player.mode !== 'frames') return;
+    if (player.playing) pausePlayback();
+    const step = 1 / (player.fps || 30);
+    seekTo(player.time + dir * step, false);
+  }
+
+  function togglePlay() {
+    if (player.mode !== 'video') return;
+    if (player.playing) { pausePlayback(); return; }
+    if (player.time >= player.duration - 0.03) seekTo(0, true);
+    player.playing = true;
+    updatePlayBtn();
+    try { cmpBeforeVideo.currentTime = player.time; cmpAfterVideo.currentTime = player.time; } catch (_) { /* noop */ }
+    const p1 = cmpAfterVideo.play();
+    const p2 = cmpBeforeVideo.play();
+    if (p1 && p1.catch) p1.catch(() => {});
+    if (p2 && p2.catch) p2.catch(() => {});
+    const loop = () => {
+      if (!player.playing || player.mode !== 'video') return;
+      const t = cmpAfterVideo.currentTime || 0;
+      if (Math.abs((cmpBeforeVideo.currentTime || 0) - t) > 0.06) {
+        try { cmpBeforeVideo.currentTime = t; } catch (_) { /* noop */ }
+      }
+      renderPlayerTime(t);
+      if (cmpAfterVideo.ended || t >= player.duration - 0.005) {
+        player.playing = false;
+        updatePlayBtn();
+        return;
+      }
+      player.raf = requestAnimationFrame(loop);
+    };
+    player.raf = requestAnimationFrame(loop);
+  }
+
+  async function openCompare(opts) {
+    const token = ++player.token;
+    cancelAnimationFrame(player.raf);
+    clearTimeout(player.frameTimer);
+    stopVideos();
+    player.mode = 'idle';
+    player.playing = false;
+    player.firstFrameDone = false;
+    player.opts = opts;
+    player.duration = opts.duration || 0;
+    player.fps = opts.fps || opts.inputFps || 30;
+    player.time = 0;
+    compare.classList.remove('is-frames');
+    compareBefore.removeAttribute('src');
+    compareAfter.removeAttribute('src');
+    compareLoading.textContent = '正在准备对比画面…';
+    compareLoading.classList.remove('is-hidden');
+    cmpBar.hidden = true;
+    cmpPlayBtn.disabled = false;
+    cmpPlayBtn.title = '播放';
+    cmpSeek.disabled = false;
+    updatePlayBtn();
+    setComparePos(0.5);
+    renderPlayerTime(0);
+
+    try {
+      await setupVideoCompare(opts);
+      if (token !== player.token) return;
+      player.mode = 'video';
+      player.fps = opts.fps || opts.inputFps || 30;
+      cmpBar.hidden = false;
+      compareLoading.classList.add('is-hidden');
+      const start = Math.min(opts.time || 0, Math.max(0, player.duration - 0.02));
+      seekTo(start, true);
+      return;
+    } catch (e) {
+      if (token !== player.token) return;
+      console.warn('直接播放对比失败，回退逐帧抽取：', e);
+    }
+    if (token !== player.token) return;
+    player.mode = 'frames';
+    player.fps = opts.inputFps || 30;
+    compare.classList.add('is-frames');
+    cmpBar.hidden = false;
+    cmpPlayBtn.disabled = true;
+    cmpPlayBtn.title = '这个视频格式无法在界面里直接播放，已改为拖动时间轴逐帧对比';
+    renderPlayerTime(opts.time || 0);
+    await frameCompareAt(opts, opts.time || 0, token);
+  }
+
+  function closeCompare() {
+    player.token++;
+    cancelAnimationFrame(player.raf);
+    clearTimeout(player.frameTimer);
+    stopVideos();
+    player.mode = 'idle';
+    player.playing = false;
+    player.opts = null;
+    player.duration = 0;
+    player.time = 0;
+    cmpBar.hidden = true;
+    compare.classList.remove('is-frames');
+    compareBefore.removeAttribute('src');
+    compareAfter.removeAttribute('src');
+    compareLoading.classList.remove('is-hidden');
+    compareLoading.textContent = '正在生成对比画面…';
+    cmpPlayBtn.disabled = false;
+    cmpSeek.disabled = false;
+    updatePlayBtn();
+  }
+
+  function showDone(run, isPreview) {
+    app.lastRun = run;
+    app.previewMode = !!isPreview;
+    setScreen('done');
+    if (isPreview) {
+      doneTitle.textContent = '预览效果';
+      doneSub.textContent = `前 ${PREVIEW_SECS} 秒 · ${run.outputWidth}×${run.outputHeight} · ${fmtFps(run.outputFps)} 帧 · 预览不会保存`;
+      doneSub.title = '';
+      previewActions.hidden = false;
+      doneActions.hidden = true;
+      recentSection.hidden = true;
+    } else {
+      doneTitle.textContent = '处理好了';
+      previewActions.hidden = true;
+      doneActions.hidden = false;
+      againBtn.hidden = false;
+      switchPlanBtn.hidden = false;
+      recentBackBtn.hidden = true;
+    }
+    openCompare({
+      input: app.file.path,
+      output: run.outputPath,
+      fps: run.outputFps,
+      duration: app.file.durationSecs || 0,
+      inputFps: app.file.fps || 30,
+      time: 0,
+    });
+  }
+
+  function showRecentDone(it) {
+    app.lastRun = null;
+    app.previewMode = false;
+    app.currentOutput = it.outputPath;
+    setScreen('done');
+    doneTitle.textContent = '上次处理的结果';
+    doneSub.textContent = `${it.outputName} · 来自 ${it.inputName} · ${formatRelative(it.updatedAt)}`;
+    doneSub.title = '';
+    previewActions.hidden = true;
+    doneActions.hidden = false;
+    againBtn.hidden = true;
+    switchPlanBtn.hidden = true;
+    recentBackBtn.hidden = false;
+    openCompare({
+      input: it.inputPath,
+      output: it.outputPath,
+      fps: 0,
+      duration: 0,
+      inputFps: 30,
+      time: 0,
+    });
   }
 
   async function refreshRecent() {
@@ -742,14 +1046,14 @@
       recentSection.hidden = true;
       return;
     }
-    recentSection.hidden = false;
+    recentSection.hidden = app.previewMode;
     items.slice(0, 3).forEach((it) => {
       const btn = document.createElement('button');
       btn.type = 'button';
       btn.className = 'recent-item';
       btn.innerHTML = '<span class="recent-thumb"></span>'
         + '<span class="recent-text"><span class="recent-name"></span><span class="recent-meta"></span></span>'
-        + '<span class="recent-side">已完成<svg class="icon" aria-hidden="true"><use href="#i-folder"/></svg></span>';
+        + '<span class="recent-side">已完成</span>';
       const thumb = btn.querySelector('.recent-thumb');
       if (it.thumb) {
         const img = document.createElement('img');
@@ -762,9 +1066,18 @@
       }
       btn.querySelector('.recent-name').textContent = it.outputName;
       btn.querySelector('.recent-meta').textContent = `来自 ${it.inputName} · ${formatRelative(it.updatedAt)}`;
-      btn.addEventListener('click', () => {
-        invoke('open_in_folder', { path: it.outputPath }).catch((e) => toast(String(e)));
+      btn.title = '点开对比原片与处理后';
+      btn.addEventListener('click', () => showRecentDone(it));
+      const go = document.createElement('button');
+      go.type = 'button';
+      go.className = 'recent-go';
+      go.title = '打开所在文件夹';
+      go.innerHTML = '<svg class="icon" aria-hidden="true"><use href="#i-folder"/></svg>打开';
+      go.addEventListener('click', (e) => {
+        e.stopPropagation();
+        invoke('open_in_folder', { path: it.outputPath }).catch((err) => toast(String(err)));
       });
+      btn.appendChild(go);
       recentList.appendChild(btn);
     });
   }
@@ -776,30 +1089,33 @@
       app.lastProgress = e.payload;
       updateProcUI(e.payload);
     });
-    await listen('run-done', async (e) => {
+    await listen('run-done', (e) => {
       const run = e.payload;
+      const wasPreview = app.previewing;
       app.running = false;
       app.paused = false;
       app.cancelling = false;
-      app.lastRun = run;
+      app.previewing = false;
       app.currentOutput = run.outputPath;
-      setScreen('done');
-      await loadCompare(run);
-      refreshRecent();
+      showDone(run, wasPreview);
+      if (!wasPreview) refreshRecent();
     });
     await listen('run-error', (e) => {
       app.running = false;
       app.paused = false;
       app.cancelling = false;
+      app.previewing = false;
       setScreen('loaded');
       toast((e.payload && e.payload.message) || '这个视频处理失败了，换个方案试试。', 4200);
     });
     await listen('run-cancelled', () => {
+      const wasPreview = app.previewing;
       app.running = false;
       app.paused = false;
       app.cancelling = false;
+      app.previewing = false;
       setScreen('loaded');
-      toast('已取消，没有生成文件。');
+      toast(wasPreview ? '已取消预览。' : '已取消，没有生成文件。');
     });
   }
 
@@ -835,17 +1151,24 @@
     const up = models.filter((m) => m.kind === 'upscale' && m.ready);
     const ip = models.filter((m) => m.kind === 'interp' && m.ready);
 
+    const label = (m, labels) => {
+      const zh = labels[m.id] || m.name;
+      return m.origName ? `${zh}（${m.origName}）` : zh;
+    };
     el.clarityModel.innerHTML = '<option value="auto">自动（按画面推荐）</option>'
-      + up.map((m) => `<option value="${escapeHtml(m.id)}">${escapeHtml(UPSCALE_LABELS[m.id] || m.name)}</option>`).join('');
+      + up.map((m) => `<option value="${escapeHtml(m.id)}">${escapeHtml(label(m, UPSCALE_LABELS))}</option>`).join('');
     el.interpModel.innerHTML = '<option value="auto">自动（推荐）</option>'
-      + ip.map((m) => `<option value="${escapeHtml(m.id)}">${escapeHtml(INTERP_LABELS[m.id] || m.name)}</option>`).join('');
+      + ip.map((m) => `<option value="${escapeHtml(m.id)}">${escapeHtml(label(m, INTERP_LABELS))}</option>`).join('');
   }
 
   function bindEvents() {
     dropzone.addEventListener('click', pickVideo);
     changeFileBtn.addEventListener('click', () => setScreen('empty'));
     doneChangeFileBtn.addEventListener('click', () => setScreen('empty'));
-    startBtn.addEventListener('click', startProcessing);
+    startBtn.addEventListener('click', () => startProcessing());
+    previewBtn.addEventListener('click', () => startProcessing(true));
+    previewAcceptBtn.addEventListener('click', () => startProcessing());
+    previewBackBtn.addEventListener('click', () => setScreen('loaded'));
     pauseBtn.addEventListener('click', onPauseClick);
     cancelBtn.addEventListener('click', onCancelClick);
 
@@ -946,8 +1269,28 @@
       if (path) invoke('open_in_folder', { path }).catch((e) => toast(String(e)));
       else toast('还没有生成文件。');
     });
-    againBtn.addEventListener('click', startProcessing);
+    againBtn.addEventListener('click', () => startProcessing());
     switchPlanBtn.addEventListener('click', () => setScreen('loaded'));
+    recentBackBtn.addEventListener('click', () => setScreen('loaded'));
+
+    // 对比播放器：播放 / 逐帧 / 时间轴
+    cmpPlayBtn.addEventListener('click', togglePlay);
+    cmpPrevBtn.addEventListener('click', () => stepFrame(-1));
+    cmpNextBtn.addEventListener('click', () => stepFrame(1));
+    cmpSeek.addEventListener('input', () => {
+      if (player.playing) pausePlayback();
+      const dur = player.duration || 0;
+      seekTo((parseInt(cmpSeek.value, 10) / 1000) * dur, false);
+    });
+    // 空格键在完成页切换播放
+    document.addEventListener('keydown', (e) => {
+      if (app.screen === 'done' && e.key === ' ' && !app.sheetOpen
+          && !(e.target instanceof HTMLInputElement) && !(e.target instanceof HTMLButtonElement)
+          && !(e.target instanceof HTMLSelectElement)) {
+        e.preventDefault();
+        togglePlay();
+      }
+    });
 
     // 对比滑块（Pointer Events + 键盘）
     let dragId = null;

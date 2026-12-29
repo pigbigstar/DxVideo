@@ -1,4 +1,4 @@
-//! 10VE 命令行（P1 交付物）：不做界面，先把核心能力完整跑通、可验证。
+//! DxVideo 命令行（P1 交付物）：不做界面，先把核心能力完整跑通、可验证。
 //!
 //! 命令：probe / run / presets list / models list|import|fetch / doctor
 
@@ -9,17 +9,17 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::OnceLock;
 use std::time::Duration;
 
-use serde::Serialize;
-use tenve_core::{
+use dxvideo_core::{
     builtin_presets, paths, preset_for_card, recommend, suggest_upscale_model, AudioMode, Card,
     Catalog, ContentHint, MediaInfo, Preset, PresetStore, Recommendation, Settings,
 };
-use tenve_engine::{
+use dxvideo_engine::{
     encoder_display_zh, probe, resolve_output_path, resolve_video_encoder, run_pipeline, Control,
     EngineError, InterpModelConfig, PipelineJob, Progress, RunPaths, RunSummary, Stage,
     UpscaleModelConfig,
 };
-use tenve_inference::{download_model, ensure_model, import_model, model_status, ModelFileState};
+use dxvideo_inference::{download_model, ensure_model, import_model, model_status, ModelFileState};
+use serde::Serialize;
 
 static CTRL_CONTROL: OnceLock<Control> = OnceLock::new();
 static CANCEL_SENT: AtomicBool = AtomicBool::new(false);
@@ -61,6 +61,7 @@ impl Fail {
 }
 
 fn main() {
+    paths::migrate_legacy_data();
     install_signal_handler();
     let code = real_main();
     std::process::exit(code);
@@ -97,7 +98,7 @@ fn real_main() -> i32 {
         "models" => cmd_models(rest, &settings),
         "doctor" => cmd_doctor(rest, &settings),
         "-V" | "--version" | "version" => {
-            println!("10ve-cli {}", env!("CARGO_PKG_VERSION"));
+            println!("dxvideo-cli {}", env!("CARGO_PKG_VERSION"));
             Ok(())
         }
         other => Err(Fail::Usage(format!(
@@ -112,9 +113,9 @@ fn real_main() -> i32 {
 
 fn print_help() {
     println!(
-        "10VE — 本地高清放大 / 补帧（命令行版）
+        "DxVideo — 本地高清放大 / 补帧（命令行版）
 
-用法：10ve-cli <命令> [参数]
+用法：dxvideo-cli <命令> [参数]
 
 命令：
   probe <视频>                     读取视频信息
@@ -145,9 +146,9 @@ run 常用选项：
 
 通用选项（多数命令可用）：
   --ffmpeg <路径>  --ffprobe <路径>  --runtime <onnxruntime.dll 路径>
-  --models-dir <目录>  --worker <10ve-worker 路径>  --device <GPU 序号>
+  --models-dir <目录>  --worker <dxvideo-worker 路径>  --device <GPU 序号>
 
-环境变量：10VE_FFMPEG / 10VE_FFPROBE / 10VE_ORT_DLL / 10VE_MODELS_DIR / 10VE_WORKER / 10VE_DATA_DIR"
+环境变量：DXVIDEO_FFMPEG / DXVIDEO_FFPROBE / DXVIDEO_ORT_DLL / DXVIDEO_MODELS_DIR / DXVIDEO_WORKER / DXVIDEO_DATA_DIR"
     );
 }
 
@@ -213,7 +214,7 @@ fn resolve_ffmpeg(o: &SharedOpts, s: &Settings) -> PathBuf {
     PathBuf::from(
         o.ffmpeg
             .clone()
-            .or_else(|| env_nonempty("10VE_FFMPEG"))
+            .or_else(|| env_nonempty("DXVIDEO_FFMPEG"))
             .or_else(|| s.ffmpeg_path.clone())
             .unwrap_or_else(|| "ffmpeg".into()),
     )
@@ -223,7 +224,7 @@ fn resolve_ffprobe(o: &SharedOpts, s: &Settings) -> PathBuf {
     PathBuf::from(
         o.ffprobe
             .clone()
-            .or_else(|| env_nonempty("10VE_FFPROBE"))
+            .or_else(|| env_nonempty("DXVIDEO_FFPROBE"))
             .or_else(|| s.ffprobe_path.clone())
             .unwrap_or_else(|| "ffprobe".into()),
     )
@@ -233,7 +234,7 @@ fn resolve_models_dir(o: &SharedOpts, s: &Settings) -> PathBuf {
     PathBuf::from(
         o.models_dir
             .clone()
-            .or_else(|| env_nonempty("10VE_MODELS_DIR"))
+            .or_else(|| env_nonempty("DXVIDEO_MODELS_DIR"))
             .or_else(|| s.models_dir.clone())
             .unwrap_or_else(|| paths::models_dir().to_string_lossy().into_owned()),
     )
@@ -243,7 +244,7 @@ fn resolve_runtime(o: &SharedOpts, s: &Settings) -> PathBuf {
     PathBuf::from(
         o.runtime
             .clone()
-            .or_else(|| env_nonempty("10VE_ORT_DLL"))
+            .or_else(|| env_nonempty("DXVIDEO_ORT_DLL"))
             .or_else(|| s.runtime_dll.clone())
             .unwrap_or_else(|| {
                 paths::runtime_dir()
@@ -256,9 +257,9 @@ fn resolve_runtime(o: &SharedOpts, s: &Settings) -> PathBuf {
 
 fn default_worker_path() -> PathBuf {
     let exe = if cfg!(windows) {
-        "10ve-worker.exe"
+        "dxvideo-worker.exe"
     } else {
-        "10ve-worker"
+        "dxvideo-worker"
     };
     std::env::current_exe()
         .ok()
@@ -270,7 +271,7 @@ fn resolve_worker(o: &SharedOpts) -> PathBuf {
     PathBuf::from(
         o.worker
             .clone()
-            .or_else(|| env_nonempty("10VE_WORKER"))
+            .or_else(|| env_nonempty("DXVIDEO_WORKER"))
             .unwrap_or_else(|| default_worker_path().to_string_lossy().into_owned()),
     )
 }
@@ -666,6 +667,8 @@ fn build_plan(
         audio_mode: preset.audio_mode,
         scene_cut_threshold: preset.scene_cut_threshold,
         max_frames: o.max_frames,
+        trim_start: None,
+        trim_duration: None,
     };
     job.validate().map_err(Fail::Usage)?;
 
@@ -1079,8 +1082,8 @@ fn cmd_models(args: &[String], settings: &Settings) -> Result<(), Fail> {
                 for m in &catalog.models {
                     let st = model_status(&models_dir, m);
                     let scale = match (m.kind, m.scale) {
-                        (tenve_core::ModelKind::Upscale, Some(s)) => format!("×{s}"),
-                        (tenve_core::ModelKind::Interp, _) => "×2 帧".into(),
+                        (dxvideo_core::ModelKind::Upscale, Some(s)) => format!("×{s}"),
+                        (dxvideo_core::ModelKind::Interp, _) => "×2 帧".into(),
                         _ => "—".into(),
                     };
                     let size = m.size_bytes.map(fmt_bytes).unwrap_or_else(|| "—".into());
@@ -1188,7 +1191,7 @@ fn cmd_doctor(args: &[String], settings: &Settings) -> Result<(), Fail> {
         i += 1;
     }
     let ctx = build_ctx(&o, settings);
-    println!("10VE 运行环境检查");
+    println!("DxVideo 运行环境检查");
     println!("  数据目录  {}", paths::data_dir().display());
     let ff = tool_version(&ctx.ffmpeg, &["-version"]);
     println!("  ffmpeg    {}", status_line(&ff, &ctx.ffmpeg));

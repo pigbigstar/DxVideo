@@ -46,7 +46,7 @@ index.html?state=processing&p=100              # “正在保存…”态
 - “自动（按画面推荐）”在原型里按 4× 估算结果；接引擎时以实际解析出的模型为准。
 - “打开所在文件夹”“更改保存位置”只弹轻提示，不会真的打开资源管理器 / 文件夹选择框。
 - 对比滑块的“原片”一侧是用 CSS 降低清晰度模拟的；演示图片由文生图生成（`assets/demo_beach.jpg`、`assets/demo_town.jpg`）。
-- 窗口顶栏的 10VE 标志与最小化/最大化/关闭按钮只是外壳示意。
+- 窗口顶栏的 DxVideo 标志与最小化/最大化/关闭按钮只是外壳示意。
 
 ## 已自测
 
@@ -57,7 +57,7 @@ index.html?state=processing&p=100              # “正在保存…”态
 ## 下一步（等验收通过后）
 
 1. 验证 Tauri 2 在本机 GNU 工具链能否构建；不能则给出替代壳方案或请批准安装 MSVC Build Tools。
-2. Tauri 2 工程 + 把本原型的 tokens / 组件 / 四态迁入 `apps/desktop/ui`，接真实 `tenve-engine`（probe、推荐、run、进度、取消/暂停、完成对比）。
+2. Tauri 2 工程 + 把本原型的 tokens / 组件 / 四态迁入 `apps/desktop/ui`，接真实 `dxvideo-engine`（probe、推荐、run、进度、取消/暂停、完成对比）。
 3. 接引擎时对齐：
    - 内置预设名称/描述（`crates/core/src/preset.rs`）改为“高清放大 / 补帧 / 一起做”；
    - 处理中阶段文案（`crates/engine/src/progress.rs`）与原型一致；

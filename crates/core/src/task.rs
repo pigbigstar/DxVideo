@@ -143,7 +143,7 @@ mod tests {
 
     #[test]
     fn interrupted_tasks_become_retryable_failures() {
-        let dir = std::env::temp_dir().join(format!("10ve-tasks-test-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("dxvideo-tasks-test-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         let path = dir.join("tasks.json");
         let mut store = TaskStore::default();

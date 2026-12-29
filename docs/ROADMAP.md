@@ -27,7 +27,7 @@
 - [x] `crates/engine`：probe、解码/编码管线、进度事件、取消/暂停、错误归类
 - [x] `crates/inference`：模型校验/导入/下载（curl + sha256）、ORT 会话、tile、OOM 降档
 - [x] `crates/worker`：独立推理进程与帧协议、超时与崩溃重启（已演练强杀 worker）
-- [x] 验收：`10ve-cli run` 处理完整 3 秒 720p30 测试片（90 → 180 帧 5120×2880@60，2 分 39 秒）；进度、取消、暂停、崩溃恢复均有实测，详见 `docs/p1/P1-report.md`
+- [x] 验收：`dxvideo-cli run` 处理完整 3 秒 720p30 测试片（90 → 180 帧 5120×2880@60，2 分 39 秒）；进度、取消、暂停、崩溃恢复均有实测，详见 `docs/p1/P1-report.md`
 
 > 结论：核心链路通过，进入 P2。遗留（不阻塞界面开发）：其余 6 个模型导出与哈希回填、预览帧、模型下载 URL。
 
@@ -47,6 +47,7 @@
 ## P3 · 打磨（进行中）
 
 - [x] 前后对比滑块（完成页真实前后帧对比，拖动/键盘可调）
+- [x] v0.3：完成页升级为**整段视频对比**（两个 `<video>` 同步播放 + 时间轴 + 逐帧 + 空格播放；解码失败回退抽帧）；最近处理可点开对比；“先看 2 秒效果”预览（满意再处理整段）
 - [x] 最近处理、打开文件夹：真实缩略图 + 打开所在文件夹
 - [x] 处理中显示当前进度的画面（约每秒抽帧刷新）
 - [~] 模型缺失提示已做（界面提示 + 禁用开始 + 模型文件夹入口）；“首次下载引导”随 P4 模型下载地址一起做
@@ -56,8 +57,9 @@
 
 ## P4 · 打包（进行中）
 
-- [x] 绿色版：`scripts/package.sh` → `dist/10VE-0.2.0-win-x64/`（274MB）与 zip（225.5MB），内置全部 9 个已验证模型 + ORT/DirectML + WebView2Loader + worker + CLI
-- [x] 绿色版验证：`TENVE_E2E_BUNDLED=1` 模式 e2e 43/43 通过（空数据目录下从 exe 同目录找到模型/运行库/worker）
+- [x] 绿色版：`scripts/package.sh` → `dist/DxVideo-0.2.0-win-x64/`（274MB）与 zip（225.5MB），内置全部 9 个已验证模型 + ORT/DirectML + WebView2Loader + worker + CLI
+- [x] v0.3 绿色版：改名为 `DxVideo-0.3.0-win-x64/`，**内置 FFmpeg**（BtbN n8.1.4 GPLv3 构建，`ffmpeg/ffmpeg.exe` + `ffmpeg/ffprobe.exe` + `ffmpeg/COPYING.GPLv3.txt`），用户无需再安装 FFmpeg
+- [x] 绿色版验证：`DXVIDEO_E2E_BUNDLED=1` 模式 e2e 43/43 通过（空数据目录下从 exe 同目录找到模型/运行库/worker）
 - [ ] 安装包（MSI/NSIS）：GNU 工具链 + 无 MSVC，暂缓；首版以绿色版分发
 - [~] 干净环境验证：用空数据目录 + 绿色版模拟通过；尚未在另一台/重装系统上验证
 - [x] 体积核算：解压 274MB（其中模型 237.4MB、ORT+DirectML 39.6MB），zip 225.5MB；大头是 DRUNet fp32 130.6MB（fp16 转换失败）
@@ -65,7 +67,8 @@
 ## P5 · 开源发布（进行中）
 
 - [x] 许可证最终确认：MIT（ADR-0004）；`LICENSE`、`NOTICE` 已就位
+- [x] v0.3 改名 **DxVideo**（包名 / exe / 数据目录 / 环境变量，旧数据与旧环境变量兼容）；模型下拉框附原模型名
 - [x] README 完善（含 4 张真实界面截图 `docs/images/`）与来源声明
 - [x] 构建脚本可复现：`scripts/build.sh`、`build-desktop.sh`、`test.sh`、`package.sh`、e2e
 - [ ] 上传 GitHub 并打 Release（等用户提供仓库地址/代为执行）
-- [ ] 发布前复核：RIFE 4.26 权重换官方 `hzwer/Practical-RIFE` 来源再导出；复核 `openproteus-2x` 许可（作者未声明）与 `animejanai-v3-sharp-2x` 的 CC BY-NC-SA 4.0 非商用条款
+- [ ] 模型清单最终确认（用户拍板）：`docs/MODELS.md` 已列许可复查结论与替换建议（`openproteus-2x` → `2x-NomosUni_span_multijpg`；`animejanai-v3-sharp-2x` → `2x-ModernSpanimationV1`；RIFE 权重建议改从官方 hzwer/Practical-RIFE 重新下载核对）；**未换模型，等用户确认后执行**

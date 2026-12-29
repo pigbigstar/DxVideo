@@ -32,6 +32,9 @@ pub struct ModelSpec {
     pub kind: ModelKind,
     /// 界面上给普通用户看的友好名（不含技术术语）。
     pub name: String,
+    /// 上游模型原名（如 Real-ESRGAN x4plus），界面在下拉框里附在友好名后面。
+    #[serde(default)]
+    pub orig_name: Option<String>,
     pub role: String,
     pub status: ModelStatus,
     /// 相对 models 目录的 ONNX 路径；pending 模型为空。

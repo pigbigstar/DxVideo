@@ -23,7 +23,7 @@ impl Runtime {
         let dll = dll_path.to_string_lossy().to_string();
         let env = ort::init_from(dll.as_str())
             .map_err(|e| InferenceError::Runtime(e.to_string()))?
-            .with_name("10ve")
+            .with_name("dxvideo")
             .build()
             .map_err(|e| InferenceError::Runtime(e.to_string()))?;
         Ok(Self {

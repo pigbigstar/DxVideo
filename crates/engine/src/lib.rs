@@ -1,4 +1,4 @@
-//! 10VE 引擎层：探测、端到端管线、进度事件与暂停/取消。
+//! DxVideo 引擎层：探测、端到端管线、进度事件与暂停/取消。
 
 pub mod control;
 pub mod encoder;

@@ -877,6 +877,63 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "92773504d58c093f6de2459af4af33faa518c13451eb8f2b5698ed3d36e7c813"
 
 [[package]]
+name = "dxvideo-core"
+version = "0.3.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "thiserror 2.0.27",
+]
+
+[[package]]
+name = "dxvideo-desktop"
+version = "0.3.0"
+dependencies = [
+ "base64 0.22.1",
+ "dxvideo-core",
+ "dxvideo-engine",
+ "dxvideo-inference",
+ "rfd",
+ "serde",
+ "serde_json",
+ "tauri",
+ "tauri-build",
+]
+
+[[package]]
+name = "dxvideo-engine"
+version = "0.3.0"
+dependencies = [
+ "dxvideo-core",
+ "dxvideo-inference",
+ "dxvideo-worker",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.27",
+]
+
+[[package]]
+name = "dxvideo-inference"
+version = "0.3.0"
+dependencies = [
+ "dxvideo-core",
+ "ort",
+ "serde",
+ "sha2 0.10.9",
+ "thiserror 2.0.27",
+]
+
+[[package]]
+name = "dxvideo-worker"
+version = "0.3.0"
+dependencies = [
+ "dxvideo-inference",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.27",
+]
+
+[[package]]
 name = "dyn-clone"
 version = "1.0.20"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1490,6 +1547,12 @@ dependencies = [
  "http-body",
  "pin-project-lite",
 ]
+
+[[package]]
+name = "http-range"
+version = "0.1.8"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "279f749d812717914ac08ee718a1f412a5817a1e423d2c33e53b4a3d5e514873"
 
 [[package]]
 name = "httparse"
@@ -3328,6 +3391,7 @@ dependencies = [
  "gtk",
  "heck",
  "http",
+ "http-range",
  "jni",
  "libc",
  "log",
@@ -3538,63 +3602,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "5fed54709c5b3a53d09bb1c113ea4f5ceafd1e772ddcb0030a82e1d56c087b08"
 dependencies = [
  "new_debug_unreachable",
-]
-
-[[package]]
-name = "tenve-core"
-version = "0.1.0"
-dependencies = [
- "serde",
- "serde_json",
- "thiserror 2.0.27",
-]
-
-[[package]]
-name = "tenve-desktop"
-version = "0.2.0"
-dependencies = [
- "base64 0.22.1",
- "rfd",
- "serde",
- "serde_json",
- "tauri",
- "tauri-build",
- "tenve-core",
- "tenve-engine",
- "tenve-inference",
-]
-
-[[package]]
-name = "tenve-engine"
-version = "0.1.0"
-dependencies = [
- "serde",
- "serde_json",
- "tenve-core",
- "tenve-inference",
- "tenve-worker",
- "thiserror 2.0.27",
-]
-
-[[package]]
-name = "tenve-inference"
-version = "0.1.0"
-dependencies = [
- "ort",
- "serde",
- "sha2 0.10.9",
- "tenve-core",
- "thiserror 2.0.27",
-]
-
-[[package]]
-name = "tenve-worker"
-version = "0.1.0"
-dependencies = [
- "serde",
- "serde_json",
- "tenve-inference",
- "thiserror 2.0.27",
 ]
 
 [[package]]

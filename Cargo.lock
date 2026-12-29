@@ -97,6 +97,60 @@ dependencies = [
 ]
 
 [[package]]
+name = "dxvideo-cli"
+version = "0.3.0"
+dependencies = [
+ "ctrlc",
+ "dxvideo-core",
+ "dxvideo-engine",
+ "dxvideo-inference",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "dxvideo-core"
+version = "0.3.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "thiserror",
+]
+
+[[package]]
+name = "dxvideo-engine"
+version = "0.3.0"
+dependencies = [
+ "dxvideo-core",
+ "dxvideo-inference",
+ "dxvideo-worker",
+ "serde",
+ "serde_json",
+ "thiserror",
+]
+
+[[package]]
+name = "dxvideo-inference"
+version = "0.3.0"
+dependencies = [
+ "dxvideo-core",
+ "ort",
+ "serde",
+ "sha2",
+ "thiserror",
+]
+
+[[package]]
+name = "dxvideo-worker"
+version = "0.3.0"
+dependencies = [
+ "dxvideo-inference",
+ "serde",
+ "serde_json",
+ "thiserror",
+]
+
+[[package]]
 name = "generic-array"
 version = "0.14.7"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -346,60 +400,6 @@ dependencies = [
  "proc-macro2",
  "quote",
  "unicode-ident",
-]
-
-[[package]]
-name = "tenve-cli"
-version = "0.1.0"
-dependencies = [
- "ctrlc",
- "serde",
- "serde_json",
- "tenve-core",
- "tenve-engine",
- "tenve-inference",
-]
-
-[[package]]
-name = "tenve-core"
-version = "0.1.0"
-dependencies = [
- "serde",
- "serde_json",
- "thiserror",
-]
-
-[[package]]
-name = "tenve-engine"
-version = "0.1.0"
-dependencies = [
- "serde",
- "serde_json",
- "tenve-core",
- "tenve-inference",
- "tenve-worker",
- "thiserror",
-]
-
-[[package]]
-name = "tenve-inference"
-version = "0.1.0"
-dependencies = [
- "ort",
- "serde",
- "sha2",
- "tenve-core",
- "thiserror",
-]
-
-[[package]]
-name = "tenve-worker"
-version = "0.1.0"
-dependencies = [
- "serde",
- "serde_json",
- "tenve-inference",
- "thiserror",
 ]
 
 [[package]]

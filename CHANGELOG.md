@@ -2,10 +2,33 @@
 
 格式参考 Keep a Changelog；版本号遵循语义化版本。
 
-## [Unreleased]（P2 界面 / 桌面应用 / P4 打包收尾）
+## [0.3.0] - 2026-12-29（改名 DxVideo · 整段对比 · 先看 2 秒 · 内置 FFmpeg）
+
+### Changed
+- 软件更名为 **DxVideo**：桌面程序 `DxVideo.exe`、工作区包 `dxvideo-core / dxvideo-inference / dxvideo-worker / dxvideo-engine / dxvideo-cli`（worker 二进制 `dxvideo-worker.exe`）、绿色版 `dist/DxVideo-<版本>-win-x64/`；Tauri `productName: DxVideo`、`identifier: com.dxvideo.desktop`、窗口标题与界面文案同步
+  - 数据目录改为 `%LOCALAPPDATA%\DxVideo`；首次启动自动从旧 `%LOCALAPPDATA%\10VE` 复制 `settings.json / presets.json / tasks.json`（不覆盖新目录已有文件、不删旧目录，旧目录里的 models / runtime 不动）
+  - 环境变量改名 `DXVIDEO_*`（`DXVIDEO_DATA_DIR / DXVIDEO_MODELS_DIR / DXVIDEO_ORT_DLL / DXVIDEO_WORKER / DXVIDEO_FFMPEG / DXVIDEO_FFPROBE / DXVIDEO_OPEN_FILE / DXVIDEO_PACKAGE_*`），同时通过 `paths::env_compat` 兼容读取旧 `10VE_*`；e2e 环境变量改为 `DXVIDEO_E2E_*`
+  - 界面主题存储键改为 `dxvideo-theme`（读取时回退旧 `10ve-theme`）
+- 模型下拉框在中文名后附原模型名（如 `实拍通用 4× 放大（Real-ESRGAN x4plus）`）：`catalog.json` 新增 `orig_name`、`ModelSpec.orig_name`、`ModelView.origName`；9 个模型全部补齐
 
 ### Added
-- **Tauri 2 桌面应用** `apps/desktop/`（`tenve-desktop.exe`）：接真实引擎跑通 空 → 已载入 → 处理中 → 完成 四态
+- **完成页整段视频对比**：两个静音 `<video>` 同步播放原片与结果，按时间对齐；控制条支持 播放/暂停、时间轴拖到任意位置、上一帧/下一帧（按输出帧率）、空格键播放/暂停；保留拖动分界线左右对比。很短的片段（<10 秒）时间码显示到 0.1 秒。WebView2 无法直接解码时自动回退为逐帧抽图
+  - 资源访问按文件放行：新增 `assetProtocol`（scope 为空）+ `allow_file`，仅放行当前输入/输出与最近处理涉及的文件，不放开整个磁盘
+  - 最近处理：点整条记录即打开原片与结果的整段对比（“上次处理的结果”），条目内独立“打开”按钮，新增“返回”
+- **转换前先看 2 秒效果**：已载入页新增「先看 2 秒效果」按钮，用当前方案真实处理后输出到 `%LOCALAPPDATA%\DxVideo\preview\preview.mp4`；完成页显示“预览效果”+ 对比播放器 + “满意，处理整段视频 / 返回调整”；预览不写任务记录与最近处理
+  - 引擎 `PipelineJob` 新增 `trim_start / trim_duration`：解码输入与音频输入加 `-ss / -t`，计划帧数按裁剪时长估算；`start_run` 新增 `preview / start_secs / duration_secs`（时长默认 2 秒、限制 0.5–10 秒），返回 `preview`
+- **内置 FFmpeg**：绿色版自带 `ffmpeg/ffmpeg.exe`、`ffmpeg/ffprobe.exe`（BtbN FFmpeg-Builds `ffmpeg-n8.1-latest-win64-gpl-8.1.zip`，实测 `ffmpeg version n8.1.4-54-gc9f829d653-20261228`，GPLv3）与 `ffmpeg/COPYING.GPLv3.txt`
+  - 工具查找顺序：环境变量 → 设置 → exe 同目录 → exe 同目录下的 `ffmpeg/` → `%ProgramFiles%\FFmpeg` 等常见位置 → PATH；用户无需再安装 FFmpeg
+  - `scripts/package.sh` 打包内置 FFmpeg（可用 `DXVIDEO_PACKAGE_FFMPEG` 覆盖来源）；`NOTICE`、`packaging/README.txt` 补齐 GPLv3 声明、哈希与源码地址
+
+### Fixed
+- 桌面端启用 Tauri `protocol-asset` 并按文件放行，修复本地视频无法在界面对比播放的问题
+- e2e 适配 v0.3 并扩充：整段对比播放器（就绪/时间码/拖动时间轴/逐帧/播放/暂停/分界线）、最近处理点开对比与返回、2 秒预览全流程（预览文案/文件/时长/不写任务记录/满意后整段处理并写任务记录）；绿色版模式不设 FFmpeg 环境变量、验证自动使用包内 `ffmpeg/`
+
+## [0.2.0] - 2026-12-29（P2 界面 / 桌面应用 / P3 打磨 / P4 打包）
+
+### Added
+- **Tauri 2 桌面应用** `apps/desktop/`（`DxVideo.exe`）：接真实引擎跑通 空 → 已载入 → 处理中 → 完成 四态
   - 界面来自原型（`ui/index.html` + `app.css` + `app.js`，纯静态、无 npm 构建），通过 `window.__TAURI__` 直接调命令
   - 命令：`bootstrap`（设置/预设/模型状态/最近处理/编码器探测）、`pick_video`、`pick_folder`、`probe_video`（含首帧缩略图与推荐）、`compare_images`、`start_run`、`pause_run`、`resume_run`、`cancel_run`、`update_settings`、`save_preset`、`delete_preset`、`recent`、`open_in_folder`、`open_path`
   - 事件：`run-progress` / `run-done` / `run-error` / `run-cancelled`；支持拖放视频、命令行/“打开方式”直接载入视频
@@ -13,7 +36,7 @@
   - 真实桌面端到端自测 `apps/desktop/tests/e2e.mjs`（驱动真实 exe + WebView2 远程调试）：补帧与高清放大各跑一遍、产物用 ffprobe 核对，27 项断言通过
 - **硬件加速默认走显卡**：
   - 推理一直走 DirectML（显卡）；**视频编码默认 `auto`**：依次探测 `h264_nvenc` → `h264_qsv` → `h264_amf`，都不可用才回退 `libx264`（本机 3080 实测 NVENC 端到端成功）
-  - `tenve-engine::encoder`：探测（320×240 3 帧试编）、别名归一化、x264 preset → NVENC `p1..p7` / QSV / AMF 质量映射、中文显示名（`encoder_display_zh`）
+  - `dxvideo-engine::encoder`：探测（320×240 3 帧试编）、别名归一化、x264 preset → NVENC `p1..p7` / QSV / AMF 质量映射、中文显示名（`encoder_display_zh`）
   - `PipelineJob.video_encoder`（默认 `auto`）、`RunSummary.video_encoder`；CLI 新增 `--encoder <auto|nvenc|qsv|amf|x264>`；`doctor` 显示实际编码器；界面“更多设置 → 硬件加速”显示推理与编码的实际结果，完成页标注“显卡加速”
 - **导出固定为 MP4**：输出容器 mp4 / `.mp4` 扩展名，H.264 + yuv420p + faststart；音频不兼容时转 AAC
 - P2.0 静态界面稿 `prototype/`（`index.html` + `prototype.css` + `prototype.js` + 2 张演示图）：空 / 已载入 / 处理中 / 完成四态、更多设置 Sheet、浅色与深色主题、对比滑块与预设交互
@@ -41,9 +64,9 @@
   - 推荐规则：“真人 / 实拍”优先 `realesrgan-x4plus`，回退 `span-4x-nomos8k`
   - 第二批：`openproteus-2x`（实拍高画质 2×，Compact，ONNX fp16 1.2MB，512 tile 14.9ms / 67 tiles/s，PSNR 63.2dB）、`animejanai-v3-sharp-2x`（动漫锐利 2×，Compact，ONNX fp16 1.2MB，512 tile 14.9ms，PSNR 66.95dB，CC BY-NC-SA 4.0）、`drunet`（通用降噪 1×，ONNX fp32 130.6MB，512 tile 43.3ms，PSNR 95.95dB，固定噪声 15/255；fp16 转换失败保留 fp32）
   - `export_spandrel_onnx.py` 修正 fp16 转换（对 spandrel 描述符调用 `half()`）；单测：catalog 就绪 9 个、Upscale verified 7 个；`preset` 的待验证校验测试改为临时把 `drunet` 标为 pending
-- **P4 绿色版**：`scripts/package.sh` 生成 `dist/10VE-0.2.0-win-x64/`（274MB）+ zip（225.5MB）：`10VE.exe`、`10ve-worker.exe`、`10ve-cli.exe`、`WebView2Loader.dll`、`onnxruntime.dll` + `DirectML.dll`、9 个已验证模型、`README.txt`、`NOTICE.txt`
-  - 绿色版验证：`TENVE_E2E_BUNDLED=1` 模式 e2e 43/43（空数据目录，从 exe 同目录自动找到模型/运行库/worker；9 个模型逐个跑通）
-  - `apps/desktop/tests/e2e.mjs` 增加 `TENVE_E2E_BUNDLED` 模式；新增 `apps/desktop/tests/` 与 `packaging/README.txt`；e2e 扩展为 43 项：模型列表断言（放大 7 + 自动、补帧 2 + 自动）+ 6 个新增模型逐个在界面选模型跑通并核对输出尺寸 + “一起做”完整流程（产物 640×360 · 32fps · 16 帧）；开发布局与绿色版均 43/43 通过
+- **P4 绿色版**：`scripts/package.sh` 生成 `dist/DxVideo-0.2.0-win-x64/`（274MB）+ zip（225.5MB）：`DxVideo.exe`、`dxvideo-worker.exe`、`dxvideo-cli.exe`、`WebView2Loader.dll`、`onnxruntime.dll` + `DirectML.dll`、9 个已验证模型、`README.txt`、`NOTICE.txt`
+  - 绿色版验证：`DXVIDEO_E2E_BUNDLED=1` 模式 e2e 43/43（空数据目录，从 exe 同目录自动找到模型/运行库/worker；9 个模型逐个跑通）
+  - `apps/desktop/tests/e2e.mjs` 增加 `DXVIDEO_E2E_BUNDLED` 模式；新增 `apps/desktop/tests/` 与 `packaging/README.txt`；e2e 扩展为 43 项：模型列表断言（放大 7 + 自动、补帧 2 + 自动）+ 6 个新增模型逐个在界面选模型跑通并核对输出尺寸 + “一起做”完整流程（产物 640×360 · 32fps · 16 帧）；开发布局与绿色版均 43/43 通过
 - **P5 开源准备**：`LICENSE`（MIT，ADR-0004）、`NOTICE`（模型与第三方组件许可）、重写 `README.md`（含 4 张真实界面截图）、`docs/p2/P2-report.md`（Tauri/编码器/绿色版实测与踩坑记录）
 - `.gitignore`：忽略 `apps/desktop/gen/`、`dist/`
 
@@ -60,11 +83,11 @@
 ### Added
 - Rust 工作区：`crates/core`、`crates/inference`、`crates/worker`、`crates/engine`、`crates/cli`
 - `models/catalog.json`：9 个精选模型的唯一数据源；已验证 3 个（`realesrgan-x4plus`、`esrgan-x4plus-anime`、`rife-4.26`）
-- `tenve-core`：模型目录、三张卡片内置预设 + 用户预设存储、推荐规则（分辨率/帧率/码率/内容提示）、设置、任务历史
-- `tenve-inference`：ORT/DirectML 会话、分块超分（OOM 时 tile 减半并重建会话）、RIFE 插帧（64 对齐、边缘复制填充）、sha256 校验、本地导入、curl 下载 + 原子落盘
-- `tenve-worker`：`10ve-worker` 独立进程与 `[u32 头长][u32 负载长][JSON][二进制帧]` 协议；单帧超时/崩溃自动重启并重试（上限 2 次）
-- `tenve-engine`：ffprobe JSON 解析（含旋转校正、封面图排除）、解码 → [RIFE + 切镜守卫] → [分块超分] → libx264 编码管线、音频直通（不兼容编码转 AAC）、奇数尺寸 pad、进度/ETA、暂停/继续、取消清理半成品
-- `tenve-cli`（`10ve-cli`）：`probe / run / presets list / models list|import|fetch / doctor`；`--dry-run`、`--json`、`--json-progress`；Ctrl+C 优雅取消
+- `dxvideo-core`：模型目录、三张卡片内置预设 + 用户预设存储、推荐规则（分辨率/帧率/码率/内容提示）、设置、任务历史
+- `dxvideo-inference`：ORT/DirectML 会话、分块超分（OOM 时 tile 减半并重建会话）、RIFE 插帧（64 对齐、边缘复制填充）、sha256 校验、本地导入、curl 下载 + 原子落盘
+- `dxvideo-worker`：`dxvideo-worker` 独立进程与 `[u32 头长][u32 负载长][JSON][二进制帧]` 协议；单帧超时/崩溃自动重启并重试（上限 2 次）
+- `dxvideo-engine`：ffprobe JSON 解析（含旋转校正、封面图排除）、解码 → [RIFE + 切镜守卫] → [分块超分] → libx264 编码管线、音频直通（不兼容编码转 AAC）、奇数尺寸 pad、进度/ETA、暂停/继续、取消清理半成品
+- `dxvideo-cli`（`dxvideo-cli`）：`probe / run / presets list / models list|import|fetch / doctor`；`--dry-run`、`--json`、`--json-progress`；Ctrl+C 优雅取消
 - 补帧最后一帧复制，使 2 倍帧率输出时长与音轨严格一致（90 帧 → 180 帧，而非 P0 的 179）
 - 实拍模型 Real-ESRGAN x4plus 导出 ONNX fp16（36.3MB，PSNR 120dB 对照；512 tile 378.3ms）
 - `scripts/build.sh`、`scripts/test.sh`；`docs/p1/P1-report.md` 验收报告；`rust-toolchain.toml` 固定 GNU 工具链
@@ -74,7 +97,7 @@
 - 480×270 45 帧 + AAC → 1920×1080 45 帧，AAC 原样保留（1.5s 对齐）
 - 切镜：`cut_2s.mp4` 检测并跳过 1 处跨镜头插帧
 - 取消：退出码 130，无半成品、无残留进程；暂停/继续：输出完整，耗时增加≈暂停时长
-- worker 崩溃：任务中强杀 `10ve-worker.exe`，自动重启 1 次并成功完成
+- worker 崩溃：任务中强杀 `dxvideo-worker.exe`，自动重启 1 次并成功完成
 - 工作区单测 56 通过（core 24 / engine 19 / inference 11 / worker 2）
 - 手工下载测试通过（本地 HTTP + curl + sha256）
 

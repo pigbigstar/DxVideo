@@ -1,20 +1,20 @@
 [package]
-name = "tenve-worker"
-description = "10VE 推理 worker：独立进程协议与客户端（崩溃自动重启）"
+name = "dxvideo-worker"
+description = "DxVideo 推理 worker：独立进程协议与客户端（崩溃自动重启）"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
 
 [lib]
-name = "tenve_worker"
+name = "dxvideo_worker"
 path = "src/lib.rs"
 
 [[bin]]
-name = "10ve-worker"
-path = "src/bin/10ve-worker.rs"
+name = "dxvideo-worker"
+path = "src/bin/dxvideo-worker.rs"
 
 [dependencies]
-tenve-inference.workspace = true
+dxvideo-inference.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true

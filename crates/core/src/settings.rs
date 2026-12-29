@@ -146,7 +146,8 @@ mod tests {
 
     #[test]
     fn save_and_load_roundtrip() {
-        let dir = std::env::temp_dir().join(format!("10ve-settings-test-{}", std::process::id()));
+        let dir =
+            std::env::temp_dir().join(format!("dxvideo-settings-test-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         let path = dir.join("settings.json");
         let s = Settings {
@@ -164,7 +165,7 @@ mod tests {
 
     #[test]
     fn wrong_schema_is_rejected() {
-        let dir = std::env::temp_dir().join(format!("10ve-settings-bad-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("dxvideo-settings-bad-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         let path = dir.join("settings.json");

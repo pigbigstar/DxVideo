@@ -1,15 +1,15 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "10VE",
-  "version": "0.2.0",
-  "identifier": "com.10ve.desktop",
+  "productName": "DxVideo",
+  "version": "0.3.0",
+  "identifier": "com.dxvideo.desktop",
   "build": { "frontendDist": "ui" },
   "app": {
     "withGlobalTauri": true,
     "windows": [
       {
         "label": "main",
-        "title": "10VE · 高清放大 / 补帧",
+        "title": "DxVideo · 高清放大 / 补帧",
         "width": 1080,
         "height": 760,
         "minWidth": 940,
@@ -20,7 +20,13 @@
         "decorations": true
       }
     ],
-    "security": { "csp": null }
+    "security": {
+      "csp": null,
+      "assetProtocol": {
+        "enable": true,
+        "scope": []
+      }
+    }
   },
   "bundle": {
     "active": false,

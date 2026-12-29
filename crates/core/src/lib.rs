@@ -1,4 +1,4 @@
-//! 10VE 领域层：不依赖任何 I/O 之外的运行时，可被 CLI、引擎和未来 Tauri 外壳共用。
+//! DxVideo 领域层：不依赖任何 I/O 之外的运行时，可被 CLI、引擎和未来 Tauri 外壳共用。
 
 pub mod catalog;
 pub mod error;

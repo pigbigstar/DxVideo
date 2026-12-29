@@ -6,10 +6,12 @@ use std::process::{Child, ChildStderr, ChildStdin, Command, ExitStatus, Stdio};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
+use dxvideo_core::{AudioMode, MediaInfo};
+use dxvideo_inference::scene_mad;
+use dxvideo_worker::{
+    InitRequest, InterpInit, UpscaleInit, WorkerClient, WorkerConfig, WorkerError,
+};
 use serde::{Deserialize, Serialize};
-use tenve_core::{AudioMode, MediaInfo};
-use tenve_inference::scene_mad;
-use tenve_worker::{InitRequest, InterpInit, UpscaleInit, WorkerClient, WorkerConfig, WorkerError};
 
 use crate::control::Control;
 use crate::encoder::{amf_quality, nvenc_preset, qsv_preset, resolve_video_encoder};
@@ -86,7 +88,10 @@ pub fn run_pipeline(
 
     let planned_in = match job.max_frames {
         Some(n) => n,
-        None => media.expected_input_frames().max(1),
+        None => match job.trim_duration {
+            Some(d) => ((d * media.fps).round() as u64).max(1),
+            None => media.expected_input_frames().max(1),
+        },
     };
     let total_out_est = planned_in.saturating_mul(mult).max(1);
     let work_stage = match (needs_upscale, needs_interp) {
@@ -158,7 +163,14 @@ pub fn run_pipeline(
 
     // 解码进程：rawvideo rgb24 到 stdout
     let mut dcmd = Command::new(&paths.ffmpeg);
-    dcmd.args(["-hide_banner", "-loglevel", "error", "-nostdin", "-i"])
+    dcmd.args(["-hide_banner", "-loglevel", "error", "-nostdin"]);
+    if let Some(s) = job.trim_start.filter(|s| *s > 0.0) {
+        dcmd.arg("-ss").arg(format!("{s:.3}"));
+    }
+    if let Some(d) = job.trim_duration {
+        dcmd.arg("-t").arg(format!("{d:.3}"));
+    }
+    dcmd.arg("-i")
         .arg(&job.input)
         .args([
             "-map",
@@ -704,6 +716,14 @@ fn encoder_args(
     push!("-i");
     push!("-");
     if audio.is_some() {
+        if let Some(s) = job.trim_start.filter(|s| *s > 0.0) {
+            push!("-ss");
+            a.push(OsString::from(format!("{s:.3}")));
+        }
+        if let Some(d) = job.trim_duration {
+            push!("-t");
+            a.push(OsString::from(format!("{d:.3}")));
+        }
         push!("-i");
         a.push(job.input.clone().into_os_string());
     }
@@ -865,7 +885,7 @@ pub(crate) fn encoder_args_for_test(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use tenve_core::AudioMode;
+    use dxvideo_core::AudioMode;
 
     fn media(audio: Option<&str>) -> MediaInfo {
         MediaInfo {
@@ -897,7 +917,19 @@ mod tests {
             audio_mode,
             scene_cut_threshold: 20.0,
             max_frames: None,
+            trim_start: None,
+            trim_duration: None,
         }
+    }
+
+    #[test]
+    fn trim_adds_ss_and_t_to_audio_input() {
+        let mut j = job(AudioMode::Copy);
+        j.trim_start = Some(1.5);
+        j.trim_duration = Some(2.0);
+        let args = encoder_args_for_test(&j, &media(Some("aac")), 1280, 720, 30.0, "libx264");
+        let s = args.join(" ");
+        assert!(s.contains("-ss 1.500 -t 2.000 -i D:/in/clip.mp4"));
     }
 
     #[test]

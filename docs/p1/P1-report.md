@@ -7,11 +7,11 @@
 
 | crate / 路径 | 职责 | 单测 |
 |---|---|---|
-| `crates/core`（tenve-core） | 模型目录、预设（3 内置 + 用户存储）、推荐规则、设置、任务历史 | 24 通过 |
-| `crates/inference`（tenve-inference） | ORT/DirectML 会话、分块超分与 OOM 降档、RIFE 插帧与切镜检测、sha256 校验/导入/下载 | 11 通过（+1 手动：本地 HTTP 下载通过） |
-| `crates/worker`（tenve-worker） | `10ve-worker` 独立进程 + 长度前缀帧协议 + 客户端（超时/崩溃重启） | 2 通过 |
-| `crates/engine`（tenve-engine） | ffprobe 解析、解码→补帧→超分→编码管线、音频直通、进度、暂停/取消、错误归类 | 19 通过 |
-| `crates/cli`（tenve-cli） | `10ve-cli`：`probe / run / presets / models / doctor` | — |
+| `crates/core`（dxvideo-core） | 模型目录、预设（3 内置 + 用户存储）、推荐规则、设置、任务历史 | 24 通过 |
+| `crates/inference`（dxvideo-inference） | ORT/DirectML 会话、分块超分与 OOM 降档、RIFE 插帧与切镜检测、sha256 校验/导入/下载 | 11 通过（+1 手动：本地 HTTP 下载通过） |
+| `crates/worker`（dxvideo-worker） | `dxvideo-worker` 独立进程 + 长度前缀帧协议 + 客户端（超时/崩溃重启） | 2 通过 |
+| `crates/engine`（dxvideo-engine） | ffprobe 解析、解码→补帧→超分→编码管线、音频直通、进度、暂停/取消、错误归类 | 19 通过 |
+| `crates/cli`（dxvideo-cli） | `dxvideo-cli`：`probe / run / presets / models / doctor` | — |
 | `models/catalog.json` | 9 个精选模型目录；**已验证 3 个**（见 MODELS.md） | 由 core 校验 |
 
 **工作区单测合计：56 通过、0 失败、1 忽略（手动下载测试另行通过）。** 回归命令：`bash scripts/test.sh`；构建：`bash scripts/build.sh`。
@@ -28,24 +28,24 @@
 | 6 | 实拍模型（Real-ESRGAN x4plus fp16）`--content live` 2 帧 | → 5120×2880，6.3s（含首次加载）；512 tile **378.3ms**（动漫模型 119.6ms） |
 | 7 | 取消（1.8s 时触发） | 退出码 **130**，3s 内结束；“已取消，没有生成文件”；半成品已删除，无残留 ffmpeg/worker 进程 |
 | 8 | 暂停/继续（0.8s 暂停、3.5s 继续） | 45 帧完整输出；耗时 9.8s（基线 7.4s，多出≈暂停时长）；暂停在帧边界生效 |
-| 9 | 推理进程崩溃：任务中途强杀 `10ve-worker.exe` | 自动重启 **1/2 次**并重试当前帧；10 帧全部成功，输出可解码；日志有“恢复”提示，无残留进程 |
+| 9 | 推理进程崩溃：任务中途强杀 `dxvideo-worker.exe` | 自动重启 **1/2 次**并重试当前帧；10 帧全部成功，输出可解码；日志有“恢复”提示，无残留进程 |
 | 10 | 模型下载（curl + sha256 + 原子落盘） | 本地 HTTP 测试通过（手动 `--ignored` 测试），校验失败不会留下文件 |
 
 复现（Git Bash，仓库根目录执行；`$C` 为开发资产目录）：
 
 ```bash
 bash scripts/build.sh
-C=docs/poc/cache; B=target/release/10ve-cli.exe
+C=docs/poc/cache; B=target/release/dxvideo-cli.exe
 $B doctor --runtime "$C/ort-runtime/onnxruntime.dll" --models-dir "$C"
 $B run "$C/sample_720p30.mp4" --card both --out "$C/out.mp4" \
    --models-dir "$C" --runtime "$C/ort-runtime/onnxruntime.dll"
 # 取消/暂停/崩溃恢复自测：加 --qa-cancel-after-ms 1800 / --qa-pause-after-ms 800 --qa-resume-after-ms 3500，
-# 或运行中 taskkill //F //IM 10ve-worker.exe
+# 或运行中 taskkill //F //IM dxvideo-worker.exe
 ```
 
 ## 3. 实现要点（与 ARCHITECTURE 的对应）
 
-- **进程隔离**：`10ve-cli` 启动 `10ve-worker.exe` 子进程；协议为 `[u32 头长度][u32 负载长度][JSON 头][二进制帧]`（小端）。worker 崩溃/单帧超时（默认 180s，可 `--timeout`）→ 杀掉重启并重试当前帧，最多 2 次；超过上限任务失败，主程序不退出。
+- **进程隔离**：`dxvideo-cli` 启动 `dxvideo-worker.exe` 子进程；协议为 `[u32 头长度][u32 负载长度][JSON 头][二进制帧]`（小端）。worker 崩溃/单帧超时（默认 180s，可 `--timeout`）→ 杀掉重启并重试当前帧，最多 2 次；超过上限任务失败，主程序不退出。
 - **超分管线**：512 tile、重叠 16、边缘复制；显存不足时自动把 tile 减半（最低 128）并重建 DirectML 会话重试，最多 2 次。**说明：OOM 降档路径已实现并经编译/单测，未在真实爆显存下演练。**
 - **补帧管线**：RIFE 在低分辨率帧上插值 → 超分每帧；切镜用低分辨率采样 MAD，命中后复制当前帧并复用已超分结果；最后一帧补一帧复制，使 2 倍帧率下时长与音轨严格一致（故 90→180 而非 P0 的 179）。
 - **音频**：AAC/MP3/AC3/EAC3/ALAC 直接复制；其余编码（PCM/Opus 等）自动转 AAC 192k；无音轨或 `--audio none` 输出无音轨。

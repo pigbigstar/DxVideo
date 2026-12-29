@@ -292,7 +292,7 @@ pub fn preset_for_card(card: Card) -> Preset {
         .expect("每张卡片都有内置预设")
 }
 
-/// 用户预设文件：`%LOCALAPPDATA%\10VE\presets.json`。
+/// 用户预设文件：`%LOCALAPPDATA%\DxVideo\presets.json`。
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
 pub struct PresetStore {
     #[serde(default = "default_schema")]
@@ -385,7 +385,7 @@ mod tests {
 
     fn tmp_path(name: &str) -> std::path::PathBuf {
         let dir =
-            std::env::temp_dir().join(format!("10ve-core-test-{}-{}", name, std::process::id()));
+            std::env::temp_dir().join(format!("dxvideo-core-test-{}-{}", name, std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         dir.join("presets.json")

@@ -1,5 +1,5 @@
 /* ============================================================
-   10VE · 界面原型交互（P2.0 验收用）
+   DxVideo · 界面原型交互（P2.0 验收用）
    仅模拟状态与反馈，不接真实引擎。
    ============================================================ */
 (() => {
@@ -56,7 +56,7 @@
       interpModel: 'auto',
       quality: 'high',
       speed: 'auto',
-      outDir: 'D:\\Videos\\10VE',
+      outDir: 'D:\\Videos\\DxVideo',
     },
     presetId: 'builtin-both',
     userPresets: [],
