@@ -1,116 +1,121 @@
 # DxVideo · 视频高清放大 / 补帧
 
-一个为 Windows 11 打造的、极简的本地视频超分 / 补帧工具。
-把视频拖进来 → 拖时间轴选一帧，用滑块对比原片与高清化后的效果 → 满意了处理整段 → 结果仍是可播放、可逐帧的滑块对比。
-没有术语，没有 Python，没有 pip，**连 FFmpeg 都不用装**。
-**推理和视频编码默认都走显卡，导出固定为 MP4，所有处理都在本机完成、不上传。**
+把模糊的视频变清晰，把卡顿的视频变流畅。
 
-![一页工作台：选帧单帧对比](docs/images/app-workspace.png)
+**拖进来 → 选一帧看前后对比 → 满意再处理整段。**
 
-## 下载
+Windows 免安装绿色版：解压双击就能用，不用装 Python、FFmpeg 或任何运行库；**所有处理都在你自己的电脑上完成，不联网、不上传。**
 
-- **绿色版（免安装，解压即用）**：[Releases 下载 `DxVideo-0.8.3-win-x64.zip`](https://github.com/pigbigstar/DxVideo/releases/latest)（47.7MB，内置 5 个模型与精简 FFmpeg）
-- **系统要求**：Windows 10 1903+ / Windows 11（64 位）；需要 WebView2 运行时（Windows 11 已内置）；建议使用独立显卡或较新的核显——超分/补帧推理走 DirectML，视频编码自动选 NVENC / QSV / AMF，都不支持时回退 CPU（较慢，仍可用）。
-- **问题反馈**：[GitHub Issues](https://github.com/pigbigstar/DxVideo/issues)（请附上「更多设置 → 关于 → 复制诊断信息」的内容，已自动脱敏）。
-- 许可证与模型许可见[许可证与来源](#许可证与来源)；模型均为可免费再分发权重（AnimeJaNai V3 为 CC BY-NC-SA 4.0，**仅限非商业使用**）。
+[**⬇ 下载最新版（Windows 64 位绿色版，47.7MB）**](https://github.com/pigbigstar/DxVideo/releases/latest) · [问题反馈](https://github.com/pigbigstar/DxVideo/issues)
 
-## 现在能做什么（v0.8.3 桌面版）
+> **最想炫耀的一点**：一个 **47.7MB** 的绿色包，自带 5 个 AI 模型和精简 FFmpeg，解压双击，就能用显卡把 720p 视频升到 1440p —— 2 秒的片子，**8.5 秒**处理完。
 
-- **更直接的方案栏（v0.8.3）**：去掉处理方式三张卡片、全部「自动」选项和预设。右侧只剩三项显式选择：放大模型（不放大 + 4 个模型）、输出倍率（默认模型直出，超 4096 自动降档并置灰超限项）、补帧（不补帧 + RIFE 4.26）。选了模型就是放大，不补帧就是不补帧，两个都选「无」时禁用开始。打开视频会按分辨率 / 帧率预选具体模型并标注（不再显示“自动”）。模型下拉文案精简、不再出现“非商用”；模型许可说明统一放在「更多设置 → 关于」。
-- **更简洁的设置（v0.8.2）**：去掉容易误解或普通用户用不到的「输出质量 / 处理速度 / 模型文件夹」——桌面端导出固定用高画质（CRF 18）与自动编码档，需要细调可用命令行 `--crf` / `--encoder-preset`；「最近处理」可一键清空（只清记录，不删已生成的视频）；更多设置底部新增「关于」（版本 / 作者 / GitHub）与诊断信息。
-- **更小、更快（v0.8.1）**：绿色版 zip 从 95.9MB 降到 **47.7MB（-50%）**：模型 5 个合计 31MB（原 57MB，权重 fp16 存储 + 量化/转置融合进模型尾部直接输出 8 位）、DirectML.dll 改用系统自带、内置 FFmpeg 精简到 22.5MB（原 56MB）。处理端解码 / 推理 / 编码三段并行、4× 模型带 2× 直出变体、worker 退出不再等 3.5 秒；实测（RTX 3080，720p30 60 帧 `clip720.mp4`，对比 v0.7.0）：动漫 4×→2× 从 19.7s 降到 **8.5s（约 2.3 倍）**，20 秒长片（600 帧）约 **7.4 帧/秒**（v0.7 约 3 帧/秒），补帧 60→120 帧从 4.7s 降到 **2.9s**，实拍 2× 9.6s。模型、画质与功能与 v0.7 一致。
-- **一页工作台**：除“更多设置”外全部在同一页——顶部文件条，左侧舞台 + 时间轴，右侧方案栏（放大模型 / 输出倍率 / 补帧 / 输出摘要 / 开始处理整段）。处理中也留在同一页（进度、剩余时间、画面预览、暂停/取消），完成后再切换到整段结果对比。
-- **拖时间轴选帧，单帧滑块对比**：时间轴按帧步进（`‹ ›` 逐帧可点），拖动时先低清速览，松手即用当前方案处理这一帧并与原片滑块对比（默认 50%，指针拖动或 ←/→ 微调）；换放大模型、输出倍率或补帧会**自动重算当前帧**。
-- **原片就是原片**：单帧原片与处理后都是**无损 PNG、原始分辨率**的本地文件（不再走 960 宽 JPEG 预览），去掉了旧版对比层上的模糊/降饱和滤镜；舞台按视频真实画幅显示（4:3 / 16:9 / 竖屏都不裁切）。
-- **放大预览（看清细节）**：单帧舞台支持**滚轮缩放（1×–8×，以光标为锚）+ 拖动平移**，`适应 | 1:1 | − | +` 工具条、双击在「适应 ↔ 1:1」切换、键盘 `+` / `-` / `0`；**放大镜**（跟随光标的浮窗，左原片 / 右处理后同一局部，滚轮切 2×/3×/4×）；**大图模式**（隐藏右侧方案栏，铺满窗口，Esc 退出）。放大后分界线仍按屏幕比例切分、两侧对齐同一视野。
-- **三项显式选择**：放大模型（不放大 / 实拍 · 快速 2×（NomosUni）/ 实拍 · 精修 4×（较慢，RealPLKSR）/ 动漫 / 3D · 4×（Real-ESRGAN）/ 动漫 · 锐利 2×（AnimeJaNai V3））、输出倍率、补帧（不补帧 / 流畅补帧（RIFE 4.26））。选了模型就是放大、补帧选了 RIFE 就是补帧，两者一起选即原来的一起做；不放大时单帧区只显示原片并附一句说明。没有「自动」和预设，打开视频时会直接预选好具体模型，可随时改选。
-- **输出倍率与 4× 超采样**：用放大模型时可选输出倍率（2× 模型：2× 直出 / 1×；4× 模型：4× 直出 / 2× / 1×），默认模型直出。直出会超过显卡 H.264 编码上限 4096 时，自动退到不超限的最高倍率（例如 720p + 4× 默认 2× 超采样，输出 2560×1440，画面比原生 2× 更干净），超限选项在下拉里置灰并标注。1× 表示先超分修复再缩回原分辨率。单帧对比同样遵守超采样并标注 `4× 超采样到 2×`；视频本身超限时会在开始前拦住。
-- **整段视频对比**：结果视图仍是原片与结果两个视频同步播放，时间轴可拖到任意位置、可上一帧 / 下一帧（按输出帧率）、可播放 / 暂停（空格键也行），可拖动分界线左右对比；视频无法在界面解码时自动回退为逐帧无损抽图。「返回预览」回到同一页的帧视图，可继续换方案。
-- **最近处理**：空状态列出最近记录，点任意一条直接打开原片与结果的整段对比，并能返回预览；右上角「清空」（二次确认）只清记录、不删已生成的视频，输出文件已不存在的记录会自动隐藏。
-- **默认用显卡**：推理走 DirectML（不需要装 CUDA / cuDNN）；视频编码自动探测 NVIDIA NVENC → Intel QSV → AMD AMF，都不支持才回退 CPU（x264）。实际用的编码器在“更多设置 → 硬件加速”里看得到。
-- **导出固定 MP4**：H.264 + yuv420p + faststart；音频尽量原样保留（不兼容的编码转 AAC 192k）；输出名自动加 `_clear` / `_smooth` / `_enhanced`，不覆盖原片。
-- **处理过程看得见**：进度、剩余时间、当前进度对应的画面预览；可暂停 / 继续 / 取消（取消会清理半成品）。
-- **更多设置**：保存位置、浅色 / 深色外观、硬件加速（显示实际推理与编码器）、关于（版本 / 作者 / GitHub、代码与模型许可说明）与复制脱敏诊断信息。
-- **内置精简 FFmpeg**：绿色版自带自建的精简 `ffmpeg/ffmpeg.exe`（`--enable-small -Os`，17.3MB）与极简 `ffmpeg/ffprobe.exe`（只做媒体探测，5.2MB），两个 exe 合计约 22.5MB（原完整版 322MB），解压即用；保留全部解码器与常见容器、AV1 软解（libaom）、libx264 与 NVENC/QSV/AMF 硬编、AAC/PNG/MJPEG。自定义安装的 FFmpeg 仍可通过环境变量 / 设置覆盖。
-- **旧版数据自动迁移**：首次启动会把旧 `%LOCALAPPDATA%\10VE` 里的设置、预设、最近处理复制到 `%LOCALAPPDATA%\DxVideo`（不覆盖已有文件，旧目录保留）。
-- **命令行版 `dxvideo-cli`**：`probe / run / presets / models / doctor`，适合批处理；`--encoder auto|nvenc|qsv|amf|x264`。
+## 它强在哪
 
-> 升级说明（v0.5 → v0.6）：单帧舞台加了放大预览（滚轮缩放 / 平移、放大镜、大图模式）；内置 FFmpeg 换成自建精简版，绿色版 zip 从 187MB 降到约 85MB —— 解码、探测、编码能力与原来一致（AV1 由 libaom 软解）。
+| 强在哪 | 说人话 |
+| --- | --- |
+| 解压就能用 | 一个 47.7MB 的 zip，自带 5 个 AI 模型、精简 FFmpeg 和推理运行库；不用装环境、不用敲命令 |
+| 先看效果，再花时间 | 拖时间轴选一帧，左右拖动分界线对比「原片 / 处理后」，几秒就知道效果；换模型或倍率会立刻重算这一帧 |
+| 默认全程用显卡 | 推理走 DirectML（N 卡、A 卡、新核显都行，不用装 CUDA）；编码自动挑 NVIDIA / Intel / AMD 硬件加速，没有独显才退回 CPU |
+| 不用懂参数 | 打开视频自动按分辨率、码率、帧率预选合适的模型和输出倍率，随时能改；输出超过 4096 自动降一档 |
+| 不伤原片 | 导出固定 MP4（H.264），音频尽量原样保留；新文件自动加后缀，绝不覆盖原视频 |
+| 隐私 | 全程本机处理，不联网、不上传 |
+| 免费开源 | 代码 MIT；模型与 FFmpeg 许可见 [NOTICE](NOTICE) |
 
-| 选帧对比（补帧只显示原片） | 处理中（同一页） | 整段结果对比 |
-|---|---|---|
-| ![选帧对比](docs/images/app-frame-smooth.png) | ![处理中](docs/images/app-processing.png) | ![结果对比](docs/images/app-result.png) |
+## 做了哪些优化
 
-| 720p + 4×：单帧超采样到 2× | 4:3 画幅不裁切 | 更多设置 |
-|---|---|---|
-| ![超采样单帧](docs/images/app-supersample.png) | ![4:3 画幅](docs/images/app-aspect43.png) | ![设置](docs/images/app-settings.png) |
+**① 整包从 95.9MB 压到 47.7MB，画质不打折**
 
-| 缩放 + 放大镜（左原片 / 右处理后） | 大图模式（隐藏方案栏） |
-|---|---|
-| ![放大镜](docs/images/app-zoom-loupe.png) | ![大图模式](docs/images/app-bigview.png) |
+| 做了什么 | 好处 |
+| --- | --- |
+| 模型「瘦身」：用半精度存、全精度算 | 5 个模型 57MB → 31MB，画质肉眼看不出差别 |
+| 4× 模型多带一个「2× 直出」版本 | 720p 超到 1440p 一步出结果，不用先放大到 5K 再缩回来，更快也更干净 |
+| 显卡的 DirectML 直接用 Windows 自带的 | 安装包少 9.3MB |
+| 自己精简编译 FFmpeg | 322MB → 22.5MB，常见格式的解码、编码、显卡加速全都在 |
 
-| 高清放大结果 320×180 | 空状态与最近处理 |
-|---|---|
-| ![放大结果](docs/images/app-result-clarity.png) | ![最近处理](docs/images/app-recent.png) |
+**② 速度快：2 秒的 720p 视频 8.5 秒处理完**
 
-| 720p + 4× 超采样：整段结果 2560×1440 | 一起做（4× 放大 + 补帧）结果 640×360 |
-|---|---|
-| ![超采样整段结果](docs/images/app-supersample-result.png) | ![一起做结果](docs/images/app-result-both.png) |
+| 做了什么 | 好处 |
+| --- | --- |
+| 读视频（解码）、AI 算画面（推理）、写视频（编码）三件事同时干 | 不用互相干等 |
+| 处理完立刻退出，不再白等 3~4 秒收尾 | 少等一会儿，连着处理更顺 |
+| 画面分块处理、互相重叠一点再拼起来 | 4K 大画面也不爆显存，接缝自然 |
 
-> 截图来自 e2e 自测使用的小尺寸测试片（`tiny.mp4` 等彩条测试图案），不是实际影片画面；用于展示界面与流程。
+**③ 预览看到的就是成片效果**
 
-## 直接使用（绿色版）
+- 单帧对比用的就是最终导出的那个模型、那个倍率，不是「示意图」——看到什么样，导出就什么样。
+- 预览是原始分辨率的无损画面，原片不加任何滤镜；支持滚轮缩放、拖动平移、放大镜、大图模式。
 
-1. 从 [Releases](https://github.com/pigbigstar/DxVideo/releases/latest) 下载 `DxVideo-0.8.3-win-x64.zip`，解压后双击 `DxVideo.exe`。FFmpeg 已内置在 `ffmpeg/` 里，不需要再装（DirectML 用 Windows 10 1903+ 系统自带的，需要系统有 WebView2 运行时）。
-2. 把视频拖进窗口（或点“点击选择”，或把视频拖到 `DxVideo.exe` 图标上）。
-3. 拖时间轴选一帧看原片/处理后对比；看不清细节时滚轮缩放、拖动平移，或打开「放大镜」「大图」；右侧换放大模型、输出倍率或补帧会自动重算这一帧（放大模型选「不放大」即只补帧，两个都不选会禁用开始）。
-4. 满意后点「开始处理整段」；处理后同一页切换到整段对比：拖分界线、拖时间轴、`‹ ›` 逐帧、空格播放/暂停。
+## 性能怎么样（RTX 3080 实测）
 
-> 绿色版由 `bash scripts/package.sh` 生成：`dist/DxVideo-<版本>-win-x64/` 与同名 zip（内含 5 个已校验模型及 animevideov3 的 2× 变体、ONNX Runtime（DirectML 用系统自带）、内置精简 FFmpeg、WebView2 引导库、worker 与 CLI）；v0.8.3 的 zip 为 47.7MB（目录 78MB）。
-> 暂未提供安装包（MSI/NSIS），目前只发布绿色版 zip（解压即用、不写注册表）。
+| 场景 | 耗时 | 说明 |
+| --- | --- | --- |
+| 720p 30fps、2 秒（60 帧）→ 动漫 4× 降到 2×（2560×1440） | **8.5 秒** | 约 7 帧/秒；优化前要 19.7 秒 |
+| 同一段 → 实拍 2×（2560×1440） | **9.6 秒** | |
+| 同一段 → 补帧 30 → 60 帧 | **2.9 秒** | 画面更流畅 |
+| 同一段 → 放大 + 补帧一起做 | **17.7 秒** | |
+| 20 秒 720p 长片（600 帧）→ 动漫 4× 降到 2× | **约 80 秒** | 约 7.4 帧/秒 |
+| 单帧预览：640×360 → 1280×720（实拍快速 2×） | **0.3 秒** | 点一下基本就出来 |
+| 单帧预览：480×270 → 1920×1080（实拍精修 4×） | **2.3 秒** | 最慢的模型 |
 
-## 快速开始（开发）
+> 数据来自 RTX 3080 实测。显卡越好越快；老显卡、核显会慢一些；没有独显时自动改用 CPU（能跑，但慢很多）。
 
-需要：Rust（GNU 工具链，见 `rust-toolchain.toml` 与 `docs/DEV.md`）、ffmpeg/ffprobe（可用 `docs/poc/cache/ffmpeg/bin/` 里的完整缓存）、ONNX Runtime DirectML 运行库、模型权重（约 31MB，不进 git）。打包用的精简 FFmpeg 由 `bash scripts/build-ffmpeg.sh` 自建到 `vendor/ffmpeg/bin/`（gitignored，需要 w64devkit、curl、unzip、git、perl）。
+## 4 个放大模型，按片子类型选
 
-```bash
-bash scripts/build.sh            # 产物：target/release/dxvideo-cli.exe 与 dxvideo-worker.exe
-bash scripts/test.sh             # 工作区单测
-bash scripts/build-desktop.sh    # 桌面应用：apps/desktop/target/release/DxVideo.exe
-bash scripts/run-desktop.sh      # 开发方式启动（自动指向仓库内模型/运行库）
-bash scripts/build-ffmpeg.sh     # 自建精简 FFmpeg（--enable-small）与极简 ffprobe → vendor/ffmpeg/bin（打包用）
-python scripts/test-ffmpeg-min.py # 精简 FFmpeg 格式回归（123 项）
-node apps/desktop/tests/e2e.mjs  # 真实桌面端到端自测（约 2 分钟；155 项断言：一页工作台、选帧对比、放大预览、4 个放大模型逐帧跑通、整段补帧/放大/一起做、720p 超采样与 4× 降档、4:3 画幅、设置面板/关于许可与最近处理清空）
-bash scripts/package.sh          # 绿色版 zip（需先 build-desktop；默认内置 vendor/ffmpeg/bin 精简 FFmpeg）
-```
+| 模型 | 适合什么片子 | 输出 | 单帧预览耗时 | 模型许可 |
+| --- | --- | --- | --- | --- |
+| 实拍 · 快速 2×（NomosUni） | 真人、日常生活实拍，**默认首选** | 2×（可选 1×） | 约 0.3 秒（→1280×720） | CC BY 4.0 |
+| 实拍 · 精修 4×（RealPLKSR，较慢） | 真人、风景、照片：最慢但细节最好 | 4×（可选 2× / 1×） | 约 2.3 秒（→1920×1080） | CC BY 4.0 |
+| 动漫 / 3D · 4×（Real-ESRGAN） | 动漫、3D CG、游戏画面 | 4×（可选 2× / 1×） | 约 1.1 秒（→1920×1080） | BSD-3-Clause |
+| 动漫 · 锐利 2×（AnimeJaNai V3） | 2D 动漫：线条更锐利 | 2×（可选 1×） | 约 1.1 秒（→1280×720） | CC BY-NC-SA 4.0（仅限非商业使用） |
 
-模型：`models/catalog.json` 共 5 个，全部已验证、可免费再分发：实拍快速 2× `nomosuni-2x`（CC BY 4.0）、实拍精修 4× `realplksr-webphoto-4x`（CC BY 4.0）、动漫与 3D 4× `animevideov3-4x`（BSD-3；带 2× 输出变体）、动漫锐利 2× `animejanai-v3-sharp-2x`（CC BY-NC-SA 4.0，**非商用**）、流畅补帧 `rife-4.26`（MIT，官方源）。v0.8 起模型文件均为「权重 fp16 存储 + fp32 计算 + 尾部 uint8 输出」格式（合计约 31MB）。用 `dxvideo-cli models list` 查看；`models import <id> <onnx>` 导入并校验 sha256。选型、实测与许可记录见 `docs/MODELS.md`。
+还有「流畅补帧（RIFE 4.26）」：把 30 帧补成 60 帧（25 → 50 同理），动画和录屏效果最好。不需要补帧就选「不补帧」；只选放大模型就是只放大，只选补帧就是只补帧，两个都选就一起做。
 
-## 文档
+下面 4 张都是软件的真实界面：**左边是原片，右边是处理后的画面**，中间的白点可以左右拖动对比。
 
-| 文档 | 内容 |
-|---|---|
-| [docs/PRD.md](docs/PRD.md) | 产品需求：给谁用、解决什么、不做什么 |
-| [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | 技术架构与数据流 |
-| [docs/DESIGN.md](docs/DESIGN.md) | 设计系统与交互规范 |
-| [docs/MODELS.md](docs/MODELS.md) | 5 个模型的选型、实测数据与许可 |
-| [docs/ROADMAP.md](docs/ROADMAP.md) | 阶段、门禁与验收标准 |
-| [docs/DEV.md](docs/DEV.md) | 开发流程、环境、命令速查、桌面应用调试 |
-| [docs/p1/P1-report.md](docs/p1/P1-report.md) | P1 验收报告（核心链路实测数据） |
-| [docs/p2/P2-report.md](docs/p2/P2-report.md) | P2/P3/P4 验收报告（桌面应用、硬件编码、绿色版） |
-| [docs/poc/P0-report.md](docs/poc/P0-report.md) | P0 可行性门禁报告 |
-| [docs/adr/](docs/adr/) | 架构决策记录 |
-| [CHANGELOG.md](CHANGELOG.md) | 变更记录 |
+**① 实拍 · 快速 2×（NomosUni）** — 原片 640×360，处理后 1280×720，耗时 0.29 秒
+![实拍 · 快速 2× NomosUni：左原片 640×360，右处理后 1280×720](docs/images/model-nomosuni-2x.png)
 
-## 作者与项目地址
+**② 实拍 · 精修 4×（RealPLKSR）** — 原片 480×270，处理后 1920×1080，耗时 2.3 秒
+![实拍 · 精修 4× RealPLKSR：左原片 480×270，右处理后 1920×1080](docs/images/model-realplksr-webphoto-4x.png)
 
-- 作者：Pigbigstar（[@pigbigstar](https://github.com/pigbigstar)）
-- GitHub：[github.com/pigbigstar/DxVideo](https://github.com/pigbigstar/DxVideo)
-- 问题反馈：[Issues](https://github.com/pigbigstar/DxVideo/issues)（请附上「更多设置 → 关于 → 复制诊断信息」的内容）
+**③ 动漫 / 3D · 4×（Real-ESRGAN）** — 原片 480×270，处理后 1920×1080，耗时 1.1 秒
+![动漫 / 3D · 4× Real-ESRGAN：左原片 480×270，右处理后 1920×1080](docs/images/model-animevideov3-4x.png)
 
-## 许可证与来源
+**④ 动漫 · 锐利 2×（AnimeJaNai V3）** — 原片 640×360，处理后 1280×720，耗时 1.1 秒
+![动漫 · 锐利 2× AnimeJaNai V3：左原片 640×360，右处理后 1280×720](docs/images/model-animejanai-v3-sharp-2x.png)
 
-- 本项目代码：MIT（见 [LICENSE](LICENSE)）。
-- 本项目为独立实现（洁净室）：不包含 [TNTwise/REAL-Video-Enhancer](https://github.com/TNTwise/REAL-Video-Enhancer)（AGPL-3.0）的任何源码，仅在产品形态上参考并致谢。
-- 绿色版内置 FFmpeg（自建精简版 FFmpeg 8.1，GPLv3，构建脚本 `scripts/build-ffmpeg.sh`，独立可执行文件，由主程序以命令行方式调用；许可证在 `ffmpeg/COPYING.GPLv3.txt`，来源见 [NOTICE](NOTICE) 与 [ffmpeg.org](https://ffmpeg.org/download.html)）。
-- 模型权重版权归各自作者所有，第三方组件与模型许可见 [NOTICE](NOTICE)。
+## 三步就用起来
+
+1. 解压下载的 zip，双击 `DxVideo.exe`。
+2. 把视频拖进窗口（或点「点击选择」）。拖时间轴选一帧：**左半边是原片，右半边是处理后**，按住中间白点左右拖就能对比；看不清可以滚轮放大、拖动平移，或者点「放大镜」「大图」。
+3. 右边确认放大模型（已自动选好，也能换）、输出倍率、要不要补帧，点「开始处理整段」。处理中能暂停 / 取消；完成后在同一页看整段对比，按住分界线就能边播边比。
+
+输出视频保存在「更多设置」里设置的文件夹；文件名自动加后缀：`_clear`（只放大）、`_smooth`（只补帧）、`_enhanced`（都做）。
+
+## 电脑要求
+
+| 项目 | 要求 |
+| --- | --- |
+| 系统 | Windows 10（1903 及以上）或 Windows 11，64 位 |
+| 显卡 | 有独立显卡最好（NVIDIA / AMD 都行），新一点的核显也能用；没有时自动用 CPU，慢但能跑 |
+| 其它 | 不用装 Python、FFmpeg；需要 WebView2 运行时（Windows 11 自带，Windows 10 缺少时会提示安装） |
+| 空间 | 解压后约 78MB，另加输出视频的大小 |
+
+## 常见问题
+
+| 问题 | 解答 |
+| --- | --- |
+| 会把我的视频传到网上吗？ | 不会。软件不联网，所有处理都在本机完成。 |
+| 原视频会被改掉吗？ | 不会。总是另存新文件，名字自动加后缀。 |
+| 四个放大模型到底选哪个？ | 真人 / 实拍先用「快速 2×」，想更精细换「精修 4×」；动漫、3D、游戏画面用「动漫 / 3D · 4×」或「动漫 · 锐利 2×」。 |
+| 视频有点卡、不够流畅？ | 补帧选「流畅补帧（RIFE 4.26）」，30 帧变 60 帧。 |
+| 输出分辨率是多少？ | 默认模型直出：2× 模型翻 2 倍，4× 模型翻 4 倍；超过 4096 会自动降一档，因为再大显卡编码就不支持了。 |
+| 提示模型文件缺失？ | 重新解压完整的绿色版 zip 即可。 |
+| 遇到问题怎么反馈？ | 到 [Issues](https://github.com/pigbigstar/DxVideo/issues) 留言，并贴上「更多设置 → 关于 → 复制诊断信息」的内容（已去掉用户名等隐私）。 |
+
+## 许可与作者
+
+- 本项目代码：[MIT](LICENSE)。
+- 第三方组件与模型：见 [NOTICE](NOTICE)；其中 AnimeJaNai V3 为 CC BY-NC-SA 4.0，**仅限非商业使用**；随包的 FFmpeg 是 GPLv3 独立程序（许可全文在包内 `ffmpeg/COPYING.GPLv3.txt`）。
+- 作者：Pigbigstar（[@pigbigstar](https://github.com/pigbigstar)）· 仓库：[github.com/pigbigstar/DxVideo](https://github.com/pigbigstar/DxVideo) · [问题反馈](https://github.com/pigbigstar/DxVideo/issues)
