@@ -243,10 +243,6 @@ const selectModel = async (sel, value) => {
   })()`);
 };
 
-const selectCard = async (card) => {
-  await ev(`document.querySelector('.card[data-card="${card}"]').click()`);
-};
-
 const selectOutScale = async (value) => {
   await ev(`(() => {
     const s = document.querySelector('#outScaleSelect');
@@ -349,14 +345,22 @@ async function main() {
       r.ipOpts = [...document.querySelector('#interpModel').options].map(o => o.value);
       r.upLabels = [...document.querySelector('#clarityModel').options].map(o => o.textContent);
       r.ipLabels = [...document.querySelector('#interpModel').options].map(o => o.textContent);
-      r.cards = [...document.querySelectorAll('.card')].map(c => ({
-        card: c.dataset.card,
-        badge: !c.querySelector('.badge').hidden,
-        selected: c.classList.contains('is-selected'),
-        checked: c.getAttribute('aria-checked') === 'true',
-      }));
+      r.upVal = document.querySelector('#clarityModel').value;
+      r.ipVal = document.querySelector('#interpModel').value;
+      r.outVal = document.querySelector('#outScaleSelect').value;
+      r.outOpts = [...document.querySelector('#outScaleSelect').options].map(o => o.value);
+      r.outLabels = [...document.querySelector('#outScaleSelect').options].map(o => o.textContent);
+      r.upHint = document.querySelector('#upscaleHint').textContent;
+      r.ipHint = document.querySelector('#interpHint').textContent;
+      r.outHint = document.querySelector('#outScaleHint').textContent;
+      r.outHidden = document.querySelector('#outScaleRow').hidden;
+      r.upscaleHidden = document.querySelector('#upscaleRow').hidden;
+      r.interpHidden = document.querySelector('#interpRow').hidden;
+      r.cards = document.querySelectorAll('.card').length;
+      r.hasPreset = !!document.querySelector('#presetSelect') || !!document.querySelector('#savePresetBtn');
+      r.presetRow = !!document.querySelector('#presetRow');
       r.recNote = document.querySelector('#recNote').textContent;
-      r.cardNote = document.querySelector('#cardNote').textContent;
+      r.recTitle = document.querySelector('#recLine').title;
       r.summary = document.querySelector('#outSummary').textContent;
       r.view = document.querySelector('#viewer').dataset.view;
       r.timelineHidden = document.querySelector('#timeline').hidden;
@@ -379,20 +383,25 @@ async function main() {
     ok(/160×90/.test(boot.meta), '视频信息含 160×90', boot.meta);
     ok(boot.thumb.startsWith('data:image/jpeg'), '缩略图已生成', boot.thumb);
     ok(/显卡编码/.test(boot.hw) && /DirectML/.test(boot.hw), '硬件加速信息', boot.hw);
-    ok(boot.upOpts.length === 5 && boot.upOpts[0] === 'auto'
-      && ['nomosuni-2x', 'realplksr-webphoto-4x', 'animevideov3-4x', 'animejanai-v3-sharp-2x'].every(id => boot.upOpts.includes(id)),
-      '放大模型列表（自动 + 4 个）', JSON.stringify(boot.upOpts));
-    ok(boot.ipOpts.length === 2 && boot.ipOpts[0] === 'auto' && boot.ipOpts[1] === 'rife-4.26', '补帧方案列表（自动 + RIFE 4.26）', JSON.stringify(boot.ipOpts));
-    ok(boot.upLabels.some(t => t.includes('（2x-NomosUni_span_multijpg）'))
-      && boot.upLabels.some(t => t.includes('（4xNomosWebPhoto_RealPLKSR）'))
-      && boot.upLabels.some(t => t.includes('（Real-ESRGAN realesr-animevideov3）'))
-      && boot.upLabels.some(t => t.includes('（2x-AnimeJaNai V3 Sharp）'))
-      && boot.ipLabels.some(t => t.includes('（RIFE 4.26）')), '选项附原模型名', JSON.stringify(boot.upLabels));
-    ok(boot.cards.length === 3, '三张处理方式卡片', JSON.stringify(boot.cards));
-    ok(boot.cards.find(c => c.card === 'both').badge === true, '推荐角标按视频信息落在「一起做」上', JSON.stringify(boot.cards));
-    ok(boot.cards.find(c => c.card === 'both').selected && boot.cards.find(c => c.card === 'both').checked, '初始选中推荐的处理方式', JSON.stringify(boot.cards));
-    ok(/一起做/.test(boot.recNote), '推荐说明', boot.recNote);
-    ok(/320×180/.test(boot.cardNote) && /32 帧/.test(boot.cardNote), '卡片说明显示输出画面与帧率', boot.cardNote);
+    ok(boot.upOpts.length === 5 && boot.upOpts[0] === ''
+      && ['nomosuni-2x', 'realplksr-webphoto-4x', 'animevideov3-4x', 'animejanai-v3-sharp-2x'].every(id => boot.upOpts.includes(id))
+      && !boot.upOpts.includes('auto'),
+      '放大模型列表（不放大 + 4 个模型，无自动）', JSON.stringify(boot.upOpts));
+    ok(boot.ipOpts.length === 2 && boot.ipOpts[0] === '' && boot.ipOpts[1] === 'rife-4.26', '补帧列表（不补帧 + RIFE 4.26）', JSON.stringify(boot.ipOpts));
+    ok(boot.upLabels[0] === '不放大' && boot.ipLabels[0] === '不补帧', '下拉第一项为不放大 / 不补帧', JSON.stringify([boot.upLabels[0], boot.ipLabels[0]]));
+    ok(boot.upLabels.some(t => t.includes('NomosUni'))
+      && boot.upLabels.some(t => t.includes('RealPLKSR'))
+      && boot.upLabels.some(t => t.includes('Real-ESRGAN'))
+      && boot.upLabels.some(t => t.includes('AnimeJaNai V3'))
+      && boot.ipLabels.some(t => t.includes('RIFE 4.26')), '模型选项文案精简并带模型短名', JSON.stringify(boot.upLabels));
+    ok(!boot.upLabels.some(t => /非商用|自动/.test(t)) && !boot.ipLabels.some(t => /非商用|自动/.test(t))
+      && !boot.upLabels.some(t => t.includes('AnimeJaNai') && t.includes('非商')), '下拉文案不含「非商用」与「自动」', JSON.stringify(boot.upLabels));
+    ok(boot.upVal === 'nomosuni-2x' && boot.ipVal === 'rife-4.26', '按视频信息预选具体模型（不再显示自动）', JSON.stringify({ up: boot.upVal, ip: boot.ipVal }));
+    ok(boot.outVal === '2' && boot.outOpts.join(',') === '2,1' && /2× 直出/.test(boot.outLabels[0]) && /1×（保持原分辨率）/.test(boot.outLabels[1]),
+      '输出倍率默认模型直出（2×），列出 2× / 1×', JSON.stringify({ val: boot.outVal, opts: boot.outOpts, labels: boot.outLabels }));
+    ok(boot.upHint === '模型 2×' && boot.ipHint === '16 帧 → 32 帧' && /输出 320×180/.test(boot.outHint), '三行说明文字', JSON.stringify({ up: boot.upHint, ip: boot.ipHint, out: boot.outHint }));
+    ok(boot.cards === 0 && !boot.hasPreset && !boot.presetRow, '已移除处理方式卡片与预设入口', JSON.stringify({ cards: boot.cards, hasPreset: boot.hasPreset, presetRow: boot.presetRow }));
+    ok(/按视频信息预选/.test(boot.recNote) && /画面只有 160×90/.test(boot.recTitle), '方案栏显示预选提示与依据', JSON.stringify({ note: boot.recNote, title: boot.recTitle }));
     ok(/320×180/.test(boot.summary) && /32 帧/.test(boot.summary) && /MP4/.test(boot.summary), '输出摘要含 320×180 / 32 帧 / MP4', boot.summary);
     ok(boot.view === 'frame' && !boot.timelineHidden && boot.cmpBarHidden && boot.procBarHidden && boot.resultBarHidden,
       '一页工作台：帧视图与时间轴可见，其它工具条隐藏', JSON.stringify({ view: boot.view, timeline: boot.timelineHidden, cmp: boot.cmpBarHidden, proc: boot.procBarHidden, result: boot.resultBarHidden }));
@@ -454,6 +463,8 @@ async function main() {
       hasQuality: !!document.querySelector('#qualitySeg'),
       hasSpeed: !!document.querySelector('#speedSeg'),
       hasModels: !!document.querySelector('#openModelsBtn') || !!document.querySelector('#modelsDir'),
+      licenses: document.querySelector('#aboutLicenses').textContent,
+      source: document.querySelector('.about-list').textContent,
       note: document.querySelector('.sheet-note').textContent,
     })`);
     ok(sheet.open && sheet.aria === 'false', '设置面板打开', JSON.stringify(sheet));
@@ -463,6 +474,9 @@ async function main() {
     ok(/待补充|@|作者/.test(sheet.about.author), '关于区留出作者位', sheet.about.author);
     ok(/待补充|github|https?:\/\//i.test(sheet.about.repo), '关于区留出 GitHub 位', sheet.about.repo);
     ok(!sheet.hasQuality && !sheet.hasSpeed && !sheet.hasModels, '设置面板已去掉输出质量 / 处理速度 / 模型文件', JSON.stringify(sheet));
+    ok(/CC BY-NC-SA 4\.0/.test(sheet.licenses) && /仅限非商业使用/.test(sheet.licenses) && /MIT/.test(sheet.licenses) && /NomosUni|AnimeJaNai|RIFE/.test(sheet.licenses),
+      '关于区列出模型许可（含非商业说明）', sheet.licenses);
+    ok(/REAL Video Enhancer/.test(sheet.source) && /独立实现/.test(sheet.source) && /MIT/.test(sheet.source), '关于区写明来源与许可', sheet.source);
     ok(/方案栏/.test(sheet.note), '设置面板说明指向右侧方案栏', sheet.note);
     const diag = await ev(`window.__TAURI__.core.invoke('diagnostics')`);
     ok(/视频编码：/.test(diag) && /模型：/.test(diag) && /导出格式：MP4/.test(diag), '诊断信息内容', diag);
@@ -472,47 +486,48 @@ async function main() {
     await ev(`document.querySelector('#sheetClose').click()`);
     await sleep(250);
 
-    // ---------- C. 选「补帧」：单帧下只显示原片 ----------
-    await selectCard('smoothness');
-    await waitFor(FRAME_PLAIN(160, 90), 30000, 'plain frame after selecting smoothness');
+    // ---------- C. 不放大只补帧 / 两个都不选 ----------
+    await selectModel('#clarityModel', '');
+    await waitFor(FRAME_PLAIN(160, 90), 30000, 'plain frame after clearing upscale');
     const c1 = await ev(`({
       upHidden: document.querySelector('#upscaleRow').hidden,
       ipHidden: document.querySelector('#interpRow').hidden,
       outHidden: document.querySelector('#outScaleRow').hidden,
       summary: document.querySelector('#outSummary').textContent,
-      cardNote: document.querySelector('#cardNote').textContent,
-      preset: document.querySelector('#presetSelect').value,
       tip: document.querySelector('#frameTip').hidden,
       chip: document.querySelector('#enhanceChip').textContent,
       afterHidden: document.querySelector('#frameAfter').hidden,
       timelineHidden: document.querySelector('#timeline').hidden,
       startText: document.querySelector('#startBtn').textContent,
+      startDisabled: document.querySelector('#startBtn').disabled,
     })`);
-    ok(c1.upHidden && !c1.ipHidden && c1.outHidden, '补帧时隐藏放大模型行', JSON.stringify(c1));
-    ok(/160×90/.test(c1.summary) && /32 帧/.test(c1.summary), '补帧摘要 160×90 / 32 帧', c1.summary);
-    ok(/帧率 16 帧 → 32 帧/.test(c1.cardNote), '补帧卡片说明', c1.cardNote);
-    ok(c1.preset === 'builtin-smoothness', '预设跟随内置补帧', c1.preset);
-    ok(c1.tip === false, '补帧时显示单帧说明', String(c1.tip));
-    ok(c1.chip === '原片 160×90' && c1.afterHidden, '补帧单帧只显示原片', JSON.stringify({ chip: c1.chip, afterHidden: c1.afterHidden }));
-    ok(!c1.timelineHidden && c1.startText === '开始处理整段', '仍可拖时间轴，开始按钮可用', JSON.stringify(c1));
-    ok(await ev(`!document.querySelector('#previewBtn')`), '已移除「先看 2 秒」按钮');
+    ok(!c1.upHidden && !c1.ipHidden && c1.outHidden, '不放大时隐藏输出倍率，保留放大/补帧两行', JSON.stringify(c1));
+    ok(/160×90/.test(c1.summary) && /32 帧/.test(c1.summary), '只补帧摘要 160×90 / 32 帧', c1.summary);
+    ok(c1.tip === false, '只补帧时显示单帧说明', String(c1.tip));
+    ok(c1.chip === '原片 160×90' && c1.afterHidden, '只补帧时单帧只显示原片', JSON.stringify({ chip: c1.chip, afterHidden: c1.afterHidden }));
+    ok(!c1.timelineHidden && c1.startText === '开始处理整段' && !c1.startDisabled, '仍可拖时间轴，开始按钮可用', JSON.stringify(c1));
     await sleep(200);
     await shot('03-frame-smooth');
 
-    // ---------- D. 另存为预设 / 删除 ----------
-    await ev(`document.querySelector('#savePresetBtn').click()`);
-    await sleep(150);
-    ok(await ev(`!document.querySelector('#presetSaveRow').hidden`), '另存为输入行出现');
-    await ev(`(() => { const i = document.querySelector('#presetNameInput'); i.value = '我的补帧'; i.dispatchEvent(new Event('input', {bubbles:true})); })()`);
-    await ev(`document.querySelector('#presetSaveConfirm').click()`);
-    await waitFor(`[...document.querySelector('#presetSelect').options].some(o => o.textContent.includes('我的补帧'))`, 5000, 'user preset option');
-    ok(true, '用户预设已加入列表');
-    ok(await ev(`!document.querySelector('#deletePresetBtn').hidden`), '选中用户预设可删除');
-    await ev(`document.querySelector('#deletePresetBtn').click()`);
-    await waitFor(`![...document.querySelector('#presetSelect').options].some(o => o.textContent.includes('我的补帧'))`, 5000, 'user preset removed');
-    const afterDel = await ev(`[...document.querySelector('#presetSelect').options].map(o=>o.textContent)`);
-    ok(!afterDel.some(t => t.includes('我的补帧')) && await ev(`document.querySelector('#presetSelect').value === 'builtin-smoothness'`),
-      '用户预设可删除且预设回到内置补帧', JSON.stringify(afterDel));
+    // 两个都不选：开始按钮禁用并提示
+    await selectModel('#interpModel', '');
+    await waitFor(FRAME_PLAIN(160, 90), 30000, 'plain frame after clearing interp too');
+    const cNone = await ev(`({
+      summary: document.querySelector('#outSummary').textContent,
+      disabled: document.querySelector('#startBtn').disabled,
+      title: document.querySelector('#startBtn').title,
+      tip: document.querySelector('#frameTip').hidden,
+    })`);
+    ok(cNone.disabled && /请选择放大模型或补帧方案/.test(cNone.summary) && /请先选择放大模型或补帧方案/.test(cNone.title) && cNone.tip,
+      '不放大且不补帧时禁用开始并提示', JSON.stringify(cNone));
+    await selectModel('#interpModel', 'rife-4.26');
+    await sleep(200);
+    ok(await ev(`!document.querySelector('#startBtn').disabled`), '选回补帧后开始按钮恢复可用');
+    ok(await ev(`!document.querySelector('#previewBtn')`), '已移除「先看 2 秒」按钮');
+
+    // ---------- D. 预设入口已移除 ----------
+    ok(await ev(`!document.querySelector('#presetSelect') && !document.querySelector('#savePresetBtn') && !document.querySelector('#presetRow')`),
+      '已移除预设下拉与另存为按钮');
 
     // ---------- E. 整段补帧：同一页切到处理中 → 结果对比 ----------
     await ev(`document.querySelector('#startBtn').click()`);
@@ -637,10 +652,11 @@ async function main() {
       '「返回预览」回到帧视图且可继续调整方案', JSON.stringify(back1));
 
     // ---------- F. 单帧交互：选帧、换模型/输出倍率自动重算、1:1 查看 ----------
+    await selectModel('#interpModel', '');
     let s0 = await frameSeq();
-    await selectCard('clarity');
+    await selectModel('#clarityModel', 'nomosuni-2x');
     await waitFrameSize(320, 180, 60000, s0);
-    ok(true, '切到「高清放大」后自动重算当前帧');
+    ok(true, '选择放大模型（不补帧）后自动重算当前帧');
 
     s0 = await frameSeq();
     await selectFrame(3);
@@ -676,7 +692,7 @@ async function main() {
     })`);
     ok((await frameSeq()) > s0, '换模型后重新计算了这一帧（seq 增加）');
     ok(janai.chip === chipJanai && /^320×180 · .+ 秒$/.test(janai.chip), '动漫锐利 2× 单帧输出 320×180', janai.chip);
-    ok(!janai.outHidden && janai.opts.join(',') === 'auto,2,1' && /输出 320×180/.test(janai.hint), '2× 模型输出倍率选项与提示', JSON.stringify(janai));
+    ok(!janai.outHidden && janai.opts.join(',') === '2,1' && /输出 320×180/.test(janai.hint), '2× 模型输出倍率选项与提示', JSON.stringify(janai));
     ok(/320×180/.test(janai.summary), '2× 模型摘要', janai.summary);
 
     s0 = await frameSeq();
@@ -690,8 +706,8 @@ async function main() {
       hint: document.querySelector('#outScaleHint').textContent,
       summary: document.querySelector('#outSummary').textContent,
     })`);
-    ok(!sp.outHidden && sp.scale === 'auto' && sp.opts.join(',') === 'auto,4,2,1', '4× 模型出现输出倍率选项（默认自动）', JSON.stringify(sp));
-    ok(/^640×360 · .+ 秒$/.test(sp.chip) && /输出 640×360/.test(sp.hint), '4× 模型自动输出 640×360', JSON.stringify({ chip: sp.chip, hint: sp.hint }));
+    ok(!sp.outHidden && sp.scale === '4' && sp.opts.join(',') === '4,2,1', '4× 模型默认输出模型直出倍率（4×）', JSON.stringify(sp));
+    ok(/^640×360 · .+ 秒$/.test(sp.chip) && /输出 640×360/.test(sp.hint), '4× 模型默认输出 640×360', JSON.stringify({ chip: sp.chip, hint: sp.hint }));
 
     s0 = await frameSeq();
     await selectOutScale('2');
@@ -700,23 +716,28 @@ async function main() {
       chip: document.querySelector('#enhanceChip').textContent,
       hint: document.querySelector('#outScaleHint').textContent,
       summary: document.querySelector('#outSummary').textContent,
-      note: document.querySelector('#cardNote').textContent,
       scale: document.querySelector('#outScaleSelect').value,
     })`);
     ok(ssFrame.scale === '2' && /^320×180 · 4× 超采样到 2× · .+ 秒$/.test(chipSs), '手动选 2× 超采样：单帧标签显示 4×→2×', chipSs);
     ok(/输出 320×180/.test(ssFrame.hint) && /4× 超采样到 2×/.test(ssFrame.hint), '超采样单帧提示', ssFrame.hint);
     ok(/320×180/.test(ssFrame.summary) && /4× 超采样到 2×/.test(ssFrame.summary), '超采样摘要', ssFrame.summary);
-    ok(/160×90 → 320×180/.test(ssFrame.note) && /4× 超采样/.test(ssFrame.note), '超采样卡片说明', ssFrame.note);
 
     s0 = await frameSeq();
-    await selectOutScale('auto');
-    await waitFrameSize(640, 360, 120000, s0);
-    ok(true, '输出倍率改回自动 → 640×360');
+    await selectOutScale('1');
+    const chipOne = await waitFrameSize(160, 90, 120000, s0);
+    const ssOne = await ev(`({
+      hint: document.querySelector('#outScaleHint').textContent,
+      summary: document.querySelector('#outSummary').textContent,
+      scale: document.querySelector('#outScaleSelect').value,
+    })`);
+    ok(ssOne.scale === '1' && /^160×90 · 4× 超采样到 1× · .+ 秒$/.test(chipOne), '选 1×：先 4× 超分再缩回原分辨率', chipOne);
+    ok(/输出 160×90/.test(ssOne.hint) && /4× 超采样到 1×/.test(ssOne.hint) && /1×/.test(ssOne.summary), '1× 超采样提示与摘要', JSON.stringify(ssOne));
 
     s0 = await frameSeq();
     await selectModel('#clarityModel', 'nomosuni-2x');
-    await waitFrameSize(320, 180, 90000, s0);
-    ok(true, '换回 2× 模型 → 320×180（自动输出倍率复位）');
+    const chipBack = await waitFrameSize(320, 180, 90000, s0);
+    const backScale = await ev(`({ scale: document.querySelector('#outScaleSelect').value, opts: [...document.querySelector('#outScaleSelect').options].map(o => o.value) })`);
+    ok(chipBack && backScale.scale === '2' && backScale.opts.join(',') === '2,1', '换回 2× 模型 → 输出倍率复位为 2×（320×180）', JSON.stringify(backScale));
 
     // ---------- F2. 放大预览：滚轮缩放 / 拖动平移 / 1:1 / 放大镜 / 大图模式 ----------
     const zoomInfo = () => ev(`(() => {
@@ -1066,27 +1087,25 @@ async function main() {
     ok(true, '最近处理返回预览 → 当前帧可对比');
 
     // ---------- I. 一起做（放大 + 补帧） ----------
-    await selectCard('both');
+    s0 = await frameSeq();
+    await selectModel('#interpModel', 'rife-4.26');
+    await waitFrameSize(320, 180, 120000, s0);
     s0 = await frameSeq();
     await selectModel('#clarityModel', 'animevideov3-4x');
     await waitFrameSize(640, 360, 120000, s0);
-    s0 = await frameSeq();
-    await selectModel('#interpModel', 'rife-4.26');
-    await waitFrameSize(640, 360, 120000, s0);
     const bothCfg = await ev(`({
       summary: document.querySelector('#outSummary').textContent,
-      cardNote: document.querySelector('#cardNote').textContent,
       tipHidden: document.querySelector('#frameTip').hidden,
       upHidden: document.querySelector('#upscaleRow').hidden,
       ipHidden: document.querySelector('#interpRow').hidden,
       outHidden: document.querySelector('#outScaleRow').hidden,
-      preset: document.querySelector('#presetSelect').value,
+      outScale: document.querySelector('#outScaleSelect').value,
       disabled: document.querySelector('#startBtn').disabled,
+      hasPreset: !!document.querySelector('#presetRow'),
     })`);
     ok(/640×360/.test(bothCfg.summary) && /32 帧/.test(bothCfg.summary), '一起做摘要 640×360 / 32 帧', bothCfg.summary);
-    ok(/640×360/.test(bothCfg.cardNote) && /32 帧/.test(bothCfg.cardNote), '一起做卡片说明', bothCfg.cardNote);
     ok(bothCfg.tipHidden && !bothCfg.upHidden && !bothCfg.ipHidden && !bothCfg.outHidden, '一起做显示放大与补帧两行、隐藏单帧说明', JSON.stringify(bothCfg));
-    ok(bothCfg.preset === 'custom', '改了模型后预设显示为自定义', bothCfg.preset);
+    ok(bothCfg.outScale === '4' && !bothCfg.hasPreset, '一起做默认 4× 直出且无预设', JSON.stringify(bothCfg));
     ok(!bothCfg.disabled, '一起做可开始', JSON.stringify(bothCfg));
 
     await ev(`document.querySelector('#startBtn').click()`);
@@ -1107,8 +1126,9 @@ async function main() {
     await waitFrameSize(2560, 1440, 180000, 0);
     ok(true, '720p 首帧按推荐方案自动高清化（2560×1440）');
 
+    await selectModel('#interpModel', '');
+    await sleep(200);
     s0 = await frameSeq();
-    await selectCard('clarity');
     await selectModel('#clarityModel', 'animevideov3-4x');
     const ssChip = await waitFor(`(() => {
       if (document.querySelector('#viewer').dataset.view !== 'frame') return false;
@@ -1121,54 +1141,40 @@ async function main() {
       if (seq <= ${s0} || !a.complete || a.naturalWidth !== 2560 || a.naturalHeight !== 1440) return false;
       return /超采样到 2×/.test(chip.textContent) ? chip.textContent : false;
     })()`, 240000, '720p supersample frame 2560x1440');
-    ok(/2560×1440 · 4× 超采样到 2×/.test(ssChip), '720p + 4× 单帧自动超采样到 2×（2560×1440）', ssChip);
+    ok(/2560×1440 · 4× 超采样到 2×/.test(ssChip), '720p + 4× 单帧默认降到 2× 超采样（2560×1440）', ssChip);
 
     const ss = await ev(`(() => {
       const sel = document.querySelector('#outScaleSelect');
       const a = document.querySelector('#frameAfter');
       const b = document.querySelector('#frameBefore');
+      const opt4 = [...sel.options].find(o => o.value === '4');
       return {
         outHidden: document.querySelector('#outScaleRow').hidden,
         scale: sel.value,
         opts: [...sel.options].map(o => o.value),
+        opt4Disabled: !!(opt4 && opt4.disabled),
+        opt4Text: opt4 ? opt4.textContent : '',
         hint: document.querySelector('#outScaleHint').textContent,
         summary: document.querySelector('#outSummary').textContent,
-        note: document.querySelector('#cardNote').textContent,
         beforeW: b.naturalWidth, beforeH: b.naturalHeight,
         afterW: a.naturalWidth, afterH: a.naturalHeight,
         disabled: document.querySelector('#startBtn').disabled,
       };
     })()`);
-    ok(!ss.outHidden && ss.scale === 'auto' && ss.opts.join(',') === 'auto,4,2,1', '4× 模型出现输出倍率选项', JSON.stringify(ss));
+    ok(!ss.outHidden && ss.scale === '2' && ss.opts.join(',') === '4,2,1', '720p + 4× 默认选 2×（4× 直出超限自动降档）', JSON.stringify(ss));
+    ok(ss.opt4Disabled && /超出 4096 上限/.test(ss.opt4Text), '超出 4096 的 4× 选项置灰并标注', JSON.stringify({ disabled: ss.opt4Disabled, text: ss.opt4Text }));
     ok(ss.beforeW === 1280 && ss.beforeH === 720 && ss.afterW === 2560 && ss.afterH === 1440, '720p 原片与单帧输出尺寸', `${ss.beforeW}x${ss.beforeH} -> ${ss.afterW}x${ss.afterH}`);
-    ok(/输出 2560×1440/.test(ss.hint) && /超采样/.test(ss.hint), '720p + 4× 自动超采样提示', ss.hint);
-    ok(/2560×1440/.test(ss.note) && /超采样/.test(ss.note), '卡片说明显示超采样', ss.note);
+    ok(/输出 2560×1440/.test(ss.hint) && /超采样/.test(ss.hint), '720p + 4× 超采样提示', ss.hint);
     ok(/2560×1440/.test(ss.summary) && /4× 超采样到 2×/.test(ss.summary), '摘要显示 4× 超采样到 2×', ss.summary);
     ok(!ss.disabled, '超采样方案可开始', JSON.stringify({ disabled: ss.disabled }));
     await sleep(250);
     await shot('10-supersample-frame');
 
-    // 强制 4× 直出：5120×2880 超出编码上限，应拦住并提示
-    await selectOutScale('4');
-    const over = await waitFor(`(() => {
-      const fl = document.querySelector('#frameLoading');
-      if (fl.classList.contains('is-hidden')) return false;
-      if (!/超出编码上限/.test(fl.textContent)) return false;
-      return {
-        overlay: fl.textContent,
-        isError: fl.classList.contains('is-error'),
-        hint: document.querySelector('#outScaleHint').textContent,
-        disabled: document.querySelector('#startBtn').disabled,
-        compare: document.querySelector('#frameBox').classList.contains('is-compare'),
-      };
-    })()`, 10000, 'over-limit overlay');
-    ok(over.isError && /5120×2880/.test(over.hint) && /超出编码上限/.test(over.hint) && over.disabled,
-      '4× 直出 5120×2880 被拦住并给出中文提示', JSON.stringify(over));
-
     // 手动选 2× 超采样（「先放大 4 倍再缩小 2 倍」）
-    await selectOutScale('2');
     const forced = await (async () => {
-      await waitFrameSize(2560, 1440, 240000, 0);
+      s0 = await frameSeq();
+      await selectOutScale('2');
+      await waitFrameSize(2560, 1440, 240000, s0);
       return ev(`({
         hint: document.querySelector('#outScaleHint').textContent,
         summary: document.querySelector('#outSummary').textContent,
@@ -1193,8 +1199,9 @@ async function main() {
     // ---------- K. 非 16:9 画幅（4:3）：舞台与结果都不裁切 ----------
     await dropFile(VIDEO43);
     await waitFor(`document.querySelector('.screen.workspace.is-active') !== null && document.querySelector('#fileName').textContent === 'tiny43.mp4'`, 15000, 'open 4:3 video');
+    await selectModel('#interpModel', '');
+    await sleep(200);
     s0 = await frameSeq();
-    await selectCard('clarity');
     await selectModel('#clarityModel', 'nomosuni-2x');
     await waitFrameSize(640, 480, 120000, s0);
     const a43 = await ev(`(() => {

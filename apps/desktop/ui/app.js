@@ -18,15 +18,14 @@
   const { listen } = tauri.event;
 
   /* ---------- 静态对照表（与 models/catalog.json / DESIGN.md 对齐） ---------- */
-  const CARD_NAME = { clarity: '高清放大', smoothness: '补帧', both: '一起做' };
   const UPSCALE_LABELS = {
-    'nomosuni-2x': '实拍快速 2× 放大',
-    'realplksr-webphoto-4x': '实拍精修 4× 放大（较慢）',
-    'animevideov3-4x': '动漫与 3D 4× 放大',
-    'animejanai-v3-sharp-2x': '动漫锐利 2× 放大（非商用）',
+    'nomosuni-2x': '实拍 · 快速 2×（NomosUni）',
+    'realplksr-webphoto-4x': '实拍 · 精修 4×（较慢，RealPLKSR）',
+    'animevideov3-4x': '动漫 / 3D · 4×（Real-ESRGAN）',
+    'animejanai-v3-sharp-2x': '动漫 · 锐利 2×（AnimeJaNai V3）',
   };
   const INTERP_LABELS = {
-    'rife-4.26': '流畅补帧（质量优先）',
+    'rife-4.26': '流畅补帧（RIFE 4.26）',
   };
   /** H.264 硬件编码（NVENC）最大边长 4096；超出时需要超采样缩小到更低的输出倍率 */
   const MAX_OUTPUT_EDGE = 4096;
@@ -47,12 +46,10 @@
     view: 'frame',
     file: null,
     cfg: {
-      card: 'both',
-      upscaleModel: 'auto',
-      outScale: 'auto',
-      interpModel: 'auto',
+      upscaleModel: '',
+      outScale: 1,
+      interpModel: '',
       outDir: '',
-      presetId: 'builtin-both',
     },
     sheetOpen: false,
     big: false,
@@ -71,9 +68,8 @@
   const fileThumb = $('#fileThumb');
   const fileNameEl = $('#fileName');
   const fileMetaEl = $('#fileMeta');
-  const cards = $$('.card');
+  const recLine = $('#recLine');
   const recNote = $('#recNote');
-  const cardNote = $('#cardNote');
   const startBtn = $('#startBtn');
   const outSummary = $('#outSummary');
   const changeFileBtn = $('#changeFileBtn');
@@ -163,13 +159,6 @@
     changeDirBtn: $('#changeDirBtn'),
     resetDirBtn: $('#resetDirBtn'),
     hwInfo: $('#hwInfo'),
-    presetSelect: $('#presetSelect'),
-    savePresetBtn: $('#savePresetBtn'),
-    deletePresetBtn: $('#deletePresetBtn'),
-    presetSaveRow: $('#presetSaveRow'),
-    presetNameInput: $('#presetNameInput'),
-    presetSaveConfirm: $('#presetSaveConfirm'),
-    presetSaveCancel: $('#presetSaveCancel'),
     aboutVersion: $('#aboutVersion'),
     copyDiagBtn: $('#copyDiagBtn'),
   };
@@ -250,18 +239,16 @@
     toastTimer = setTimeout(() => toastEl.classList.remove('show'), ms);
   }
 
-  function modelScale(id) {
-    if (id === 'auto') {
-      const models = app.boot ? app.boot.models : [];
-      const auto = models.find((m) => m.kind === 'upscale' && m.id === 'nomosuni-2x' && m.ready)
-        || models.find((m) => m.kind === 'upscale' && m.ready);
-      return auto && auto.scale ? auto.scale : 2;
-    }
-    const m = (app.boot ? app.boot.models : []).find((x) => x.id === id);
-    return m && m.scale ? m.scale : 2;
+  function modelById(id) {
+    return (app.boot ? app.boot.models : []).find((x) => x.id === id) || null;
   }
 
-  /** 模型倍率的所有整数分之一选项（4→[4,2,1]，2→[2,1]，1→[1]） */
+  function modelScale(id) {
+    const m = modelById(id);
+    return m && m.scale ? m.scale : 0;
+  }
+
+  /** 模型倍率的所有整数分之一选项（4→[4,2,1]，2→[2,1]） */
   function scaleOptions(ms) {
     const out = [];
     for (let s = ms; s >= 1; s = Math.floor(s / 2)) out.push(s);
@@ -269,25 +256,27 @@
     return out;
   }
 
-  /** 自动输出倍率：放得下（最长边 ≤4096）就用模型倍率，否则逐次减半（超采样） */
-  function autoOutScale(ms) {
+  /** 输出倍率是否不超过显卡编码边长上限（4096） */
+  function outScaleFits(scale) {
     const f = app.file;
-    let s = ms;
-    while (f && s > 1 && (f.width * s > MAX_OUTPUT_EDGE || f.height * s > MAX_OUTPUT_EDGE)) {
-      s = Math.floor(s / 2);
-    }
-    return s;
+    if (!f) return true;
+    return f.width * scale <= MAX_OUTPUT_EDGE && f.height * scale <= MAX_OUTPUT_EDGE;
+  }
+
+  /** 默认输出倍率：模型直出；直出超过 4096 时退到不超限的最高倍率 */
+  function defaultOutScale(ms) {
+    if (!ms) return 1;
+    return scaleOptions(ms).find((s) => outScaleFits(s)) || 1;
   }
 
   /** 当前模型倍率 ms 与最终输出倍率 eff（超采样时 eff < ms） */
   function outScaleInfo() {
+    if (!hasUpscale()) return { ms: 0, eff: 0, over: false };
     const ms = modelScale(app.cfg.upscaleModel);
     if (ms <= 1) return { ms, eff: ms, over: false };
     const opts = scaleOptions(ms);
-    const pref = app.cfg.outScale;
-    const eff = pref && pref !== 'auto' && opts.includes(Number(pref))
-      ? Number(pref)
-      : autoOutScale(ms);
+    const pick = Number(app.cfg.outScale);
+    const eff = opts.includes(pick) ? pick : defaultOutScale(ms);
     const f = app.file;
     const over = !!f && (f.width * eff > MAX_OUTPUT_EDGE || f.height * eff > MAX_OUTPUT_EDGE);
     return { ms, eff, over };
@@ -298,19 +287,51 @@
     return { w: f.width * scale, h: f.height * scale };
   }
 
-  function hasUpscale() { return app.cfg.card !== 'smoothness'; }
-  function hasInterp() { return app.cfg.card !== 'clarity'; }
+  function hasUpscale() { return !!app.cfg.upscaleModel; }
+  function hasInterp() { return !!app.cfg.interpModel; }
+  function derivedCard() {
+    if (hasUpscale()) return hasInterp() ? 'both' : 'clarity';
+    return hasInterp() ? 'smoothness' : 'clarity';
+  }
 
   function readyCount(kind) {
     return (app.boot && app.boot.models ? app.boot.models : []).filter((m) => m.kind === kind && m.ready).length;
   }
 
+  function firstReady(kind, preferredId) {
+    const models = (app.boot && app.boot.models ? app.boot.models : []).filter((m) => m.kind === kind && m.ready);
+    if (preferredId) {
+      const hit = models.find((m) => m.id === preferredId);
+      if (hit) return hit.id;
+    }
+    const fallback = kind === 'upscale' ? 'nomosuni-2x' : 'rife-4.26';
+    const hit = models.find((m) => m.id === fallback);
+    return hit ? hit.id : (models[0] ? models[0].id : '');
+  }
+
   /** 当前方案缺少哪类模型（界面提示用） */
   function missingModels() {
     const miss = [];
-    if (hasUpscale() && readyCount('upscale') === 0) miss.push('放大');
-    if (hasInterp() && readyCount('interp') === 0) miss.push('补帧');
+    if (hasUpscale() && !(modelById(app.cfg.upscaleModel) || {}).ready) miss.push('放大');
+    if (hasInterp() && !(modelById(app.cfg.interpModel) || {}).ready) miss.push('补帧');
     return miss;
+  }
+
+  /** 打开视频时按后端推荐规则预选具体模型与倍率（不再有“自动”选项） */
+  function applyRecommendation(v) {
+    const rec = (v && v.recommendation) || {};
+    const upRec = firstReady('upscale', rec.suggestedUpscaleModel || '');
+    const ipRec = firstReady('interp', rec.suggestedInterpModel || '');
+    const wantUp = !!(rec.needsClarity || rec.card === 'clarity' || rec.card === 'both');
+    const wantIp = !!(rec.needsSmoothness || rec.card === 'smoothness' || rec.card === 'both');
+    let up = wantUp ? upRec : '';
+    let ip = wantIp ? ipRec : '';
+    if (!up && !ip) up = upRec;
+    app.cfg.upscaleModel = up;
+    app.cfg.interpModel = ip;
+    app.cfg.outScale = up ? defaultOutScale(modelScale(up)) : 1;
+    if (recLine) recLine.title = Array.isArray(rec.reasons) ? rec.reasons.join('\n') : '';
+    if (recNote) recNote.textContent = '按视频信息预选';
   }
 
   async function copyText(text) {
@@ -385,7 +406,6 @@
   /* ---------- 屏幕切换 ---------- */
   function setScreen(name) {
     app.screen = name;
-    if (name !== 'workspace') showPresetSave(false);
     screens.forEach((s) => s.classList.toggle('is-active', s.dataset.screen === name));
     if (name === 'workspace') {
       renderWorkspaceHead();
@@ -409,105 +429,87 @@
 
   /* ---------- 方案栏渲染 ---------- */
   function renderAll() {
-    renderCards();
     renderConfig();
     renderSheet();
-    rebuildPresetOptions();
-  }
-
-  function cardNoteText() {
-    const f = app.file;
-    if (!f) return '—';
-    const info = outScaleInfo();
-    const eff = info.eff;
-    const o = outSize(eff);
-    if (app.cfg.card === 'clarity') {
-      const base = eff === 1
-        ? `${f.width}×${f.height}（保持原大小）`
-        : `${f.width}×${f.height} → ${o.w}×${o.h}`;
-      return base + (info.ms > eff ? `（${info.ms}× 超采样）` : '');
-    }
-    if (app.cfg.card === 'smoothness') return `帧率 ${fmtFps(f.fps)} 帧 → ${fmtFps(f.fps * 2)} 帧`;
-    return `${o.w}×${o.h} · ${fmtFps(f.fps * 2)} 帧`;
-  }
-
-  function renderCards() {
-    cards.forEach((c) => {
-      const on = c.dataset.card === app.cfg.card;
-      c.classList.toggle('is-selected', on);
-      c.setAttribute('aria-checked', String(on));
-    });
-    if (!app.file) return;
-    const f = app.file;
-
-    // 推荐角标与推荐说明
-    const recCard = f.recommendation ? f.recommendation.card : '';
-    cards.forEach((c) => {
-      const badge = c.querySelector('.badge');
-      if (badge) badge.hidden = c.dataset.card !== recCard;
-    });
-    recNote.textContent = recCard
-      ? `按视频信息推荐「${CARD_NAME[recCard]}」`
-      : '按视频信息推荐';
-
-    cardNote.textContent = cardNoteText();
-    outSummary.textContent = outSummaryText();
   }
 
   function outSummaryText() {
     const f = app.file;
     if (!f) return '';
+    if (!hasUpscale() && !hasInterp()) return '请选择放大模型或补帧方案';
     const up = hasUpscale();
     const ip = hasInterp();
     const info = outScaleInfo();
-    const o = outSize(info.eff);
-    const dims = up ? `${o.w}×${o.h}` : `${f.width}×${f.height}`;
+    const dims = up
+      ? `${outSize(info.eff).w}×${outSize(info.eff).h}`
+      : `${f.width}×${f.height}`;
     const ss = up && info.ms > info.eff ? ` · ${info.ms}× 超采样到 ${info.eff}×` : '';
     const fps = fmtFps(ip ? f.fps * 2 : f.fps);
     return `输出 ${dims}${ss} · ${fps} 帧 · MP4`;
   }
 
-  function ensureOption(select, value) {
-    return Array.from(select.options).some((o) => o.value === value) ? value : 'auto';
+  function ensureValue(select, value) {
+    return Array.from(select.options).some((o) => o.value === value && !o.disabled) ? value : '';
   }
 
   function renderConfig() {
-    el.upscaleRow.hidden = !hasUpscale();
-    el.interpRow.hidden = !hasInterp();
-    frameTip.hidden = app.cfg.card !== 'smoothness';
+    el.upscaleRow.hidden = false;
+    el.interpRow.hidden = false;
+    frameTip.hidden = !(hasInterp() && !hasUpscale());
 
-    app.cfg.upscaleModel = ensureOption(el.clarityModel, app.cfg.upscaleModel);
-    app.cfg.interpModel = ensureOption(el.interpModel, app.cfg.interpModel);
+    app.cfg.upscaleModel = ensureValue(el.clarityModel, app.cfg.upscaleModel);
+    app.cfg.interpModel = ensureValue(el.interpModel, app.cfg.interpModel);
     el.clarityModel.value = app.cfg.upscaleModel;
     el.interpModel.value = app.cfg.interpModel;
 
     const f = app.file;
-    const ms = modelScale(app.cfg.upscaleModel);
-    const showOut = !!f && hasUpscale() && ms > 1;
-    el.outScaleRow.hidden = !showOut;
+    const up = hasUpscale();
+    const ip = hasInterp();
+    const nothing = !up && !ip;
+    const ms = up ? modelScale(app.cfg.upscaleModel) : 0;
     let overLimit = false;
+
     if (f) {
-      el.upscaleHint.textContent = ms === 1
-        ? `保持 ${f.width}×${f.height}，只修复画质`
-        : `模型 ${ms}×`;
-      el.interpHint.textContent = `${fmtFps(f.fps)} 帧 → ${fmtFps(f.fps * 2)} 帧`;
+      if (up) {
+        const m = modelById(app.cfg.upscaleModel);
+        el.upscaleHint.textContent = `模型 ${ms}×`;
+        el.upscaleHint.title = m && m.origName ? m.origName : '';
+      } else if (readyCount('upscale') === 0) {
+        el.upscaleHint.textContent = '缺少放大模型文件：请重新解压完整的绿色版';
+        el.upscaleHint.title = '';
+      } else {
+        el.upscaleHint.textContent = ip ? `不放大，保持 ${f.width}×${f.height}` : '不放大';
+        el.upscaleHint.title = '';
+      }
+      if (ip) {
+        el.interpHint.textContent = `${fmtFps(f.fps)} 帧 → ${fmtFps(f.fps * 2)} 帧`;
+      } else if (readyCount('interp') === 0) {
+        el.interpHint.textContent = '缺少补帧模型文件：请重新解压完整的绿色版';
+      } else {
+        el.interpHint.textContent = `不补帧（保持 ${fmtFps(f.fps)} 帧）`;
+      }
     }
+
+    const showOut = !!f && up && ms > 1;
+    el.outScaleRow.hidden = !showOut;
     if (showOut) {
       const opts = scaleOptions(ms);
-      if (app.cfg.outScale !== 'auto' && !opts.includes(Number(app.cfg.outScale))) {
-        app.cfg.outScale = 'auto';
+      if (!opts.includes(Number(app.cfg.outScale)) || !outScaleFits(Number(app.cfg.outScale))) {
+        app.cfg.outScale = defaultOutScale(ms);
       }
-      const autoEff = autoOutScale(ms);
-      el.outScaleSelect.innerHTML = `<option value="auto">自动（${autoEff}×${autoEff < ms ? '，超采样' : ''}）</option>`
-        + opts.map((s) => `<option value="${s}">${s === ms
+      el.outScaleSelect.innerHTML = opts.map((s) => {
+        const ok = outScaleFits(s);
+        const text = s === ms
           ? `${ms}× 直出`
-          : `${s}× 超采样（${ms}× 放大后缩小）`}</option>`).join('');
-      el.outScaleSelect.value = app.cfg.outScale;
+          : (s === 1 ? `1×（保持原分辨率）` : `${s}× 超采样`);
+        return `<option value="${s}"${ok ? '' : ' disabled'}>${text}${ok ? '' : ' · 超出 4096 上限'}</option>`;
+      }).join('');
+      el.outScaleSelect.value = String(app.cfg.outScale);
       const info = outScaleInfo();
       const o = outSize(info.eff);
       overLimit = info.over;
       el.outScaleHint.textContent = overLimit
-        ? `输出 ${o.w}×${o.h} 超出编码上限 ${MAX_OUTPUT_EDGE}，请选更低的输出倍率`
+        ? `输出 ${o.w}×${o.h} 超出编码上限 ${MAX_OUTPUT_EDGE}，请降低输出倍率`
         : (info.eff < ms
           ? `输出 ${o.w}×${o.h} · ${ms}× 超采样到 ${info.eff}×（画面更干净）`
           : `输出 ${o.w}×${o.h}`);
@@ -517,14 +519,13 @@
     }
 
     const miss = missingModels();
-    if (miss.includes('放大')) el.upscaleHint.textContent = '缺少放大模型文件';
-    if (miss.includes('补帧')) el.interpHint.textContent = '缺少补帧模型文件';
-    startBtn.disabled = app.running || miss.length > 0 || overLimit;
+    startBtn.disabled = app.running || miss.length > 0 || overLimit || nothing;
     const missTitle = miss.length ? '模型文件缺失：请重新解压完整的 DxVideo 绿色版' : '';
     const overTitle = overLimit ? `输出尺寸超过 ${MAX_OUTPUT_EDGE}，请把输出倍率改成 2× 超采样或更低` : '';
+    const nothingTitle = nothing ? '请先选择放大模型或补帧方案' : '';
     startBtn.title = app.running
       ? '正在处理整段视频…'
-      : (missTitle || overTitle || '按当前方案处理整个视频');
+      : (missTitle || overTitle || nothingTitle || '按当前方案处理整个视频');
     startBtn.textContent = app.running ? '正在处理…' : '开始处理整段';
     if (f) outSummary.textContent = outSummaryText();
   }
@@ -547,34 +548,7 @@
       : '未检测到可用的显卡编码器，将使用 CPU 编码';
   }
 
-  /* ---------- 预设 ---------- */
-  function refreshPresetId() {
-    const c = app.cfg;
-    const clean = c.upscaleModel === 'auto' && c.interpModel === 'auto' && c.outScale === 'auto';
-    c.presetId = clean ? 'builtin-' + c.card : 'custom';
-  }
-
-  function userPresetById(id) {
-    return app.boot.userPresets.find((p) => p.id === id);
-  }
-
-  function rebuildPresetOptions() {
-    const sel = el.presetSelect;
-    const list = app.boot.builtinPresets.map((p) => ({ id: p.id, name: `${p.name}（内置）` }));
-    if (app.cfg.presetId === 'custom') list.push({ id: 'custom', name: '自定义设置' });
-    app.boot.userPresets.forEach((p) => list.push({ id: p.id, name: p.name }));
-    sel.innerHTML = '';
-    list.forEach((o) => {
-      const op = document.createElement('option');
-      op.value = o.id;
-      op.textContent = o.name;
-      sel.appendChild(op);
-    });
-    sel.value = app.cfg.presetId;
-    const isUser = !!userPresetById(app.cfg.presetId);
-    el.deletePresetBtn.hidden = !isUser;
-  }
-
+  /* ---------- 方案变化 ---------- */
   /** 方案变化后：在帧视图里自动重算这一帧；在结果视图里先记下，返回预览时再算 */
   function onCfgAffectsPreview() {
     if (app.running || app.screen !== 'workspace' || !app.file) return;
@@ -582,84 +556,17 @@
     else if (app.view === 'result') frame.dirty = true;
   }
 
-  function selectCard(card) {
-    if (app.cfg.card === card) return;
-    app.cfg.card = card;
-    refreshPresetId();
-    renderAll();
-    onCfgAffectsPreview();
+  function setUpscaleModel(value) {
+    app.cfg.upscaleModel = value || '';
+    app.cfg.outScale = app.cfg.upscaleModel ? defaultOutScale(modelScale(app.cfg.upscaleModel)) : 1;
   }
 
-  function changeCfg(patch) {
-    Object.assign(app.cfg, patch);
-    refreshPresetId();
-    renderAll();
+  function setOutScale(value) {
+    app.cfg.outScale = Number(value) || 1;
   }
 
-  function showPresetSave(show) {
-    el.presetSaveRow.hidden = !show;
-    if (show) {
-      el.presetNameInput.value = '';
-      el.presetNameInput.classList.remove('is-error');
-      el.presetNameInput.placeholder = '给预设起个名字';
-      el.presetNameInput.focus({ preventScroll: true });
-    }
-  }
-
-  async function savePreset() {
-    const input = el.presetNameInput;
-    const name = input.value.trim();
-    const builtinNames = app.boot.builtinPresets.map((p) => p.name);
-    const taken = builtinNames.includes(name) || app.boot.userPresets.some((p) => p.name === name);
-    if (!name || taken) {
-      input.classList.add('is-error');
-      input.value = '';
-      input.placeholder = !name ? '先起个名字' : '已经有同名的预设了';
-      input.focus({ preventScroll: true });
-      return;
-    }
-    try {
-      const list = await invoke('save_preset', {
-        req: {
-          name,
-          card: app.cfg.card,
-          upscaleModel: app.cfg.upscaleModel,
-          interpModel: app.cfg.interpModel,
-          quality: 'high',
-          speed: 'auto',
-        },
-      });
-      app.boot.userPresets = list;
-      const saved = list.find((p) => p.name === name);
-      if (saved) app.cfg.presetId = saved.id;
-      showPresetSave(false);
-      renderAll();
-      toast(`已保存为预设「${name}」`);
-    } catch (e) {
-      const msg = String(e);
-      if (msg.includes('同名')) {
-        input.classList.add('is-error');
-        input.value = '';
-        input.placeholder = '已经有同名的预设了';
-        input.focus({ preventScroll: true });
-      } else {
-        toast(msg, 3600);
-      }
-    }
-  }
-
-  async function deletePreset() {
-    const id = app.cfg.presetId;
-    const p = userPresetById(id);
-    if (!p) return;
-    try {
-      app.boot.userPresets = await invoke('delete_preset', { id });
-      refreshPresetId();
-      renderAll();
-      toast(`已删除预设「${p.name}」`);
-    } catch (e) {
-      toast(String(e), 3200);
-    }
+  function setInterpModel(value) {
+    app.cfg.interpModel = value || '';
   }
 
   /* ---------- 文件选择 / 探测 ---------- */
@@ -690,11 +597,7 @@
     try {
       const v = await invoke('probe_video', { path });
       app.file = v;
-      app.cfg.card = v.recommendation && v.recommendation.card ? v.recommendation.card : 'both';
-      app.cfg.upscaleModel = 'auto';
-      app.cfg.outScale = 'auto';
-      app.cfg.interpModel = 'auto';
-      refreshPresetId();
+      applyRecommendation(v);
       resetFrameState();
       frame.total = Math.max(1, Math.round(v.durationSecs * (v.fps > 0 ? v.fps : 30)));
       setFrameIdx(initialFrameIdx(v));
@@ -1273,6 +1176,10 @@
 
   async function startProcessing() {
     if (!app.file || app.running) return;
+    if (!hasUpscale() && !hasInterp()) {
+      toast('请先选择放大模型或补帧方案。', 3200);
+      return;
+    }
     const miss = missingModels();
     if (miss.length) {
       toast(`缺少${miss.join('、')}模型文件：请重新解压完整的 DxVideo 绿色版（models 文件夹需与 DxVideo.exe 放在一起）。`, 4200);
@@ -1284,7 +1191,6 @@
       return;
     }
     if (app.sheetOpen) openSheet(false, { silent: true });
-    showPresetSave(false);
     app.running = true;
     app.paused = false;
     app.cancelling = false;
@@ -1295,6 +1201,8 @@
 
     clearTimeout(frame.enhanceTimer);
     frame.token++;
+    frame.busy = false;
+    frame.err = '';
     closeCompare();
     setBig(false);
 
@@ -1313,14 +1221,13 @@
       const res = await invoke('start_run', {
         req: {
           input: f.path,
-          card: app.cfg.card,
-          upscaleModel: app.cfg.upscaleModel,
-          interpModel: app.cfg.interpModel,
+          card: derivedCard(),
+          upscaleModel: hasUpscale() ? app.cfg.upscaleModel : '',
+          interpModel: hasInterp() ? app.cfg.interpModel : '',
           outScale: info.ms > 1 && info.eff !== info.ms ? info.eff : null,
           quality: 'high',
           speed: 'auto',
           outputDir: app.cfg.outDir || null,
-          presetId: app.cfg.presetId && app.cfg.presetId.startsWith('user-') ? app.cfg.presetId : null,
         },
       });
       app.currentOutput = res.outputPath;
@@ -1654,11 +1561,7 @@
     try {
       const v = await invoke('probe_video', { path: it.inputPath });
       app.file = v;
-      app.cfg.card = v.recommendation && v.recommendation.card ? v.recommendation.card : 'both';
-      app.cfg.upscaleModel = 'auto';
-      app.cfg.outScale = 'auto';
-      app.cfg.interpModel = 'auto';
-      refreshPresetId();
+      applyRecommendation(v);
       resetFrameState();
       frame.total = Math.max(1, Math.round(v.durationSecs * (v.fps > 0 ? v.fps : 30)));
       setFrameIdx(initialFrameIdx(v));
@@ -1681,10 +1584,12 @@
     }
   }
 
+  let recentReq = 0;
   async function refreshRecent() {
+    const token = ++recentReq;
     try {
       const items = await invoke('recent');
-      renderRecent(items);
+      if (token === recentReq) renderRecent(items);
     } catch (e) {
       console.warn(e);
     }
@@ -1710,6 +1615,7 @@
     resetRecentClear();
     try {
       await invoke('clear_recent');
+      recentReq++;
       renderRecent([]);
       toast('已清空最近处理记录（不会删除已生成的视频）');
     } catch (e) {
@@ -1828,17 +1734,18 @@
   /* ---------- 初始化与事件绑定 ---------- */
   function populateModels() {
     const models = app.boot.models || [];
-    const up = models.filter((m) => m.kind === 'upscale' && m.ready);
-    const ip = models.filter((m) => m.kind === 'interp' && m.ready);
-
     const label = (m, labels) => {
       const zh = labels[m.id] || m.name;
-      return m.origName ? `${zh}（${m.origName}）` : zh;
+      return m.origName && !labels[m.id] ? `${zh}（${m.origName}）` : zh;
     };
-    el.clarityModel.innerHTML = '<option value="auto">自动（按画面推荐）</option>'
-      + up.map((m) => `<option value="${escapeHtml(m.id)}">${escapeHtml(label(m, UPSCALE_LABELS))}</option>`).join('');
-    el.interpModel.innerHTML = '<option value="auto">自动（推荐）</option>'
-      + ip.map((m) => `<option value="${escapeHtml(m.id)}">${escapeHtml(label(m, INTERP_LABELS))}</option>`).join('');
+    const options = (kind, labels) => models
+      .filter((m) => m.kind === kind)
+      .map((m) => {
+        const text = label(m, labels) + (m.ready ? '' : '（文件缺失）');
+        return `<option value="${escapeHtml(m.id)}"${m.ready ? '' : ' disabled'}>${escapeHtml(text)}</option>`;
+      }).join('');
+    el.clarityModel.innerHTML = '<option value="">不放大</option>' + options('upscale', UPSCALE_LABELS);
+    el.interpModel.innerHTML = '<option value="">不补帧</option>' + options('interp', INTERP_LABELS);
   }
 
   function bindEvents() {
@@ -1848,20 +1755,19 @@
     pauseBtn.addEventListener('click', onPauseClick);
     cancelBtn.addEventListener('click', onCancelClick);
 
-    cards.forEach((c) => c.addEventListener('click', () => {
-      if (app.running) return;
-      selectCard(c.dataset.card);
-    }));
     el.clarityModel.addEventListener('change', () => {
-      changeCfg({ upscaleModel: el.clarityModel.value });
+      setUpscaleModel(el.clarityModel.value);
+      renderAll();
       onCfgAffectsPreview();
     });
     el.outScaleSelect.addEventListener('change', () => {
-      changeCfg({ outScale: el.outScaleSelect.value });
+      setOutScale(el.outScaleSelect.value);
+      renderAll();
       onCfgAffectsPreview();
     });
     el.interpModel.addEventListener('change', () => {
-      changeCfg({ interpModel: el.interpModel.value });
+      setInterpModel(el.interpModel.value);
+      renderAll();
       onCfgAffectsPreview();
     });
 
@@ -1919,45 +1825,6 @@
       app.cfg.outDir = '';
       renderSheet();
       persistSettings({ outputDir: '' });
-    });
-
-    // 预设
-    el.savePresetBtn.addEventListener('click', () => showPresetSave(true));
-    el.presetSaveCancel.addEventListener('click', () => showPresetSave(false));
-    el.presetSaveConfirm.addEventListener('click', savePreset);
-    el.presetNameInput.addEventListener('input', () => {
-      el.presetNameInput.classList.remove('is-error');
-      el.presetNameInput.placeholder = '给预设起个名字';
-    });
-    el.presetNameInput.addEventListener('keydown', (e) => {
-      if (e.key === 'Enter') { e.preventDefault(); savePreset(); }
-      else if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); showPresetSave(false); }
-    });
-    el.deletePresetBtn.addEventListener('click', deletePreset);
-    el.presetSelect.addEventListener('change', () => {
-      const id = el.presetSelect.value;
-      if (id === 'custom') return;
-      const builtin = app.boot.builtinPresets.find((p) => p.id === id);
-      if (builtin) {
-        app.cfg.card = builtin.card;
-        app.cfg.upscaleModel = 'auto';
-        app.cfg.outScale = 'auto';
-        app.cfg.interpModel = 'auto';
-        app.cfg.presetId = id;
-        renderAll();
-        onCfgAffectsPreview();
-        return;
-      }
-      const p = userPresetById(id);
-      if (p) {
-        app.cfg.card = p.card;
-        app.cfg.upscaleModel = p.upscaleModel || 'auto';
-        app.cfg.outScale = 'auto';
-        app.cfg.interpModel = p.interpModel || 'auto';
-        app.cfg.presetId = p.id;
-        renderAll();
-        onCfgAffectsPreview();
-      }
     });
 
     // 结果视图按钮
@@ -2211,7 +2078,6 @@
     // 应用上次记住的设置
     const s = app.boot.settings || {};
     app.cfg.outDir = s.outputDir || '';
-    refreshPresetId();
 
     renderRecent(app.boot.recent || []);
     resolveHardwareInfo();

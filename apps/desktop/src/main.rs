@@ -343,6 +343,10 @@ struct RecommendationView {
     card: String,
     confidence: f32,
     reasons: Vec<String>,
+    needs_clarity: bool,
+    needs_smoothness: bool,
+    suggested_upscale_model: Option<String>,
+    suggested_interp_model: Option<String>,
 }
 
 #[derive(Serialize)]
@@ -1029,6 +1033,10 @@ async fn probe_video(
             card: card_str(rec.card).into(),
             confidence: rec.confidence,
             reasons: rec.reasons,
+            needs_clarity: rec.needs_clarity,
+            needs_smoothness: rec.needs_smoothness,
+            suggested_upscale_model: rec.suggested_upscale_model,
+            suggested_interp_model: rec.suggested_interp_model,
         },
     })
 }

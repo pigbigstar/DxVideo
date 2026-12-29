@@ -203,32 +203,12 @@
 
           <!-- 右侧：方案栏 -->
           <aside class="panel" id="panel" aria-label="处理方案">
-            <div class="modes">
-              <div class="modes-head">
-                <span class="modes-title" id="modesLabel">处理方式</span>
-                <span class="modes-rec"><svg class="icon" aria-hidden="true"><use href="#i-sparkle"/></svg><span id="recNote">按视频信息推荐</span></span>
-              </div>
-              <div class="cards" role="radiogroup" aria-labelledby="modesLabel">
-                <button class="card" type="button" role="radio" aria-checked="false" data-card="clarity" title="画面更大，细节更清楚">
-                  <span class="card-icon"><svg class="icon" aria-hidden="true"><use href="#i-clarity"/></svg></span>
-                  <span class="card-title">高清放大</span>
-                  <span class="badge" hidden>推荐</span>
-                </button>
-                <button class="card" type="button" role="radio" aria-checked="false" data-card="smoothness" title="帧率翻倍，动作更顺滑">
-                  <span class="card-icon"><svg class="icon" aria-hidden="true"><use href="#i-smooth"/></svg></span>
-                  <span class="card-title">补帧</span>
-                  <span class="badge" hidden>推荐</span>
-                </button>
-                <button class="card" type="button" role="radio" aria-checked="true" data-card="both" title="放大画面，同时补帧；慢一些">
-                  <span class="card-icon"><svg class="icon" aria-hidden="true"><use href="#i-both"/></svg></span>
-                  <span class="card-title">一起做</span>
-                  <span class="badge" hidden>推荐</span>
-                </button>
-              </div>
-              <div class="card-note" id="cardNote">—</div>
-            </div>
-
             <div class="config" role="group" aria-label="处理选项">
+              <div class="config-head">
+                <span class="config-title">处理方案</span>
+                <span class="config-rec" id="recLine" title=""><svg class="icon" aria-hidden="true"><use href="#i-sparkle"/></svg><span id="recNote">按视频信息预选</span></span>
+              </div>
+
               <div class="config-row" id="upscaleRow">
                 <label class="config-label" for="clarityModel">放大模型</label>
                 <div class="select-wrap config-select">
@@ -248,35 +228,12 @@
               </div>
 
               <div class="config-row" id="interpRow">
-                <label class="config-label" for="interpModel">补帧方案</label>
+                <label class="config-label" for="interpModel">补帧</label>
                 <div class="select-wrap config-select">
                   <select id="interpModel"></select>
                   <svg class="icon chevron" aria-hidden="true"><use href="#i-chevron"/></svg>
                 </div>
                 <span class="config-hint" id="interpHint"></span>
-              </div>
-
-              <div class="config-row" id="presetRow">
-                <label class="config-label" for="presetSelect">预设</label>
-                <div class="select-wrap config-select">
-                  <select id="presetSelect"></select>
-                  <svg class="icon chevron" aria-hidden="true"><use href="#i-chevron"/></svg>
-                </div>
-                <span class="config-hint"></span>
-                <div class="config-actions">
-                  <button class="btn btn-secondary btn-sm" id="savePresetBtn" type="button" title="把当前这一整套选择存成预设，下次点一下就用">另存为…</button>
-                  <button class="btn btn-ghost btn-sm btn-danger-text" id="deletePresetBtn" type="button" hidden>删除</button>
-                </div>
-              </div>
-
-              <div class="config-row config-save" id="presetSaveRow" hidden>
-                <label class="config-label" for="presetNameInput">名称</label>
-                <input class="input" id="presetNameInput" type="text" maxlength="12" placeholder="给预设起个名字" aria-label="预设名称">
-                <span class="config-hint"></span>
-                <div class="config-actions">
-                  <button class="btn btn-primary btn-sm" id="presetSaveConfirm" type="button">保存</button>
-                  <button class="btn btn-ghost btn-sm" id="presetSaveCancel" type="button">取消</button>
-                </div>
               </div>
 
               <p class="config-tip" id="frameTip" hidden>单帧对比只展示放大效果；补帧改善的是运动流畅度，整段处理后在结果里播放对比。</p>
@@ -311,7 +268,7 @@
       </header>
 
       <div class="sheet-body">
-        <p class="sheet-note">处理方式、放大模型、补帧方案和预设在右侧方案栏里选择。</p>
+        <p class="sheet-note">放大模型、输出倍率和补帧在右侧方案栏里选择。</p>
 
         <div class="field">
           <span class="label">保存位置</span>
@@ -351,7 +308,10 @@
             <div class="about-row"><dt>版本</dt><dd id="aboutVersion">—</dd></div>
             <div class="about-row"><dt>作者</dt><dd id="aboutAuthor">待补充（作者 ID）</dd></div>
             <div class="about-row"><dt>GitHub</dt><dd id="aboutRepo">待补充（仓库地址）</dd></div>
+            <div class="about-row"><dt>许可</dt><dd>代码 MIT；第三方组件与模型许可见下方</dd></div>
+            <div class="about-row"><dt>来源</dt><dd>项目最初为替代 REAL Video Enhancer 的使用体验而重写；本作为独立实现，不包含其源码（AGPL-3.0）</dd></div>
           </dl>
+          <p class="help license-note" id="aboutLicenses"><b>模型许可</b>：实拍 · 快速 2×（NomosUni）CC BY 4.0；实拍 · 精修 4×（RealPLKSR）CC BY 4.0；动漫 / 3D · 4×（Real-ESRGAN）BSD-3-Clause；动漫 · 锐利 2×（AnimeJaNai V3）CC BY-NC-SA 4.0（仅限非商业使用）；流畅补帧（RIFE 4.26）MIT。随包的 FFmpeg 为 GPLv3 独立程序，完整声明见包内 NOTICE.txt。</p>
           <p class="help">免费开源 · 所有处理都在本机完成。模型文件缺失时请重新解压完整的绿色版包。遇到问题可复制诊断信息发给作者。</p>
           <div class="sheet-foot">
             <button class="btn btn-ghost btn-sm" id="copyDiagBtn" type="button">复制诊断信息</button>
