@@ -9,7 +9,8 @@
 - 去掉全部「自动」选项：打开视频时按后端推荐规则（分辨率 / 码率 / 帧率）直接预选具体模型并显示，预选提示悬停可看依据；`RecommendationView` 增加 `needsClarity` / `needsSmoothness` / `suggestedUpscaleModel` / `suggestedInterpModel` 字段。目前没有画面内容（动漫 / 实拍）识别，预选为 `nomosuni-2x` + `rife-4.26`（或仅补帧 / 仅放大）。
 - 输出倍率去掉「自动」：列出模型直出与超采样档（1× / 2× / 4×），默认模型直出；直出超过 4096 时自动退到不超限的最高倍率（720p + 4× → 2× 超采样），超限选项置灰并标注；切换模型时按规则重算默认。
 - 放大模型下拉文案精简为「场景 · 特点 · 倍率（模型短名）」：实拍 · 快速 2×（NomosUni）、实拍 · 精修 4×（较慢，RealPLKSR）、动漫 / 3D · 4×（Real-ESRGAN）、动漫 · 锐利 2×（AnimeJaNai V3），去掉「（非商用）」字样；补帧为「不补帧 / 流畅补帧（RIFE 4.26）」。
-- 更多设置 → 关于：新增代码许可与模型许可清单（AnimeJaNai V3 的 CC BY-NC-SA 4.0 仅限非商业使用）。
+- 更多设置 → 关于：新增代码许可与模型许可清单（AnimeJaNai V3 的 CC BY-NC-SA 4.0 仅限非商业使用）；作者与 GitHub 占位填入（Pigbigstar / `github.com/pigbigstar/DxVideo`）。
+- 发布准备：README 增加「下载」「系统要求」与 Releases / Issues 入口；仓库公开于 `https://github.com/pigbigstar/DxVideo`。
 - 顺带修复：开始整段处理时清除被取消的单帧增强忙碌状态；「最近处理」清空后不再被先前发出的刷新请求覆盖。
 - README / docs/DESIGN / docs/PRD / docs/DEV / packaging/README.txt 同步新界面与文案。
 

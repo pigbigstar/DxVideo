@@ -45,7 +45,7 @@ DxVideo · 本地视频高清放大 / 补帧（绿色版 v0.8.3）
 - 导出格式固定为 MP4（H.264 + AAC/原音频），与原视频放在一起：
   文件名加 _clear（高清放大）/ _smooth（补帧）/ _enhanced（一起做），不会覆盖原视频。
 - “更多设置”里还有：保存位置、外观（浅色 / 深色）、硬件加速（显示实际编码器）、
-  关于（版本 / 作者 / GitHub 占位、代码与模型许可说明）与复制诊断信息。
+  关于（版本 / 作者 / GitHub、代码与模型许可说明）与复制诊断信息。
   导出固定用高画质（CRF 18）与自动编码档，不需要调“输出质量 / 处理速度”。
 
 【已知情况】
@@ -77,9 +77,9 @@ DxVideo · 本地视频高清放大 / 补帧（绿色版 v0.8.3）
   因此命令行 dxvideo-cli 的 info 输出里“像素格式”可能显示为「未知像素格式」，不影响处理。
 
 【作者与项目地址】
-- 作者：<待补充：作者 ID>
-- GitHub：<待补充：仓库地址>
-- 问题反馈：<待补充：Issues 地址>（请附上“更多设置 → 关于 → 复制诊断信息”的内容）
+- 作者：Pigbigstar（@pigbigstar）
+- GitHub：https://github.com/pigbigstar/DxVideo
+- 问题反馈：https://github.com/pigbigstar/DxVideo/issues （请附上“更多设置 → 关于 → 复制诊断信息”的内容）
 
 【许可】
 - 本软件代码：MIT License（见 NOTICE.txt）。

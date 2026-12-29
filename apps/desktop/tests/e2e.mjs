@@ -470,8 +470,8 @@ async function main() {
     ok(/一起|原视频/.test(sheet.dir), '保存位置文案', sheet.dir);
     ok(/推理：显卡（DirectML）/.test(sheet.hw) && /编码：/.test(sheet.hw), '硬件加速两行说明', sheet.hw);
     ok(/^v\d+\.\d+\.\d+$/.test(sheet.about.version), '关于区显示版本号', sheet.about.version);
-    ok(/待补充|@|作者/.test(sheet.about.author), '关于区留出作者位', sheet.about.author);
-    ok(/待补充|github|https?:\/\//i.test(sheet.about.repo), '关于区留出 GitHub 位', sheet.about.repo);
+    ok(/Pigbigstar/.test(sheet.about.author) && /@pigbigstar/.test(sheet.about.author), '关于区显示作者', sheet.about.author);
+    ok(/github\.com\/pigbigstar\/DxVideo/.test(sheet.about.repo), '关于区显示 GitHub 仓库', sheet.about.repo);
     ok(!sheet.hasQuality && !sheet.hasSpeed && !sheet.hasModels, '设置面板已去掉输出质量 / 处理速度 / 模型文件', JSON.stringify(sheet));
     ok(/CC BY-NC-SA 4\.0/.test(sheet.licenses) && /仅限非商业使用/.test(sheet.licenses) && /MIT/.test(sheet.licenses) && /NomosUni|AnimeJaNai|RIFE/.test(sheet.licenses),
       '关于区列出模型许可（含非商业说明）', sheet.licenses);

@@ -7,6 +7,13 @@
 
 ![一页工作台：选帧单帧对比](docs/images/app-workspace.png)
 
+## 下载
+
+- **绿色版（免安装，解压即用）**：[Releases 下载 `DxVideo-0.8.3-win-x64.zip`](https://github.com/pigbigstar/DxVideo/releases/latest)（47.7MB，内置 5 个模型与精简 FFmpeg）
+- **系统要求**：Windows 10 1903+ / Windows 11（64 位）；需要 WebView2 运行时（Windows 11 已内置）；建议使用独立显卡或较新的核显——超分/补帧推理走 DirectML，视频编码自动选 NVENC / QSV / AMF，都不支持时回退 CPU（较慢，仍可用）。
+- **问题反馈**：[GitHub Issues](https://github.com/pigbigstar/DxVideo/issues)（请附上「更多设置 → 关于 → 复制诊断信息」的内容，已自动脱敏）。
+- 许可证与模型许可见[许可证与来源](#许可证与来源)；模型均为可免费再分发权重（AnimeJaNai V3 为 CC BY-NC-SA 4.0，**仅限非商业使用**）。
+
 ## 现在能做什么（v0.8.3 桌面版）
 
 - **更直接的方案栏（v0.8.3）**：去掉处理方式三张卡片、全部「自动」选项和预设。右侧只剩三项显式选择：放大模型（不放大 + 4 个模型）、输出倍率（默认模型直出，超 4096 自动降档并置灰超限项）、补帧（不补帧 + RIFE 4.26）。选了模型就是放大，不补帧就是不补帧，两个都选「无」时禁用开始。打开视频会按分辨率 / 帧率预选具体模型并标注（不再显示“自动”）。模型下拉文案精简、不再出现“非商用”；模型许可说明统一放在「更多设置 → 关于」。
@@ -23,7 +30,7 @@
 - **默认用显卡**：推理走 DirectML（不需要装 CUDA / cuDNN）；视频编码自动探测 NVIDIA NVENC → Intel QSV → AMD AMF，都不支持才回退 CPU（x264）。实际用的编码器在“更多设置 → 硬件加速”里看得到。
 - **导出固定 MP4**：H.264 + yuv420p + faststart；音频尽量原样保留（不兼容的编码转 AAC 192k）；输出名自动加 `_clear` / `_smooth` / `_enhanced`，不覆盖原片。
 - **处理过程看得见**：进度、剩余时间、当前进度对应的画面预览；可暂停 / 继续 / 取消（取消会清理半成品）。
-- **更多设置**：保存位置、浅色 / 深色外观、硬件加速（显示实际推理与编码器）、关于（版本 / 作者 / GitHub 占位、代码与模型许可说明）与复制脱敏诊断信息。
+- **更多设置**：保存位置、浅色 / 深色外观、硬件加速（显示实际推理与编码器）、关于（版本 / 作者 / GitHub、代码与模型许可说明）与复制脱敏诊断信息。
 - **内置精简 FFmpeg**：绿色版自带自建的精简 `ffmpeg/ffmpeg.exe`（`--enable-small -Os`，17.3MB）与极简 `ffmpeg/ffprobe.exe`（只做媒体探测，5.2MB），两个 exe 合计约 22.5MB（原完整版 322MB），解压即用；保留全部解码器与常见容器、AV1 软解（libaom）、libx264 与 NVENC/QSV/AMF 硬编、AAC/PNG/MJPEG。自定义安装的 FFmpeg 仍可通过环境变量 / 设置覆盖。
 - **旧版数据自动迁移**：首次启动会把旧 `%LOCALAPPDATA%\10VE` 里的设置、预设、最近处理复制到 `%LOCALAPPDATA%\DxVideo`（不覆盖已有文件，旧目录保留）。
 - **命令行版 `dxvideo-cli`**：`probe / run / presets / models / doctor`，适合批处理；`--encoder auto|nvenc|qsv|amf|x264`。
@@ -46,15 +53,21 @@
 |---|---|
 | ![放大结果](docs/images/app-result-clarity.png) | ![最近处理](docs/images/app-recent.png) |
 
+| 720p + 4× 超采样：整段结果 2560×1440 | 一起做（4× 放大 + 补帧）结果 640×360 |
+|---|---|
+| ![超采样整段结果](docs/images/app-supersample-result.png) | ![一起做结果](docs/images/app-result-both.png) |
+
+> 截图来自 e2e 自测使用的小尺寸测试片（`tiny.mp4` 等彩条测试图案），不是实际影片画面；用于展示界面与流程。
+
 ## 直接使用（绿色版）
 
-1. 解压 `DxVideo-0.8.3-win-x64.zip`，双击 `DxVideo.exe`。FFmpeg 已内置在 `ffmpeg/` 里，不需要再装（DirectML 用 Windows 10 1903+ 系统自带的，需要系统有 WebView2 运行时）。
+1. 从 [Releases](https://github.com/pigbigstar/DxVideo/releases/latest) 下载 `DxVideo-0.8.3-win-x64.zip`，解压后双击 `DxVideo.exe`。FFmpeg 已内置在 `ffmpeg/` 里，不需要再装（DirectML 用 Windows 10 1903+ 系统自带的，需要系统有 WebView2 运行时）。
 2. 把视频拖进窗口（或点“点击选择”，或把视频拖到 `DxVideo.exe` 图标上）。
 3. 拖时间轴选一帧看原片/处理后对比；看不清细节时滚轮缩放、拖动平移，或打开「放大镜」「大图」；右侧换放大模型、输出倍率或补帧会自动重算这一帧（放大模型选「不放大」即只补帧，两个都不选会禁用开始）。
 4. 满意后点「开始处理整段」；处理后同一页切换到整段对比：拖分界线、拖时间轴、`‹ ›` 逐帧、空格播放/暂停。
 
 > 绿色版由 `bash scripts/package.sh` 生成：`dist/DxVideo-<版本>-win-x64/` 与同名 zip（内含 5 个已校验模型及 animevideov3 的 2× 变体、ONNX Runtime（DirectML 用系统自带）、内置精简 FFmpeg、WebView2 引导库、worker 与 CLI）；v0.8.3 的 zip 为 47.7MB（目录 78MB）。
-> 没有做安装包（MSI/NSIS）：本机没有 MSVC 工具链，且只面向自用。
+> 暂未提供安装包（MSI/NSIS），目前只发布绿色版 zip（解压即用、不写注册表）。
 
 ## 快速开始（开发）
 
@@ -91,9 +104,9 @@ bash scripts/package.sh          # 绿色版 zip（需先 build-desktop；默认
 
 ## 作者与项目地址
 
-- 作者：<待补充：作者 ID>
-- GitHub：<待补充：仓库地址>
-- 问题反馈：<待补充：Issues 地址>（请附上「更多设置 → 关于 → 复制诊断信息」的内容）
+- 作者：Pigbigstar（[@pigbigstar](https://github.com/pigbigstar)）
+- GitHub：[github.com/pigbigstar/DxVideo](https://github.com/pigbigstar/DxVideo)
+- 问题反馈：[Issues](https://github.com/pigbigstar/DxVideo/issues)（请附上「更多设置 → 关于 → 复制诊断信息」的内容）
 
 ## 许可证与来源
 
