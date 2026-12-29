@@ -1,6 +1,6 @@
 [package]
 name = "dxvideo-desktop"
-version = "0.8.3"
+version = "0.8.4"
 edition = "2021"
 description = "DxVideo — 本地视频高清放大 / 补帧"
 
@@ -23,6 +23,10 @@ dxvideo-core = { path = "../../crates/core" }
 dxvideo-engine = { path = "../../crates/engine" }
 dxvideo-inference = { path = "../../crates/inference" }
 dxvideo-worker = { path = "../../crates/worker" }
+
+[target.'cfg(windows)'.dependencies]
+# 仅用于关掉 WebView2 自带的右键菜单（返回/刷新/另存为/打印…）
+webview2-com = "0.39"
 
 [profile.release]
 opt-level = "z"

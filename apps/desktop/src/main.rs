@@ -1883,6 +1883,24 @@ fn main() {
         .setup(|app| {
             let state = AppState::load()?;
             app.manage(state);
+            // 去掉 WebView2 自带的右键菜单（返回/刷新/另存为/打印…）：
+            // 这是一个独立桌面应用，不需要浏览器的页面菜单。
+            #[cfg(windows)]
+            {
+                use tauri::Manager;
+                if let Some(win) = app.get_webview_window("main") {
+                    let _ = win.with_webview(|webview| {
+                        let controller = webview.controller();
+                        unsafe {
+                            if let Ok(core) = controller.CoreWebView2() {
+                                if let Ok(settings) = core.Settings() {
+                                    let _ = settings.SetAreDefaultContextMenusEnabled(false);
+                                }
+                            }
+                        }
+                    });
+                }
+            }
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![

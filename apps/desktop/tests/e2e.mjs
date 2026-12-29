@@ -455,6 +455,10 @@ async function main() {
       aria: document.querySelector('#sheet').getAttribute('aria-hidden'),
       dir: document.querySelector('#outDir').textContent,
       hw: document.querySelector('#hwInfo span').textContent,
+      hwInAbout: !!document.querySelector('.about-list #hwInfo'),
+      hasNote: !!document.querySelector('.sheet-note'),
+      licSummary: document.querySelector('.license-details summary').textContent,
+      licOpen: document.querySelector('.license-details').open,
       about: {
         version: document.querySelector('#aboutVersion').textContent,
         author: document.querySelector('#aboutAuthor').textContent,
@@ -464,18 +468,20 @@ async function main() {
       hasSpeed: !!document.querySelector('#speedSeg'),
       hasModels: !!document.querySelector('#openModelsBtn') || !!document.querySelector('#modelsDir'),
       licenses: document.querySelector('#aboutLicenses').textContent,
-      note: document.querySelector('.sheet-note').textContent,
     })`);
     ok(sheet.open && sheet.aria === 'false', '设置面板打开', JSON.stringify(sheet));
     ok(/一起|原视频/.test(sheet.dir), '保存位置文案', sheet.dir);
-    ok(/推理：显卡（DirectML）/.test(sheet.hw) && /编码：/.test(sheet.hw), '硬件加速两行说明', sheet.hw);
+    ok(sheet.hwInAbout && /推理：显卡（DirectML） · 编码：/.test(sheet.hw), '加速信息并入关于区（单行）', sheet.hw);
     ok(/^v\d+\.\d+\.\d+$/.test(sheet.about.version), '关于区显示版本号', sheet.about.version);
     ok(/Pigbigstar/.test(sheet.about.author) && /@pigbigstar/.test(sheet.about.author), '关于区显示作者', sheet.about.author);
     ok(/github\.com\/pigbigstar\/DxVideo/.test(sheet.about.repo), '关于区显示 GitHub 仓库', sheet.about.repo);
     ok(!sheet.hasQuality && !sheet.hasSpeed && !sheet.hasModels, '设置面板已去掉输出质量 / 处理速度 / 模型文件', JSON.stringify(sheet));
     ok(/CC BY-NC-SA 4\.0/.test(sheet.licenses) && /仅限非商业使用/.test(sheet.licenses) && /MIT/.test(sheet.licenses) && /NomosUni|AnimeJaNai|RIFE/.test(sheet.licenses),
       '关于区列出模型许可（含非商业说明）', sheet.licenses);
-    ok(/方案栏/.test(sheet.note), '设置面板说明指向右侧方案栏', sheet.note);
+    ok(!sheet.hasNote && sheet.licSummary === '模型与组件许可' && !sheet.licOpen,
+      '设置面板精简：无顶部提示条，模型许可默认折叠', JSON.stringify({ hasNote: sheet.hasNote, licSummary: sheet.licSummary, licOpen: sheet.licOpen }));
+    const ctxBlocked = await ev(`(() => { const e = new MouseEvent('contextmenu', { bubbles: true, cancelable: true, button: 2 }); document.body.dispatchEvent(e); return e.defaultPrevented; })()`);
+    ok(ctxBlocked === true, '右键菜单已禁用', String(ctxBlocked));
     const diag = await ev(`window.__TAURI__.core.invoke('diagnostics')`);
     ok(/视频编码：/.test(diag) && /模型：/.test(diag) && /导出格式：MP4/.test(diag), '诊断信息内容', diag);
     ok(/ffmpeg：ffmpeg version n?\d+\.\d+/.test(diag), '诊断信息含 FFmpeg 版本', diag.split('\n').find(l => l.startsWith('ffmpeg：')) || diag);

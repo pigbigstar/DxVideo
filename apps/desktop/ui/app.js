@@ -541,7 +541,7 @@
     if (!app.boot) return;
     const enc = app.boot.encoder;
     const span = el.hwInfo.querySelector('span');
-    const text = `推理：${enc.inferenceLabel}\n编码：${enc.label}`;
+    const text = `推理：${enc.inferenceLabel} · 编码：${enc.label}`;
     if (span) span.textContent = text;
     el.hwInfo.title = enc.hardware
       ? `已检测到显卡编码器：${enc.resolved}`
@@ -1793,6 +1793,9 @@
       clampFramePan();
       applyFrameTransform();
     });
+
+    // 独立桌面应用：不要 WebView 自带的右键菜单（返回 / 刷新 / 另存为 / 打印…）
+    document.addEventListener('contextmenu', (e) => e.preventDefault());
 
     recentClearBtn.addEventListener('click', onRecentClearClick);
     el.themeSeg.addEventListener('click', (e) => {
