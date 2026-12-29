@@ -446,13 +446,23 @@ async function main() {
       aria: document.querySelector('#sheet').getAttribute('aria-hidden'),
       dir: document.querySelector('#outDir').textContent,
       hw: document.querySelector('#hwInfo span').textContent,
-      modelsDir: document.querySelector('#modelsDir').textContent,
+      about: {
+        version: document.querySelector('#aboutVersion').textContent,
+        author: document.querySelector('#aboutAuthor').textContent,
+        repo: document.querySelector('#aboutRepo').textContent,
+      },
+      hasQuality: !!document.querySelector('#qualitySeg'),
+      hasSpeed: !!document.querySelector('#speedSeg'),
+      hasModels: !!document.querySelector('#openModelsBtn') || !!document.querySelector('#modelsDir'),
       note: document.querySelector('.sheet-note').textContent,
     })`);
     ok(sheet.open && sheet.aria === 'false', '设置面板打开', JSON.stringify(sheet));
     ok(/一起|原视频/.test(sheet.dir), '保存位置文案', sheet.dir);
     ok(/推理：显卡（DirectML）/.test(sheet.hw) && /编码：/.test(sheet.hw), '硬件加速两行说明', sheet.hw);
-    ok(/models/i.test(sheet.modelsDir), '模型文件夹路径显示', sheet.modelsDir);
+    ok(/^v\d+\.\d+\.\d+$/.test(sheet.about.version), '关于区显示版本号', sheet.about.version);
+    ok(/待补充|@|作者/.test(sheet.about.author), '关于区留出作者位', sheet.about.author);
+    ok(/待补充|github|https?:\/\//i.test(sheet.about.repo), '关于区留出 GitHub 位', sheet.about.repo);
+    ok(!sheet.hasQuality && !sheet.hasSpeed && !sheet.hasModels, '设置面板已去掉输出质量 / 处理速度 / 模型文件', JSON.stringify(sheet));
     ok(/方案栏/.test(sheet.note), '设置面板说明指向右侧方案栏', sheet.note);
     const diag = await ev(`window.__TAURI__.core.invoke('diagnostics')`);
     ok(/视频编码：/.test(diag) && /模型：/.test(diag) && /导出格式：MP4/.test(diag), '诊断信息内容', diag);
@@ -1228,6 +1238,28 @@ async function main() {
     const probe43 = probeOut(OUT_43);
     ok(/^640,480,8\/1,4$/.test(probe43), '4:3 产物 640×480 · 8fps · 4 帧', probe43);
     ok(taskCount() > taskCountAfterClarity, '后续整段处理继续写入任务记录', `${taskCountAfterClarity} -> ${taskCount()}`);
+
+    // ---------- L. 最近处理：清空记录（只清列表，不删已生成的视频） ----------
+    await ev(`document.querySelector('#changeFileBtn').click()`);
+    await waitFor(`document.querySelector('.screen.empty.is-active') !== null`, 5000, 'empty screen for clear');
+    await waitFor(`document.querySelectorAll('#recentList .recent-item').length >= 1`, 8000, 'recent items before clear');
+    await ev(`document.querySelector('#recentClearBtn').click()`);
+    const armed = await ev(`({
+      text: document.querySelector('#recentClearBtn').textContent,
+      cls: document.querySelector('#recentClearBtn').classList.contains('is-confirm'),
+      count: document.querySelectorAll('#recentList .recent-item').length,
+    })`);
+    ok(armed.cls && /确认清空/.test(armed.text) && armed.count >= 1, '清空按钮第一次点击进入确认态', JSON.stringify(armed));
+    await ev(`document.querySelector('#recentClearBtn').click()`);
+    await waitFor(`document.querySelector('#recentSection').hidden === true`, 8000, 'recent cleared');
+    const afterClear = await ev(`({ count: document.querySelectorAll('#recentList .recent-item').length, text: document.querySelector('#recentClearBtn').textContent })`);
+    const storeAfterClear = JSON.parse(fs.readFileSync(path.join(E, 'data/tasks.json'), 'utf8'));
+    ok(afterClear.count === 0 && afterClear.text === '清空' && !(storeAfterClear.tasks || []).some(t => t.status === 'done'),
+      '清空最近处理记录（tasks.json 中已完成记录被移除）', JSON.stringify(afterClear));
+    ok(fs.existsSync(OUT_CLEAR) && fs.existsSync(OUT_ENHANCED) && fs.existsSync(OUT_720) && fs.existsSync(OUT_43),
+      '清空记录不会删除已生成的视频', 'files kept');
+    await sleep(200);
+    await shot('14-recent-cleared');
 
     console.log('console:', consoleMsgs.slice(-10));
   } finally {

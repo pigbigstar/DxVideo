@@ -319,7 +319,6 @@ struct Bootstrap {
     models: Vec<ModelView>,
     recent: Vec<RecentView>,
     encoder: EncoderView,
-    models_dir: String,
     /// 命令行 / 环境变量带来的待打开文件（“打开方式”或把视频拖到 exe 上时使用）。
     startup_file: Option<String>,
 }
@@ -857,7 +856,7 @@ fn recent_done_tasks(tasks: &TaskStore) -> Vec<dxvideo_core::Task> {
     tasks
         .recent(12)
         .into_iter()
-        .filter(|t| t.status == TaskStatus::Done)
+        .filter(|t| t.status == TaskStatus::Done && Path::new(&t.output_path).is_file())
         .take(3)
         .cloned()
         .collect()
@@ -964,7 +963,6 @@ async fn bootstrap(state: State<'_, AppState>) -> Result<Bootstrap, String> {
         models,
         recent,
         encoder,
-        models_dir: ctx.models_dir.display().to_string(),
         startup_file: startup_file(),
     })
 }
@@ -1612,6 +1610,16 @@ async fn recent(app: AppHandle, state: State<'_, AppState>) -> Result<Vec<Recent
     Ok(views)
 }
 
+/// 清空“最近处理”记录（只清列表，不删除已生成的视频文件）。
+#[tauri::command]
+fn clear_recent(state: State<'_, AppState>) -> Result<(), String> {
+    let mut tasks = state.tasks.lock().unwrap();
+    tasks.clear_finished();
+    tasks
+        .save(&paths::tasks_path())
+        .map_err(|e| format!("清空记录失败：{e}"))
+}
+
 /// 把用户目录替换成占位符，复制出去时不带用户名。
 fn redact_path(p: &Path) -> String {
     let mut text = p.display().to_string();
@@ -1862,26 +1870,6 @@ fn open_in_folder(path: String) -> Result<(), String> {
     }
 }
 
-#[tauri::command]
-fn open_path(path: String) -> Result<(), String> {
-    #[cfg(windows)]
-    {
-        Command::new("explorer")
-            .arg(&path)
-            .spawn()
-            .map_err(|e| format!("无法打开：{e}"))?;
-        Ok(())
-    }
-    #[cfg(not(windows))]
-    {
-        Command::new("xdg-open")
-            .arg(&path)
-            .spawn()
-            .map_err(|e| format!("无法打开：{e}"))?;
-        Ok(())
-    }
-}
-
 fn main() {
     tauri::Builder::default()
         .setup(|app| {
@@ -1907,7 +1895,7 @@ fn main() {
             save_preset,
             delete_preset,
             open_in_folder,
-            open_path
+            clear_recent
         ])
         .run(tauri::generate_context!())
         .expect("error while running DxVideo");

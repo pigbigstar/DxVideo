@@ -479,9 +479,17 @@ img { -webkit-user-drag: none; }
 }
 .recent { width: min(100%, 720px); margin: 14px auto 0; flex: none; }
 .recent-head {
-  display: flex; justify-content: space-between; align-items: baseline;
+  display: flex; justify-content: space-between; align-items: center;
   margin: 0 4px 8px; font-size: 12px; font-weight: 600; color: var(--text-2);
 }
+.recent-clear {
+  height: 24px; padding: 0 8px; border: 0; border-radius: 7px;
+  background: transparent; color: var(--text-2); font-family: inherit; font-size: 12px; font-weight: 500;
+  transition: background .15s ease, color .15s ease;
+}
+.recent-clear:hover { background: var(--surface-2); color: var(--text); }
+.recent-clear.is-confirm { color: var(--danger); font-weight: 600; }
+.recent-clear:focus-visible { outline-offset: 1px; }
 .recent-list { display: flex; flex-direction: column; gap: 6px; }
 .recent-item {
   display: flex; align-items: center; gap: 12px; width: 100%; height: 48px;
@@ -814,6 +822,14 @@ body {
 #hwInfo span { white-space: pre-line; }
 .recent-thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
 .sheet-foot { margin-top: 10px; display: flex; justify-content: flex-end; }
+.about-list {
+  margin: 0; padding: 10px 12px; border-radius: 10px;
+  display: flex; flex-direction: column; gap: 6px;
+  background: var(--surface-2); font-size: 12.5px; line-height: 1.45;
+}
+.about-row { display: flex; gap: 12px; }
+.about-row dt { flex: none; width: 52px; color: var(--text-2); }
+.about-row dd { margin: 0; min-width: 0; overflow-wrap: anywhere; }
 
 /* ============================================================
    v0.3：整段视频对比播放器 / 转换前 2 秒试看

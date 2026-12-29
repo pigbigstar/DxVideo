@@ -135,6 +135,17 @@ impl TaskStore {
         v.truncate(n);
         v
     }
+
+    /// 清空已结束的历史记录（完成 / 失败 / 取消），保留仍在进行中的任务。
+    /// 只清记录，不删除磁盘上的输出文件。
+    pub fn clear_finished(&mut self) {
+        self.tasks.retain(|t| {
+            matches!(
+                t.status,
+                TaskStatus::Queued | TaskStatus::Running | TaskStatus::Paused
+            )
+        });
+    }
 }
 
 #[cfg(test)]
@@ -156,6 +167,24 @@ mod tests {
         assert_eq!(loaded.tasks[0].status, TaskStatus::Failed);
         assert!(loaded.tasks[0].retryable);
         assert_eq!(loaded.tasks[0].error.as_deref(), Some("上次处理意外中断"));
+    }
+
+    #[test]
+    fn clear_finished_keeps_only_active_tasks() {
+        let mut store = TaskStore::default();
+        let mut done = Task::new("done".into(), "a.mp4", "ao.mp4", "clarity");
+        done.status = TaskStatus::Done;
+        store.upsert(done);
+        let mut failed = Task::new("failed".into(), "b.mp4", "bo.mp4", "clarity");
+        failed.status = TaskStatus::Failed;
+        store.upsert(failed);
+        let mut running = Task::new("running".into(), "c.mp4", "co.mp4", "clarity");
+        running.status = TaskStatus::Running;
+        store.upsert(running);
+
+        store.clear_finished();
+        assert_eq!(store.tasks.len(), 1);
+        assert_eq!(store.tasks[0].id, "running");
     }
 
     #[test]

@@ -51,8 +51,6 @@
       upscaleModel: 'auto',
       outScale: 'auto',
       interpModel: 'auto',
-      quality: 'high',
-      speed: 'auto',
       outDir: '',
       presetId: 'builtin-both',
     },
@@ -143,6 +141,7 @@
   const cancelBtn = $('#cancelBtn');
   const recentSection = $('#recentSection');
   const recentList = $('#recentList');
+  const recentClearBtn = $('#recentClearBtn');
   const gearBtn = $('#gearBtn');
   const sheet = $('#sheet');
   const scrim = $('#scrim');
@@ -159,8 +158,6 @@
     interpHint: $('#interpHint'),
     clarityModel: $('#clarityModel'),
     interpModel: $('#interpModel'),
-    qualitySeg: $('#qualitySeg'),
-    speedSeg: $('#speedSeg'),
     themeSeg: $('#themeSeg'),
     outDir: $('#outDir'),
     changeDirBtn: $('#changeDirBtn'),
@@ -173,8 +170,7 @@
     presetNameInput: $('#presetNameInput'),
     presetSaveConfirm: $('#presetSaveConfirm'),
     presetSaveCancel: $('#presetSaveCancel'),
-    modelsDir: $('#modelsDir'),
-    openModelsBtn: $('#openModelsBtn'),
+    aboutVersion: $('#aboutVersion'),
     copyDiagBtn: $('#copyDiagBtn'),
   };
 
@@ -524,7 +520,7 @@
     if (miss.includes('放大')) el.upscaleHint.textContent = '缺少放大模型文件';
     if (miss.includes('补帧')) el.interpHint.textContent = '缺少补帧模型文件';
     startBtn.disabled = app.running || miss.length > 0 || overLimit;
-    const missTitle = miss.length ? '模型文件还没放好：点右下角齿轮 → 模型文件' : '';
+    const missTitle = miss.length ? '模型文件缺失：请重新解压完整的 DxVideo 绿色版' : '';
     const overTitle = overLimit ? `输出尺寸超过 ${MAX_OUTPUT_EDGE}，请把输出倍率改成 2× 超采样或更低` : '';
     startBtn.title = app.running
       ? '正在处理整段视频…'
@@ -535,20 +531,9 @@
 
   function renderSheet() {
     const c = app.cfg;
-    $$('button', el.qualitySeg).forEach((b) => {
-      const on = b.dataset.quality === c.quality;
-      b.classList.toggle('is-on', on);
-      b.setAttribute('aria-checked', String(on));
-    });
-    $$('button', el.speedSeg).forEach((b) => {
-      const on = b.dataset.speed === c.speed;
-      b.classList.toggle('is-on', on);
-      b.setAttribute('aria-checked', String(on));
-    });
     el.outDir.textContent = c.outDir || '与原视频放在一起';
     el.resetDirBtn.hidden = !c.outDir;
-    el.modelsDir.textContent = (app.boot && app.boot.modelsDir) || '—';
-    el.modelsDir.title = (app.boot && app.boot.modelsDir) || '';
+    el.aboutVersion.textContent = 'v' + ((app.boot && app.boot.version) || '—');
   }
 
   async function resolveHardwareInfo() {
@@ -565,8 +550,7 @@
   /* ---------- 预设 ---------- */
   function refreshPresetId() {
     const c = app.cfg;
-    const clean = c.upscaleModel === 'auto' && c.interpModel === 'auto' && c.outScale === 'auto'
-      && c.quality === 'high' && c.speed === 'auto';
+    const clean = c.upscaleModel === 'auto' && c.interpModel === 'auto' && c.outScale === 'auto';
     c.presetId = clean ? 'builtin-' + c.card : 'custom';
   }
 
@@ -641,8 +625,8 @@
           card: app.cfg.card,
           upscaleModel: app.cfg.upscaleModel,
           interpModel: app.cfg.interpModel,
-          quality: app.cfg.quality,
-          speed: app.cfg.speed,
+          quality: 'high',
+          speed: 'auto',
         },
       });
       app.boot.userPresets = list;
@@ -1291,7 +1275,7 @@
     if (!app.file || app.running) return;
     const miss = missingModels();
     if (miss.length) {
-      toast(`缺少${miss.join('、')}模型文件：点右下角齿轮 → 模型文件，把文件放进去。`, 4200);
+      toast(`缺少${miss.join('、')}模型文件：请重新解压完整的 DxVideo 绿色版（models 文件夹需与 DxVideo.exe 放在一起）。`, 4200);
       return;
     }
     const info = outScaleInfo();
@@ -1333,8 +1317,8 @@
           upscaleModel: app.cfg.upscaleModel,
           interpModel: app.cfg.interpModel,
           outScale: info.ms > 1 && info.eff !== info.ms ? info.eff : null,
-          quality: app.cfg.quality,
-          speed: app.cfg.speed,
+          quality: 'high',
+          speed: 'auto',
           outputDir: app.cfg.outDir || null,
           presetId: app.cfg.presetId && app.cfg.presetId.startsWith('user-') ? app.cfg.presetId : null,
         },
@@ -1706,8 +1690,36 @@
     }
   }
 
+  let recentClearArmed = false;
+  let recentClearTimer = 0;
+  function resetRecentClear() {
+    recentClearArmed = false;
+    clearTimeout(recentClearTimer);
+    recentClearBtn.textContent = '清空';
+    recentClearBtn.classList.remove('is-confirm');
+  }
+
+  async function onRecentClearClick() {
+    if (!recentClearArmed) {
+      recentClearArmed = true;
+      recentClearBtn.textContent = '确认清空？';
+      recentClearBtn.classList.add('is-confirm');
+      recentClearTimer = setTimeout(resetRecentClear, 5000);
+      return;
+    }
+    resetRecentClear();
+    try {
+      await invoke('clear_recent');
+      renderRecent([]);
+      toast('已清空最近处理记录（不会删除已生成的视频）');
+    } catch (e) {
+      toast(String(e), 3200);
+    }
+  }
+
   function renderRecent(items) {
     recentList.innerHTML = '';
+    resetRecentClear();
     if (!items || !items.length) {
       recentSection.hidden = true;
       return;
@@ -1876,18 +1888,7 @@
       applyFrameTransform();
     });
 
-    el.qualitySeg.addEventListener('click', (e) => {
-      const b = e.target.closest('button[data-quality]');
-      if (!b || b.disabled) return;
-      changeCfg({ quality: b.dataset.quality });
-      persistSettings({ quality: b.dataset.quality });
-    });
-    el.speedSeg.addEventListener('click', (e) => {
-      const b = e.target.closest('button[data-speed]');
-      if (!b || b.disabled) return;
-      changeCfg({ speed: b.dataset.speed });
-      persistSettings({ speed: b.dataset.speed });
-    });
+    recentClearBtn.addEventListener('click', onRecentClearClick);
     el.themeSeg.addEventListener('click', (e) => {
       const b = e.target.closest('button[data-theme-option]');
       if (!b || b.disabled) return;
@@ -1904,10 +1905,6 @@
       } catch (e) {
         toast(String(e));
       }
-    });
-    el.openModelsBtn.addEventListener('click', () => {
-      const dir = app.boot && app.boot.modelsDir;
-      if (dir) invoke('open_path', { path: dir }).catch((e) => toast(String(e)));
     });
     el.copyDiagBtn.addEventListener('click', async () => {
       try {
@@ -1946,8 +1943,6 @@
         app.cfg.upscaleModel = 'auto';
         app.cfg.outScale = 'auto';
         app.cfg.interpModel = 'auto';
-        app.cfg.quality = 'high';
-        app.cfg.speed = 'auto';
         app.cfg.presetId = id;
         renderAll();
         onCfgAffectsPreview();
@@ -1959,8 +1954,6 @@
         app.cfg.upscaleModel = p.upscaleModel || 'auto';
         app.cfg.outScale = 'auto';
         app.cfg.interpModel = p.interpModel || 'auto';
-        app.cfg.quality = p.quality || 'high';
-        app.cfg.speed = p.speed || 'auto';
         app.cfg.presetId = p.id;
         renderAll();
         onCfgAffectsPreview();
@@ -2217,8 +2210,6 @@
 
     // 应用上次记住的设置
     const s = app.boot.settings || {};
-    app.cfg.quality = s.quality || 'high';
-    app.cfg.speed = s.speed || 'auto';
     app.cfg.outDir = s.outputDir || '';
     refreshPresetId();
 
