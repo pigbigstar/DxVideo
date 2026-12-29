@@ -42,10 +42,11 @@ feat(core): add preset schema with built-in presets
 |---|---|---|
 | Rust | `C:\Users\zxc\.cargo\bin` | 默认 host 是 msvc，但本机无 MSVC 链接器且无管理员权限；`rust-toolchain.toml` 已把本仓库固定到 `stable-x86_64-pc-windows-gnu` |
 | MinGW | `D:\tools\w64devkit\w64devkit\bin` | 便携 gcc 16.2；构建前放到 PATH 最前；已补一个空 `libgcc_eh.a` 占位 |
-| 构建脚本 | `scripts/build.sh` / `scripts/test.sh` | 自动设置 PATH 与工具链，仓库根目录执行 |
+| 构建脚本 | `scripts/build.sh` / `scripts/test.sh` | 自动设置 PATH 与工具链，仓库根目录执行；`scripts/build-ffmpeg.sh` 自建精简 FFmpeg（见上），`scripts/test-ffmpeg-min.py` 格式回归 |
 | 桌面构建 | `scripts/build-desktop.sh` / `run-desktop.sh` / `package.sh` | `build-desktop.sh` 先出 workspace 再出 `apps/desktop/target/release/DxVideo.exe`（并把 `dxvideo-worker.exe` 放到旁边）；`run-desktop.sh` 是开发启动（自动指向仓库内模型/运行库）；`package.sh` 生成 `dist/DxVideo-<版本>-win-x64/` 与同名 zip（复制 exe 时**别漏 `WebView2Loader.dll`**，漏了会静默退出 127） |
 | ORT 运行时 | `docs/poc/cache/ort-runtime/`（gitignored） | `onnxruntime.dll` + `DirectML.dll`；开发时用 `--runtime` 指向，正式安装放 `%LOCALAPPDATA%\DxVideo\runtime\` |
-| ffmpeg / ffprobe | `docs/poc/cache/ffmpeg/bin/`（n8.1.4 GPL 构建，随绿色版内置） | 下载自 BtbN FFmpeg-Builds `ffmpeg-n8.1-win64-gpl-8.1.zip`（sha256 见 NOTICE）；开发脚本与 e2e 自动指向它。也可用 `--ffmpeg` / `--ffprobe` 或环境变量覆盖 |
+| ffmpeg / ffprobe（随包内置） | `vendor/ffmpeg/bin/`（gitignored，由 `bash scripts/build-ffmpeg.sh` 自建的精简 FFmpeg 8.1） | 只保留 DxVideo 用到的能力：全部内置解码器/demuxer、AV1 软解（libaom-av1，内置 `av1` 仅为硬件外壳已禁用）、libx264、h264_nvenc/qsv/amf、aac/png/mjpeg/rawvideo、mp4/mov/rawvideo/image2/image2pipe/null、协议 file/pipe/fd（FFmpeg 8 的 `-i -` 映射到 `fd:`）、lavfi 输入、必要滤镜（scale/pad/format/color/aresample/aformat/null/anull）；不含其余外部编码库、网络、SDL/Vulkan/OpenCL、硬件解码器。两个 exe 合计约 56MB（原完整版 322MB）。`scripts/package.sh` 默认打包它（`DXVIDEO_PACKAGE_FFMPEG` 可指向完整版覆盖）。`bash scripts/build-ffmpeg.sh [--force|--clean]` 幂等重建（固定版本 + sha256；需 w64devkit、curl、unzip、git、perl——找不到时用 Git for Windows 自带的，`DXVIDEO_PERL` 可指定）。格式回归：`python scripts/test-ffmpeg-min.py`（123 项） |
+| ffmpeg / ffprobe（开发/测试素材） | `docs/poc/cache/ffmpeg/bin/`（完整版 BtbN `ffmpeg-n8.1-win64-gpl-8.1.zip`，sha256 见 NOTICE） | 开发脚本（`run-desktop.sh` 等）与 e2e 生成测试素材（`testsrc2` / `sine` 滤镜，精简版没有）默认指向它。跑 e2e 时可设 `FFMPEG` / `FFPROBE` / `DXVIDEO_E2E_GEN_FFMPEG` 分别指定被测应用用的 ffmpeg、ffprobe 与生成素材用的 ffmpeg（例如把前两个指向 `vendor/ffmpeg/bin` 验证精简版）。也可用 `--ffmpeg` / `--ffprobe` 或环境变量覆盖 |
 | Python | 3.13.14（本机） | 只用于模型导出/对照脚本，不是运行依赖；已装 torch 2.16.0+cpu、spandrel 0.4.2、onnx、onnxruntime-directml、onnxconverter-common、ncnn |
 | Node / npm | v22.23.4 / 10.9.9 | 只用于自测脚本（`apps/desktop/tests/e2e.mjs`），界面本身是纯静态 HTML/CSS/JS，无 npm 构建 |
 | Tauri / WebView2 | tauri 2.13（GNU 工具链可编） | 桌面应用在 `apps/desktop/`（自带 `[workspace]`，不参与根 workspace）；本机 WebView2 运行时 159.x 已装 |
@@ -107,10 +108,15 @@ $B run "$C/sample_720p30.mp4" --card both --out "$C/out.mp4" \
 bash scripts/build-desktop.sh          # 产物 apps/desktop/target/release/DxVideo.exe
 bash scripts/run-desktop.sh            # 开发方式启动（仓库内模型/运行库）；可带视频路径参数
 apps/desktop/target/release/DxVideo.exe "D://Videos//a.mp4"   # 正式方式：也可把视频拖到 exe 上
-node apps/desktop/tests/e2e.mjs        # 端到端自测（约 1 分钟，135 项断言 + 截图；含一页工作台、拖时间轴选帧与自动重算、1:1 缩放、5 个放大模型逐帧跑通、整段补帧/放大/一起做、720p 超采样 2560×1440、4:3 画幅）
-bash scripts/package.sh                # 绿色版：dist/DxVideo-<版本>-win-x64/ 与同名 zip
-DXVIDEO_E2E_BUNDLED=1 DXVIDEO_E2E_APP="D:/AI-project/10VideoEnhancer/dist/DxVideo-0.4.0-win-x64/DxVideo.exe" \
-  DXVIDEO_E2E_DIR="C:/Users/zxc/AppData/Local/Temp/dxvideo-e2e-pkg" node apps/desktop/tests/e2e.mjs   # 验证绿色版
+bash scripts/build-ffmpeg.sh          # 自建精简 FFmpeg -> vendor/ffmpeg/bin（打包用；gitignored）
+python scripts/test-ffmpeg-min.py      # 精简 FFmpeg 格式回归（13 种容器/编码 × 探测/抽帧/PNG/MJPEG/转码/音频 copy + 编码器自检 + 解码器覆盖）
+node apps/desktop/tests/e2e.mjs        # 端到端自测（约 1 分钟，153 项断言 + 截图；含一页工作台、拖时间轴选帧与自动重算、放大预览（滚轮缩放/平移/放大镜/大图模式）、5 个放大模型逐帧跑通、整段补帧/放大/一起做、720p 超采样 2560×1440、4:3 画幅）
+# 用精简 FFmpeg 跑被测应用（测试素材仍由完整缓存生成）
+FFMPEG="D:/AI-project/10VideoEnhancer/vendor/ffmpeg/bin/ffmpeg.exe" FFPROBE="D:/AI-project/10VideoEnhancer/vendor/ffmpeg/bin/ffprobe.exe" \
+  node apps/desktop/tests/e2e.mjs
+bash scripts/package.sh                # 绿色版：dist/DxVideo-<版本>-win-x64/ 与同名 zip（默认内置 vendor/ffmpeg/bin 精简 FFmpeg）
+DXVIDEO_E2E_BUNDLED=1 DXVIDEO_E2E_APP="D:/AI-project/10VideoEnhancer/dist/DxVideo-0.6.0-win-x64/DxVideo.exe" \
+  DXVIDEO_E2E_DIR="C:/Users/zxc/AppData/Local/Temp/dxvideo-e2e-pkg" node apps/desktop/tests/e2e.mjs   # 验证绿色版（用包内精简 FFmpeg）
 ```
 
 - 界面文件改动**要重新 `cargo build --release`**（Tauri 把 `ui/` 内嵌进 exe，没有热更新）。
@@ -118,7 +124,8 @@ DXVIDEO_E2E_BUNDLED=1 DXVIDEO_E2E_APP="D:/AI-project/10VideoEnhancer/dist/DxVide
 - 运行时路径解析顺序：环境变量（`DXVIDEO_MODELS_DIR` / `DXVIDEO_ORT_DLL` / `DXVIDEO_WORKER` / `DXVIDEO_FFMPEG` / `DXVIDEO_FFPROBE` / `DXVIDEO_DATA_DIR`）→ settings → exe 同目录（`models/`、`onnxruntime.dll`、`dxvideo-worker.exe`）→ exe 同目录的 `ffmpeg/`（内置 FFmpeg）→ 常见安装位置（`%ProgramFiles%\FFmpeg` 等）→ 数据目录默认值 → PATH。
 - 一页工作台：`#viewer[data-view]` 三视图 `frame`（帧对比）/ `proc`（处理中）/ `result`（整段结果）。帧视图：`enhance_frame({ input, time, upscaleModel, outScale })` → `FrameView { beforePath, afterPath?, inWidth, inHeight, outWidth, outHeight, frameIndex, time, model?, modelScale, outScale, elapsedMs, seq }`；`upscaleModel: null`（补帧）只返回原片 PNG；输出倍率非法/超 4096 返回中文错误。`seq` 单调递增，前端用 `?v=<seq>` 破缓存；换模型/倍率/处理方式会自动重算当前帧（`scheduleEnhance` + token 作废旧请求）。
   - 后端实现：`extract_frame_rgb`（ffmpeg `-ss t -i in -frames:v 1 -f rawvideo -pix_fmt rgb24 pipe:1`，校验字节数）→ 预览专用常驻 worker（`PreviewState.worker`，key 含模型路径/倍率/tile，换模型先停旧 worker 再起新的；`request_timeout=120s`）→ 可选 `downscale_rgb`（超采样）→ `write_png_from_rgb` 写 PNG；同一帧（`input + time.to_bits()`）复用解码结果（`PreviewState.cache`）。`start_run` 开始时释放预览 worker 显存。
-  - 原片与结果都通过资源协议（`allow_asset`）直接读本地 PNG，不再走 base64；CSS 不再给任何对比层加 `filter`；舞台 `--ar` 取视频真实宽高比（`--pxw` 供 1:1 查看）。
+  - 原片与结果都通过资源协议（`allow_asset`）直接读本地 PNG，不再走 base64；CSS 不再给任何对比层加 `filter`；舞台 `--ar` 取视频真实宽高比。
+  - 放大预览（纯前端，都在 `apps/desktop/ui/app.js`）：缩放平移状态 `frame.k/tx/ty` 写到 `#frameBox` 的 CSS 变量 `--k/--tx/--ty`，作用在内层 `.frame-zoom`；裁剪在外层 `.frame-layer-before` 的 `clip-path`（`--pos`），所以两侧共用一个视野、分界线始终按屏幕比例切分。`setZoom(k,{anchor})`（光标为锚，1–8×）、`zoomToFit()`、`zoomToActual()`（1:1 = `outWidth / 舞台宽`）、`zoomStep(dir)`、`panBy(dx,dy)`；滚轮缩放 / 分界线热区 ±10px 优先 / 放大后拖动平移；`app.loupe` 放大镜浮窗（背景图同用 `frame_<seq>_{before,after}.png?v=<seq>`，按同一 `--k/--tx/--ty` 算 `background-position`，滚轮切 2×/3×/4×）；`app.big` 大图模式隐藏右侧方案栏。
 - 整段对比播放器：结果视图用两个静音 `<video>` 同步播放原片与结果，资源协议按文件放行（`asset_protocol_scope().allow_file`，不放开整个磁盘）；若 WebView2 解码失败自动回退到 `compare_images({ input, output, time, inFps, outFps })` 逐帧抽无损 PNG（按 fps 对齐同一帧；`#compare.is-frames`）。
 - 超采样：`PipelineJob.out_scale` 指定最终输出倍率（4× 模型设 2 或 1），引擎在放大后用 Lanczos3 缩小（`crates/engine/src/downscale.rs`），输出最长边超过 4096 时在开跑前报中文错误；界面「输出倍率」自动规则：放得下就模型倍率直出，放不下逐次减半（720p×4 → 5120×2880 超限 → 自动 2× → 2560×1440）。
 - 推理固定走显卡（DirectML）；视频编码默认 `auto`（NVENC/QSV/AMF 优先），界面“更多设置 → 硬件加速”显示实际结果。

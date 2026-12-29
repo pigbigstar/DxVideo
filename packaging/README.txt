@@ -1,10 +1,10 @@
-DxVideo · 本地视频高清放大 / 补帧（绿色版 v0.5.0）
+DxVideo · 本地视频高清放大 / 补帧（绿色版 v0.6.0）
 ====================================================
 
 【第一次使用，只需两步】
 1. 解压整个文件夹（不要只拷 exe，models/ 与 ffmpeg/ 要和 DxVideo.exe 在一起）。
 2. 双击 DxVideo.exe。
-   本包已内置 FFmpeg（ffmpeg\ffmpeg.exe、ffmpeg\ffprobe.exe），**不需要另外安装**。
+   本包已内置精简版 FFmpeg（ffmpeg\ffmpeg.exe、ffmpeg\ffprobe.exe，共约 56MB），**不需要另外安装**。
 
 【怎么用】
 - 把视频拖进窗口（或点“点击选择”，或把视频拖到 DxVideo.exe 图标上）。
@@ -12,7 +12,10 @@ DxVideo · 本地视频高清放大 / 补帧（绿色版 v0.5.0）
 - 拖动下面的时间轴（或点 ‹ › 逐帧）选一帧，松手就会用当前方案把这一帧高清化，
   画面中间的分界线可以左右拖（或按 ← →），对比“原片 / 处理后”。
   · 原片和结果都是无损原图，不加任何滤镜；舞台按视频真实比例显示，不裁切；
-  · 点「1:1」可按真实像素查看，再点「适应」回到整窗缩放；
+  · 看不清细节时：滚轮放大（以鼠标位置为中心，1×–8×）、按住拖动平移；
+    也可用「适应 | 1:1 | − | +」按钮，或者直接双击画面在「适应 / 1:1」之间切换；
+    点「放大镜」会出现跟随鼠标的小窗，左半原片、右半处理后同时看同一局部（开着放大镜时滚轮调放大镜倍率）；
+    点「大图」隐藏右侧方案栏把画面铺满窗口；按 Esc 复位缩放 / 退出大图；
   · 在右侧换处理方式、放大模型、输出倍率，会自动重算当前这一帧；
   · 选「补帧」时单帧没有意义，只显示原片。
 - 选「高清放大」「补帧」「一起做」之一；下面可选放大模型、补帧方案和预设。
@@ -52,7 +55,9 @@ DxVideo · 本地视频高清放大 / 补帧（绿色版 v0.5.0）
 
 【许可】
 - 本软件代码：MIT License（见 NOTICE.txt）。
-- 内置 FFmpeg：GPLv3 构建（BtbN FFmpeg-Builds，版本 n8.1.4），独立可执行文件，
-  许可全文见 ffmpeg\COPYING.GPLv3.txt；源码获取：https://github.com/BtbN/FFmpeg-Builds
-  或 https://ffmpeg.org/download.html 。
+- 内置 FFmpeg：GPLv3 的精简自建版本（FFmpeg 8.1 + libx264 + libaom，只保留 DxVideo 用到的
+  解码/编码/封装/滤镜），独立可执行文件，许可全文见 ffmpeg\COPYING.GPLv3.txt；
+  源码获取：https://ffmpeg.org/download.html 、https://code.videolan.org/videolan/x264 、
+  https://aomedia.googlesource.com/aom ；完整构建脚本见项目 scripts/build-ffmpeg.sh
+  （版本号、下载地址与 sha256 均已固定），组件与校验值见 NOTICE.txt。
 - 模型权重的作者与许可见 NOTICE.txt。

@@ -78,12 +78,24 @@
                 <div class="frame-scroll" id="frameScroll">
                   <div class="frame-box" id="frameBox" role="slider" tabindex="0"
                        aria-label="原片与处理后对比" aria-valuemin="0" aria-valuemax="100" aria-valuenow="50">
-                    <img class="frame-img frame-after" id="frameAfter" alt="处理后" hidden>
-                    <img class="frame-img frame-before" id="frameBefore" alt="原片">
+                    <div class="frame-layer frame-layer-after">
+                      <div class="frame-zoom" id="frameZoomAfter"><img class="frame-img frame-after" id="frameAfter" alt="处理后" hidden></div>
+                    </div>
+                    <div class="frame-layer frame-layer-before">
+                      <div class="frame-zoom" id="frameZoomBefore"><img class="frame-img frame-before" id="frameBefore" alt="原片"></div>
+                    </div>
                     <span class="compare-divider" id="frameDivider" aria-hidden="true" hidden></span>
                     <span class="compare-handle" id="frameHandle" aria-hidden="true" hidden><svg class="icon"><use href="#i-compare"/></svg></span>
                     <span class="compare-tag left" id="frameTagBefore">原片</span>
                     <span class="compare-tag right" id="frameTagAfter" hidden>处理后</span>
+                    <div class="loupe" id="frameLoupe" aria-hidden="true" hidden>
+                      <div class="loupe-layer loupe-after" id="loupeAfter"></div>
+                      <div class="loupe-layer loupe-before" id="loupeBefore"></div>
+                      <span class="loupe-div"></span>
+                      <span class="loupe-tag left">原片</span>
+                      <span class="loupe-tag right">处理后</span>
+                      <span class="loupe-zoom" id="loupeZoomTag">3×</span>
+                    </div>
                     <div class="stage-loading" id="frameLoading">正在读取画面…</div>
                   </div>
                 </div>
@@ -91,8 +103,13 @@
                   <span class="frame-chip" id="frameBadge">第 1 帧 · 00:00.0</span>
                   <span class="frame-chip frame-chip-ghost" id="enhanceChip" hidden></span>
                   <span class="zoom-group" role="group" aria-label="缩放查看">
-                    <button class="zoom-btn is-on" id="zoomFitBtn" type="button">适应</button>
-                    <button class="zoom-btn" id="zoom1Btn" type="button" title="按真实像素 1:1 查看">1:1</button>
+                    <button class="zoom-btn is-on" id="zoomFitBtn" type="button" title="适应窗口（双击画面也可切换）">适应</button>
+                    <button class="zoom-btn" id="zoom1Btn" type="button" title="按处理后真实像素 1:1 查看">1:1</button>
+                    <button class="zoom-btn zoom-step" id="zoomOutBtn" type="button" title="缩小（画面上滚轮也可缩放）" aria-label="缩小">−</button>
+                    <span class="zoom-pct" id="zoomPct" title="当前缩放倍率（也可在画面上滚轮缩放）">100%</span>
+                    <button class="zoom-btn zoom-step" id="zoomInBtn" type="button" title="放大（画面上滚轮也可缩放）" aria-label="放大">+</button>
+                    <button class="zoom-btn" id="loupeBtn" type="button" aria-pressed="false" title="放大镜：移动鼠标看光标处 3× 局部（滚轮调倍率）">放大镜</button>
+                    <button class="zoom-btn" id="bigViewBtn" type="button" aria-pressed="false" title="大图模式：隐藏右侧方案栏，放大查看（Esc 退出）">大图</button>
                   </span>
                 </div>
               </div>

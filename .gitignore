@@ -9,6 +9,7 @@ dist/
 .vite/
 
 # 本地工具与缓存
+/vendor/
 .poc-cache/
 docs/poc/cache/
 *.onnx.tmp

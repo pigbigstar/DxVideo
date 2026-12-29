@@ -1,7 +1,8 @@
 // 桌面应用端到端自测（可选，开发用）
 //
-// v0.5：一页工作台 —— 首帧自动高清化 → 拖时间轴选帧 → 滑块对比 → 换模型/倍率自动重算
-//       → 整段处理 → 结果对比播放器；外加 720p 超采样与 4:3 画幅回归。
+// v0.6：一页工作台 —— 首帧自动高清化 → 拖时间轴选帧 → 滑块对比 → 换模型/倍率自动重算
+//       → 单帧放大预览（滚轮缩放/平移、放大镜、大图模式）→ 整段处理 → 结果对比播放器；
+//       外加 720p 超采样与 4:3 画幅回归。
 // 做法：启动真实的 DxVideo.exe（带一个命令行视频），打开 WebView2 远程调试端口，
 // 用 CDP 驱动界面点击并断言界面状态、生成的文件。跑一遍约几分钟。
 //
@@ -11,7 +12,9 @@
 //   DXVIDEO_E2E_DIR          测试工作目录（默认 <系统临时目录>/dxvideo-e2e）
 //   DXVIDEO_E2E_MODELS_SRC   模型来源目录（默认 docs/poc/cache；也可以指 %LOCALAPPDATA%\DxVideo\models）
 //   DXVIDEO_E2E_RUNTIME_SRC  运行库目录（默认 docs/poc/cache/ort-runtime；或 %LOCALAPPDATA%\DxVideo\runtime）
-//   FFMPEG                   ffmpeg 可执行文件（默认 docs/poc/cache/ffmpeg/bin 里的缓存，其次 PATH）
+//   FFMPEG / FFPROBE         被测应用用的 ffmpeg / ffprobe（默认 docs/poc/cache/ffmpeg/bin 的完整缓存，其次 PATH；
+//                            可指向 vendor/ffmpeg/bin 的精简版验证内置 FFmpeg）
+//   DXVIDEO_E2E_GEN_FFMPEG   生成测试输入视频用的 ffmpeg（默认完整缓存；精简版没有 testsrc2/sine 滤镜）
 //   DXVIDEO_E2E_WV2_ARGS     附加的 WebView2 浏览器参数（默认 --no-sandbox，见下方说明）
 //   DXVIDEO_E2E_BUNDLED      设为 1 时模拟“绿色版”：不往数据目录拷模型/运行库，验证应用能从 exe 同目录找到它们
 import { spawn, execFileSync } from 'node:child_process';
@@ -30,6 +33,9 @@ const FFMPEG = process.env.FFMPEG || (fs.existsSync(path.join(FFMPEG_CACHE, 'ffm
   ? path.join(FFMPEG_CACHE, 'ffmpeg.exe') : 'ffmpeg');
 const FFPROBE = process.env.FFPROBE || (fs.existsSync(path.join(FFMPEG_CACHE, 'ffprobe.exe'))
   ? path.join(FFMPEG_CACHE, 'ffprobe.exe') : 'ffprobe');
+// 生成测试输入视频用（需要 testsrc2 / sine 等滤镜与 libx264/aac；精简内置版没有这些，所以默认仍用完整缓存）
+const GEN_FFMPEG = process.env.DXVIDEO_E2E_GEN_FFMPEG || (fs.existsSync(path.join(FFMPEG_CACHE, 'ffmpeg.exe'))
+  ? path.join(FFMPEG_CACHE, 'ffmpeg.exe') : FFMPEG);
 const MODELS_SRC = process.env.DXVIDEO_E2E_MODELS_SRC || path.join(ROOT, 'docs/poc/cache');
 const RUNTIME_SRC = process.env.DXVIDEO_E2E_RUNTIME_SRC || path.join(ROOT, 'docs/poc/cache/ort-runtime');
 const PORT = Number(process.env.DXVIDEO_E2E_PORT || 9224);
@@ -101,19 +107,19 @@ function prepare() {
     }
   }
   if (!fs.existsSync(VIDEO)) {
-    execFileSync(FFMPEG, ['-y', '-v', 'error',
+    execFileSync(GEN_FFMPEG, ['-y', '-v', 'error',
       '-f', 'lavfi', '-i', 'testsrc2=size=160x90:rate=16:duration=0.5',
       '-f', 'lavfi', '-i', 'sine=frequency=440:duration=0.5',
       '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-shortest', VIDEO]);
   }
   if (!fs.existsSync(VIDEO720)) {
     // 720p 源：4× 模型会得到 5120×2880（超过 H.264 硬件编码上限 4096），用于超采样测试
-    execFileSync(FFMPEG, ['-y', '-v', 'error',
+    execFileSync(GEN_FFMPEG, ['-y', '-v', 'error',
       '-f', 'lavfi', '-i', 'testsrc2=size=1280x720:rate=8:duration=0.5',
       '-c:v', 'libx264', '-pix_fmt', 'yuv420p', VIDEO720]);
   }
   if (!fs.existsSync(VIDEO43)) {
-    execFileSync(FFMPEG, ['-y', '-v', 'error',
+    execFileSync(GEN_FFMPEG, ['-y', '-v', 'error',
       '-f', 'lavfi', '-i', 'testsrc2=size=320x240:rate=8:duration=0.5',
       '-c:v', 'libx264', '-pix_fmt', 'yuv420p', VIDEO43]);
   }
@@ -446,7 +452,7 @@ async function main() {
     ok(/方案栏/.test(sheet.note), '设置面板说明指向右侧方案栏', sheet.note);
     const diag = await ev(`window.__TAURI__.core.invoke('diagnostics')`);
     ok(/视频编码：/.test(diag) && /模型：/.test(diag) && /导出格式：MP4/.test(diag), '诊断信息内容', diag);
-    ok(/ffmpeg：ffmpeg version n8/.test(diag), '诊断信息含 FFmpeg 版本', diag.split('\n').find(l => l.startsWith('ffmpeg：')) || diag);
+    ok(/ffmpeg：ffmpeg version n?\d+\.\d+/.test(diag), '诊断信息含 FFmpeg 版本', diag.split('\n').find(l => l.startsWith('ffmpeg：')) || diag);
     ok(!/zxc/i.test(diag), '诊断信息不含用户名', diag);
     await shot('02-sheet');
     await ev(`document.querySelector('#sheetClose').click()`);
@@ -698,34 +704,255 @@ async function main() {
     await waitFrameSize(320, 180, 90000, s0);
     ok(true, '换回 2× 模型 → 320×180（自动输出倍率复位）');
 
-    // 1:1 缩放查看
-    const zoom = await ev(`(async () => {
-      const pane = document.querySelector('#framePane');
+    // ---------- F2. 放大预览：滚轮缩放 / 拖动平移 / 1:1 / 放大镜 / 大图模式 ----------
+    const zoomInfo = () => ev(`(() => {
       const box = document.querySelector('#frameBox');
-      const scroll = document.querySelector('#frameScroll');
-      document.querySelector('#zoom1Btn').click();
-      await new Promise(r => setTimeout(r, 120));
-      const s1 = {
-        actual: pane.classList.contains('is-actual'),
-        w: box.getBoundingClientRect().width,
-        h: box.getBoundingClientRect().height,
-        overflowX: getComputedStyle(scroll).overflowX,
+      const r = box.getBoundingClientRect();
+      return {
+        k: parseFloat(box.style.getPropertyValue('--k')) || 1,
+        tx: parseFloat(box.style.getPropertyValue('--tx')) || 0,
+        ty: parseFloat(box.style.getPropertyValue('--ty')) || 0,
+        pct: document.querySelector('#zoomPct').textContent,
+        zoomed: box.classList.contains('is-zoomed'),
         fitOn: document.querySelector('#zoomFitBtn').classList.contains('is-on'),
         oneOn: document.querySelector('#zoom1Btn').classList.contains('is-on'),
-      };
-      document.querySelector('#zoomFitBtn').click();
-      await new Promise(r => setTimeout(r, 120));
-      return {
-        s1,
-        actualAfter: pane.classList.contains('is-actual'),
-        w2: box.getBoundingClientRect().width,
-        fitOn2: document.querySelector('#zoomFitBtn').classList.contains('is-on'),
+        boxW: r.width, boxH: r.height,
+        tfAfter: getComputedStyle(document.querySelector('#frameZoomAfter')).transform,
+        tfBefore: getComputedStyle(document.querySelector('#frameZoomBefore')).transform,
+        clipBefore: getComputedStyle(document.querySelector('.frame-layer-before')).clipPath,
       };
     })()`);
-    ok(zoom.s1.actual && Math.abs(zoom.s1.w - 320) < 1.5 && Math.abs(zoom.s1.h - 180) < 1.5,
-      '1:1 按输出像素显示（320×180）', JSON.stringify(zoom.s1));
-    ok(zoom.s1.overflowX === 'auto' && zoom.s1.oneOn && !zoom.s1.fitOn, '1:1 时可滚动查看', JSON.stringify(zoom.s1));
-    ok(!zoom.actualAfter && Math.abs(zoom.w2 - 320) > 1.5 && zoom.fitOn2, '「适应」恢复为等比缩放', JSON.stringify({ w2: zoom.w2, actualAfter: zoom.actualAfter }));
+
+    // 适应状态下先确认层级：原片裁剪在层上（视口坐标），缩放平移在内层
+    const fit0 = await zoomInfo();
+    ok(Math.abs(fit0.k - 1) < 0.001 && fit0.tx === 0 && fit0.ty === 0 && fit0.fitOn && !fit0.oneOn && fit0.pct === '100%',
+      '初始为适应窗口（100%）', JSON.stringify(fit0));
+    ok(/inset\(/.test(fit0.clipBefore), '原片裁剪在视口层（放大后仍按屏幕比例切分）', fit0.clipBefore);
+
+    // 滚轮以光标为锚点放大
+    const wheelRes = await ev(`(() => {
+      const box = document.querySelector('#frameBox');
+      const r = box.getBoundingClientRect();
+      const cx = r.left + r.width * 0.72;
+      const cy = r.top + r.height * 0.42;
+      box.dispatchEvent(new WheelEvent('wheel', { deltaY: -120, clientX: cx, clientY: cy, bubbles: true, cancelable: true }));
+      return {
+        k: parseFloat(box.style.getPropertyValue('--k')),
+        tx: parseFloat(box.style.getPropertyValue('--tx')),
+        ty: parseFloat(box.style.getPropertyValue('--ty')),
+        pct: document.querySelector('#zoomPct').textContent,
+        zoomed: box.classList.contains('is-zoomed'),
+        fitOn: document.querySelector('#zoomFitBtn').classList.contains('is-on'),
+        tf: getComputedStyle(document.querySelector('#frameZoomAfter')).transform,
+      };
+    })()`);
+    ok(Math.abs(wheelRes.k - 1.2) < 0.01 && /^120%$/.test(wheelRes.pct) && wheelRes.zoomed && !wheelRes.fitOn,
+      '滚轮放大到 120%', JSON.stringify(wheelRes));
+    ok(wheelRes.tx < 0 && wheelRes.ty < 0, '以光标位置为锚点放大（右下方内容保持在光标下）', JSON.stringify(wheelRes));
+    ok(/^matrix\(1\.2/.test(wheelRes.tf), '缩放作用于画面内层（两层同步）', wheelRes.tf);
+
+    // 放大后：远离分界线拖动 = 平移
+    const panRes = await ev(`(() => {
+      const box = document.querySelector('#frameBox');
+      const r = box.getBoundingClientRect();
+      const sx = r.left + r.width * 0.85, sy = r.top + r.height * 0.7;
+      const before = { tx: parseFloat(box.style.getPropertyValue('--tx')), ty: parseFloat(box.style.getPropertyValue('--ty')), pos: box.getAttribute('aria-valuenow') };
+      box.dispatchEvent(new PointerEvent('pointerdown', { pointerId: 41, button: 0, clientX: sx, clientY: sy, bubbles: true, cancelable: true }));
+      box.dispatchEvent(new PointerEvent('pointermove', { pointerId: 41, clientX: sx + 36, clientY: sy + 18, bubbles: true }));
+      box.dispatchEvent(new PointerEvent('pointerup', { pointerId: 41, clientX: sx + 36, clientY: sy + 18, bubbles: true }));
+      const after = { tx: parseFloat(box.style.getPropertyValue('--tx')), ty: parseFloat(box.style.getPropertyValue('--ty')), pos: box.getAttribute('aria-valuenow'), panning: box.classList.contains('is-panning') };
+      return { before, after, boxW: r.width, boxH: r.height };
+    })()`);
+    ok(Math.abs(panRes.after.tx - panRes.before.tx - 36) < 2 && Math.abs(panRes.after.ty - panRes.before.ty - 18) < 2,
+      '放大后拖动画面可平移', JSON.stringify(panRes));
+    ok(panRes.after.pos === panRes.before.pos && !panRes.after.panning, '平移不改动分界线位置，结束后恢复光标', JSON.stringify(panRes.after));
+
+    // 放大后：在分界线附近拖动 = 仍拖分界线
+    const divRes = await ev(`(() => {
+      const box = document.querySelector('#frameBox');
+      const r = box.getBoundingClientRect();
+      const cur = Number(box.getAttribute('aria-valuenow'));
+      const divX = r.left + r.width * cur / 100;
+      const y = r.top + r.height * 0.5;
+      const tx0 = parseFloat(box.style.getPropertyValue('--tx'));
+      box.dispatchEvent(new PointerEvent('pointerdown', { pointerId: 42, button: 0, clientX: divX + 3, clientY: y, bubbles: true, cancelable: true }));
+      box.dispatchEvent(new PointerEvent('pointermove', { pointerId: 42, clientX: r.left + r.width * 0.62, clientY: y, bubbles: true }));
+      box.dispatchEvent(new PointerEvent('pointerup', { pointerId: 42, clientX: r.left + r.width * 0.62, clientY: y, bubbles: true }));
+      return {
+        before: cur,
+        after: Number(box.getAttribute('aria-valuenow')),
+        tx0,
+        tx1: parseFloat(box.style.getPropertyValue('--tx')),
+        k: parseFloat(box.style.getPropertyValue('--k')),
+      };
+    })()`);
+    ok(divRes.after >= 59 && divRes.after <= 65 && divRes.tx1 === divRes.tx0 && Math.abs(divRes.k - 1.2) < 0.01,
+      '放大后在分界线附近拖动仍是拖分界线（不改平移/缩放）', JSON.stringify(divRes));
+
+    // 键盘 + / - / 0
+    const keyZoom = await ev(`(() => {
+      const box = document.querySelector('#frameBox');
+      box.focus();
+      box.dispatchEvent(new KeyboardEvent('keydown', { key: '+', bubbles: true, cancelable: true }));
+      const plus = parseFloat(box.style.getPropertyValue('--k'));
+      box.dispatchEvent(new KeyboardEvent('keydown', { key: '-', bubbles: true, cancelable: true }));
+      const minus = parseFloat(box.style.getPropertyValue('--k'));
+      box.dispatchEvent(new KeyboardEvent('keydown', { key: '0', bubbles: true, cancelable: true }));
+      const zero = parseFloat(box.style.getPropertyValue('--k'));
+      return { plus, minus, zero, tx: parseFloat(box.style.getPropertyValue('--tx')) };
+    })()`);
+    ok(Math.abs(keyZoom.plus - 1.2 * 1.25) < 0.01 && Math.abs(keyZoom.minus - 1.2) < 0.01 && Math.abs(keyZoom.zero - 1) < 0.001 && keyZoom.tx === 0,
+      '键盘 + / - / 0 缩放与复位', JSON.stringify(keyZoom));
+
+    // 双击：适应 → 1:1 → 适应
+    const dbl = await ev(`(async () => {
+      const box = document.querySelector('#frameBox');
+      const r = box.getBoundingClientRect();
+      box.dispatchEvent(new MouseEvent('dblclick', { bubbles: true, cancelable: true, clientX: r.left + r.width / 2, clientY: r.top + r.height / 2 }));
+      await new Promise(r => setTimeout(r, 80));
+      const one = {
+        k: parseFloat(box.style.getPropertyValue('--k')),
+        tx: parseFloat(box.style.getPropertyValue('--tx')),
+        pct: document.querySelector('#zoomPct').textContent,
+        oneOn: document.querySelector('#zoom1Btn').classList.contains('is-on'),
+        fitOn: document.querySelector('#zoomFitBtn').classList.contains('is-on'),
+        boxW: r.width,
+      };
+      box.dispatchEvent(new MouseEvent('dblclick', { bubbles: true, cancelable: true, clientX: r.left + r.width / 2, clientY: r.top + r.height / 2 }));
+      await new Promise(r => setTimeout(r, 80));
+      return { one, fit: { k: parseFloat(box.style.getPropertyValue('--k')), fitOn: document.querySelector('#zoomFitBtn').classList.contains('is-on'), tx: parseFloat(box.style.getPropertyValue('--tx')) } };
+    })()`);
+    ok(Math.abs(dbl.one.k - 320 / dbl.one.boxW) < 0.01 && dbl.one.oneOn && !dbl.one.fitOn && /^\d+%$/.test(dbl.one.pct),
+      '双击切到 1:1（按处理后 320 像素宽换算倍率）', JSON.stringify(dbl.one));
+    ok(Math.abs(dbl.fit.k - 1) < 0.001 && dbl.fit.fitOn && dbl.fit.tx === 0, '再双击回到适应窗口', JSON.stringify(dbl.fit));
+
+    // 1:1 按钮 / 适应按钮
+    const oneBtn = await ev(`(async () => {
+      const box = document.querySelector('#frameBox');
+      document.querySelector('#zoom1Btn').click();
+      await new Promise(r => setTimeout(r, 60));
+      const one = {
+        k: parseFloat(box.style.getPropertyValue('--k')),
+        oneOn: document.querySelector('#zoom1Btn').classList.contains('is-on'),
+        tx: parseFloat(box.style.getPropertyValue('--tx')),
+        boxW: box.getBoundingClientRect().width,
+      };
+      document.querySelector('#zoomFitBtn').click();
+      await new Promise(r => setTimeout(r, 60));
+      return { one, k2: parseFloat(box.style.getPropertyValue('--k')), fitOn: document.querySelector('#zoomFitBtn').classList.contains('is-on') };
+    })()`);
+    ok(Math.abs(oneBtn.one.k - 320 / oneBtn.one.boxW) < 0.01 && oneBtn.one.oneOn && oneBtn.one.tx > 0,
+      '「1:1」按钮按处理后像素宽换算（小图居中显示）', JSON.stringify(oneBtn.one));
+    ok(Math.abs(oneBtn.k2 - 1) < 0.001 && oneBtn.fitOn, '「适应」按钮恢复 100%', JSON.stringify({ k2: oneBtn.k2 }));
+
+    // + / − 按钮
+    const stepBtn = await ev(`(async () => {
+      const box = document.querySelector('#frameBox');
+      document.querySelector('#zoomInBtn').click();
+      await new Promise(r => setTimeout(r, 40));
+      const zin = parseFloat(box.style.getPropertyValue('--k'));
+      document.querySelector('#zoomOutBtn').click();
+      await new Promise(r => setTimeout(r, 40));
+      const zout = parseFloat(box.style.getPropertyValue('--k'));
+      return { zin, zout };
+    })()`);
+    ok(Math.abs(stepBtn.zin - 1.25) < 0.01 && Math.abs(stepBtn.zout - 1) < 0.001, '＋/－ 按钮缩放', JSON.stringify(stepBtn));
+
+    // 放大镜
+    const loupe = await ev(`(async () => {
+      const box = document.querySelector('#frameBox');
+      const btn = document.querySelector('#loupeBtn');
+      btn.click();
+      await new Promise(r => setTimeout(r, 60));
+      const r = box.getBoundingClientRect();
+      const cx = r.left + r.width * 0.6, cy = r.top + r.height * 0.45;
+      box.dispatchEvent(new PointerEvent('pointermove', { pointerId: 43, clientX: cx, clientY: cy, bubbles: true }));
+      const el = document.querySelector('#frameLoupe');
+      const lb = document.querySelector('#loupeBefore');
+      const la = document.querySelector('#loupeAfter');
+      const s1 = {
+        on: btn.classList.contains('is-on'),
+        aria: btn.getAttribute('aria-pressed'),
+        hidden: el.hidden,
+        off: el.classList.contains('is-off'),
+        bgB: lb.style.backgroundImage.slice(-96),
+        bgA: la.style.backgroundImage.slice(-96),
+        bgSize: lb.style.backgroundSize,
+        bgPos: lb.style.backgroundPosition,
+        samePos: lb.style.backgroundPosition === la.style.backgroundPosition,
+        zoomTag: document.querySelector('#loupeZoomTag').textContent,
+        transform: el.style.transform,
+        rect: (() => { const q = el.getBoundingClientRect(); return { w: q.width, h: q.height }; })(),
+      };
+      box.dispatchEvent(new WheelEvent('wheel', { deltaY: -100, clientX: cx, clientY: cy, bubbles: true, cancelable: true }));
+      const s2 = { zoomTag: document.querySelector('#loupeZoomTag').textContent, k: parseFloat(box.style.getPropertyValue('--k')) };
+      btn.click();
+      await new Promise(r => setTimeout(r, 40));
+      return { s1, s2, offHidden: el.hidden, offAria: btn.getAttribute('aria-pressed') };
+    })()`);
+    ok(loupe.s1.on && loupe.s1.aria === 'true' && !loupe.s1.hidden && !loupe.s1.off, '放大镜开关打开并显示浮窗', JSON.stringify(loupe.s1));
+    ok(/frame_\d+_before\.png\?v=\d+/.test(loupe.s1.bgB) && /frame_\d+_after\.png\?v=\d+/.test(loupe.s1.bgA) && loupe.s1.samePos,
+      '放大镜显示原片与处理后同一局部（同一位置/缩放）', JSON.stringify({ b: loupe.s1.bgB, a: loupe.s1.bgA }));
+    ok(/px/.test(loupe.s1.bgSize) && /translate\(/.test(loupe.s1.transform) && Math.abs(loupe.s1.rect.w - 216) < 1 && Math.abs(loupe.s1.rect.h - 156) < 1,
+      '放大镜跟随光标并给出局部背景', JSON.stringify(loupe.s1));
+    ok(loupe.s1.zoomTag === '3×' && loupe.s2.zoomTag === '4×' && Math.abs(loupe.s2.k - 1) < 0.001, '放大镜开启时滚轮调放大镜倍率（不动舞台缩放）', JSON.stringify(loupe.s2));
+    ok(loupe.offHidden && loupe.offAria === 'false', '放大镜可关闭', JSON.stringify({ hidden: loupe.offHidden, aria: loupe.offAria }));
+
+    // 放大 + 放大镜截图
+    await ev(`(() => {
+      const box = document.querySelector('#frameBox');
+      const r = box.getBoundingClientRect();
+      box.dispatchEvent(new WheelEvent('wheel', { deltaY: -120, clientX: r.left + r.width * 0.55, clientY: r.top + r.height * 0.5, bubbles: true, cancelable: true }));
+      box.dispatchEvent(new WheelEvent('wheel', { deltaY: -120, clientX: r.left + r.width * 0.55, clientY: r.top + r.height * 0.5, bubbles: true, cancelable: true }));
+      document.querySelector('#loupeBtn').click();
+      box.dispatchEvent(new PointerEvent('pointermove', { pointerId: 44, clientX: r.left + r.width * 0.6, clientY: r.top + r.height * 0.45, bubbles: true }));
+    })()`);
+    await sleep(250);
+    await shot('14-zoom-loupe');
+    // 清掉放大镜与缩放，准备大图模式
+    await ev(`(() => {
+      const box = document.querySelector('#frameBox');
+      document.querySelector('#loupeBtn').click();
+      document.querySelector('#zoomFitBtn').click();
+      const r = box.getBoundingClientRect();
+      box.dispatchEvent(new PointerEvent('pointermove', { pointerId: 45, clientX: r.left + 5, clientY: r.top + 5, bubbles: true }));
+    })()`);
+
+    // 大图模式
+    const big = await ev(`(async () => {
+      const box = document.querySelector('#frameBox');
+      const w0 = box.getBoundingClientRect().width;
+      document.querySelector('#bigViewBtn').click();
+      await new Promise(r => setTimeout(r, 200));
+      const w1 = box.getBoundingClientRect().width;
+      const s1 = {
+        big: document.querySelector('.workspace').classList.contains('is-big'),
+        panelDisplay: getComputedStyle(document.querySelector('#panel')).display,
+        w0, w1,
+        on: document.querySelector('#bigViewBtn').classList.contains('is-on'),
+        aria: document.querySelector('#bigViewBtn').getAttribute('aria-pressed'),
+        k: parseFloat(box.style.getPropertyValue('--k')),
+      };
+      document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+      await new Promise(r => setTimeout(r, 200));
+      return {
+        s1,
+        bigAfter: document.querySelector('.workspace').classList.contains('is-big'),
+        panelAfter: getComputedStyle(document.querySelector('#panel')).display,
+        w2: box.getBoundingClientRect().width,
+      };
+    })()`);
+    ok(big.s1.big && big.s1.panelDisplay === 'none' && big.s1.w1 > big.s1.w0 + 100 && big.s1.on && big.s1.aria === 'true',
+      '大图模式隐藏方案栏并放大舞台', JSON.stringify(big.s1));
+    ok(!big.bigAfter && big.panelAfter !== 'none' && Math.abs(big.w2 - big.s1.w0) < 2,
+      'Esc 退出大图模式恢复布局', JSON.stringify({ bigAfter: big.bigAfter, panelAfter: big.panelAfter, w2: big.w2, w0: big.s1.w0 }));
+
+    // 大图模式截图（再进一次）
+    await ev(`document.querySelector('#bigViewBtn').click()`);
+    await sleep(250);
+    await shot('15-bigview');
+    await ev(`document.querySelector('#bigViewBtn').click()`);
+    await sleep(200);
 
     // 单帧对比滑块键盘调整
     const fk = await ev(`(() => {

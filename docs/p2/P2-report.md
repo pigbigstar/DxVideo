@@ -118,3 +118,16 @@ dist/DxVideo-0.2.0-win-x64/
 | e2e | 重写为 135 项断言：开发布局 **135/135**（约 50 秒）、绿色版 `DXVIDEO_E2E_BUNDLED=1` **135/135**；覆盖一页工作台与三视图、原片无滤镜/原始分辨率/非 base64、拖动选帧与自动重算、1:1 缩放、5 个放大模型逐帧跑通、整段补帧/放大/一起做、播放器同步/逐帧/播放/分界线、最近处理、720p 超采样、4:3 画幅 |
 | 测试 | 工作区单测 64 通过 / 1 ignored（core 24、engine 27、inference 11、worker 2）；`cargo fmt`、`cargo clippy --workspace --all-targets` 与 desktop clippy 零告警 |
 | 绿色版 | `dist/DxVideo-0.5.0-win-x64/`（419MB）与 zip（**187.1MB**）；`packaging/README.txt`、`README.md`、`docs/DESIGN.md`、`docs/DEV.md`、`docs/images/` 同步为 v0.5 |
+
+## 9. v0.6（单帧放大预览 / 精简内置 FFmpeg）· 2026-12-29
+
+| 项目 | 结果 |
+|---|---|
+| 放大预览（前端） | 帧舞台拆为外层视口 + 内层 `.frame-zoom`（`--k/--tx/--ty`），分界线裁剪留在外层：**滚轮缩放** 1×–8× 以光标为锚、**放大后拖动平移**、工具条 `适应 \| 1:1 \| − \| 百分比 \| +`、双击「适应 ↔ 1:1」、键盘 `+ - 0`、Esc 复位；**放大镜**开关（216×156 跟随光标，左原片 / 右处理后同局部，滚轮 2×/3×/4×）；**大图模式**（隐藏右侧方案栏，Esc 退出）。分界线热区（±10px 或手柄/分界线本身）优先于平移，放大后分界线仍按屏幕比例切分、两侧对齐同一视野 |
+| 精简 FFmpeg 构建 | `scripts/build-ffmpeg.sh`：w64devkit 下静态构建 FFmpeg 8.1 + x264 + libaom（仅解码器）+ libvpl + zlib；nv-codec-headers 固定 n12.2.72.0（匹配 FFmpeg 8.1 的 NVENC 12 API）；AMF 只稀疏克隆头文件。全部下载固定 URL + sha256，脚本幂等、`--clean` / `--force` 可选；perl 缺失时自动使用 Git for Windows 自带 perl（`DXVIDEO_PERL` 可指定） |
+| 保留能力 | 全部内置解码器与 demuxer；AV1 → libaom-av1 软解（内置 `av1` 只是硬件外壳，已禁用）；编码器 libx264 / h264_nvenc / h264_qsv / h264_amf / aac / png / mjpeg / rawvideo；复用器 mp4 / mov / rawvideo / image2 / image2pipe / null；协议 file / pipe / **fd**（FFmpeg 8 的 `-i -` 映射到 `fd:`）；输入设备 lavfi；滤镜 scale / pad / format / color / aresample / aformat / null / anull。去掉其余外部编码库、网络、字幕、蓝光、SDL/Vulkan/OpenCL、ffplay 与硬件解码器 |
+| 体积 | `vendor/ffmpeg/bin/ffmpeg.exe` 27.9MB + `ffprobe.exe` 27.7MB = **55.6MB**（原完整版 322MB，−83%）；绿色版目录 150MB、zip **85.1MB**（v0.5 为 419MB / 187.1MB） |
+| 格式回归 | `python scripts/test-ffmpeg-min.py`：13 种容器/编码（h264、hevc 8/10、vp9、vp8、**av1**、mpeg4、wmv2、flv、mpegts、mpeg2、prores、gif）各测 ffprobe 探测 / 抽 RGB24 帧（字节数=宽×高×3）/ RGB→PNG 无损 / 直接抽 PNG / MJPEG 缩略图管道 / libx264+AAC→MP4 / 音频 copy+faststart，外加 8 个编码器清单、4 个编码器自检（libx264、h264_nvenc 必须成功）、解码器清单（含 libaom-av1、不含内置 av1）；**123/123 通过** |
+| e2e | 新增 F2 放大预览段（缩放百分比 120% 与锚点偏移、`matrix(1.2…)`、平移不改变分界线、拖动分界线不改变缩放、键盘 `+ - 0`、双击与按钮切 1:1/适应、放大镜开关/背景同帧/尺寸 216×156/滚轮 3×→4×、大图模式宽增 >100px 且方案栏隐藏、Esc 恢复），截图 `14-zoom-loupe`、`15-bigview`；**完整 e2e 153/153**（被测应用使用精简 FFmpeg：`FFMPEG/FFPROBE=vendor/ffmpeg/bin/*`；输入素材由完整缓存生成，新增 `GEN_FFMPEG`） |
+| 绿色版 | `dist/DxVideo-0.6.0-win-x64/` 与 zip（内置精简 FFmpeg，包内 exe 哈希已写入 NOTICE）；`DXVIDEO_E2E_BUNDLED=1` 走包内精简 FFmpeg 再跑一遍 e2e：153/153 通过（含诊断信息显示内置精简 FFmpeg 8.1） |
+| 文档 | README / CHANGELOG / DESIGN / DEV / ROADMAP / `packaging/README.txt` / `NOTICE` 同步；新增截图 `docs/images/app-zoom-loupe.png`、`app-bigview.png` |

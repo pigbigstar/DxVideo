@@ -3,8 +3,9 @@
 #   DxVideo.exe（桌面应用）· dxvideo-worker.exe · dxvideo-cli.exe
 #   onnxruntime.dll / DirectML.dll · models/（已验证模型）· ffmpeg/（内置 ffmpeg.exe + ffprobe.exe + 许可）
 #   README.txt · NOTICE.txt
-# FFmpeg 随包分发（BtbN FFmpeg-Builds，GPLv3 构建），放在 exe 同目录的 ffmpeg/ 下，应用会自动优先使用。
-# 可用 DXVIDEO_PACKAGE_FFMPEG 指定含 ffmpeg.exe/ffprobe.exe 的目录，默认 docs/poc/cache/ffmpeg/bin。
+# FFmpeg 随包分发：默认用自建精简版（scripts/build-ffmpeg.sh 产出，vendor/ffmpeg/bin，GPLv3），
+# 放在 exe 同目录的 ffmpeg/ 下，应用会自动优先使用。
+# 可用 DXVIDEO_PACKAGE_FFMPEG 指定含 ffmpeg.exe/ffprobe.exe 的目录（如完整版 docs/poc/cache/ffmpeg/bin）。
 # 需要：先能 bash scripts/build-desktop.sh；python 用于打 zip。
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -68,7 +69,7 @@ PYEOF
 
 FFMPEG_SRC="$(printenv DXVIDEO_PACKAGE_FFMPEG || true)"
 if [ -z "$FFMPEG_SRC" ]; then
-  FFMPEG_SRC="$ROOT/docs/poc/cache/ffmpeg/bin"
+  FFMPEG_SRC="$ROOT/vendor/ffmpeg/bin"
 fi
 if [ ! -f "$FFMPEG_SRC/ffmpeg.exe" ] || [ ! -f "$FFMPEG_SRC/ffprobe.exe" ]; then
   echo "找不到内置 FFmpeg（$FFMPEG_SRC 下需要 ffmpeg.exe 和 ffprobe.exe）；可用 DXVIDEO_PACKAGE_FFMPEG 指定" >&2

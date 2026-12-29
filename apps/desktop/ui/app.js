@@ -58,6 +58,7 @@
       presetId: 'builtin-both',
     },
     sheetOpen: false,
+    big: false,
     running: false,
     paused: false,
     cancelling: false,
@@ -85,7 +86,6 @@
 
   const viewer = $('#viewer');
   const framePane = $('#framePane');
-  const frameScroll = $('#frameScroll');
   const frameBox = $('#frameBox');
   const frameBefore = $('#frameBefore');
   const frameAfter = $('#frameAfter');
@@ -98,6 +98,15 @@
   const enhanceChip = $('#enhanceChip');
   const zoomFitBtn = $('#zoomFitBtn');
   const zoom1Btn = $('#zoom1Btn');
+  const zoomOutBtn = $('#zoomOutBtn');
+  const zoomInBtn = $('#zoomInBtn');
+  const zoomPct = $('#zoomPct');
+  const loupeBtn = $('#loupeBtn');
+  const bigViewBtn = $('#bigViewBtn');
+  const frameLoupe = $('#frameLoupe');
+  const loupeBefore = $('#loupeBefore');
+  const loupeAfter = $('#loupeAfter');
+  const loupeZoomTag = $('#loupeZoomTag');
   const procPane = $('#procPane');
   const procBox = $('#procBox');
   const previewImg = $('#previewImg');
@@ -183,7 +192,12 @@
     afterPath: '',
     seq: 0,
     compare: false,
-    actual: false,
+    zoom: 1,
+    tx: 0,
+    ty: 0,
+    pxw: 0,
+    loupe: false,
+    loupeZ: 3,
     busy: false,
     err: '',
     dirty: false,
@@ -737,7 +751,6 @@
     frame.scrubUrl = '';
     frame.seq = 0;
     frame.compare = false;
-    frame.actual = false;
     frame.busy = false;
     frame.err = '';
     frame.dirty = false;
@@ -759,7 +772,16 @@
     frameBefore.removeAttribute('src');
     frameLoading.textContent = '正在读取画面…';
     frameLoading.classList.remove('is-error', 'is-hidden');
-    setZoom(false, { silent: true });
+    frame.zoom = 1;
+    frame.tx = 0;
+    frame.ty = 0;
+    frame.pxw = 0;
+    frame.loupe = false;
+    frame.loupeZ = 3;
+    frameBox.classList.remove('is-panning', 'is-near-divider');
+    setBig(false);
+    setLoupe(false);
+    resetFrameZoom();
   }
 
   function setFrameIdx(idx) {
@@ -794,8 +816,11 @@
 
   function setFrameAspect(w, h, outW) {
     if (!(w > 0 && h > 0)) return;
+    frame.pxw = Math.max(1, Math.round(outW || w));
     frameBox.style.setProperty('--ar', String(w / h));
-    frameBox.style.setProperty('--pxw', `${Math.max(1, Math.round(outW || w))}px`);
+    frameBox.style.setProperty('--pxw', `${frame.pxw}px`);
+    clampFramePan();
+    applyFrameTransform();
   }
 
   function setResultAspect(w, h) {
@@ -821,20 +846,173 @@
     frameBox.setAttribute('aria-valuenow', String(Math.round(framePos * 100)));
   }
 
-  function setZoom(actual, opts = {}) {
-    frame.actual = !!actual;
-    framePane.classList.toggle('is-actual', frame.actual);
-    zoomFitBtn.classList.toggle('is-on', !frame.actual);
-    zoom1Btn.classList.toggle('is-on', frame.actual);
-    zoomFitBtn.setAttribute('aria-pressed', String(!frame.actual));
-    zoom1Btn.setAttribute('aria-pressed', String(frame.actual));
-    if (!opts.silent && frame.actual) {
-      requestAnimationFrame(() => {
-        const s = frameScroll;
-        s.scrollLeft = Math.max(0, (s.scrollWidth - s.clientWidth) / 2);
-        s.scrollTop = Math.max(0, (s.scrollHeight - s.clientHeight) / 2);
-      });
+  /* ---------- 放大查看：滚轮缩放 / 拖动平移 / 1:1 / 放大镜 / 大图模式 ---------- */
+  const ZOOM_MAX = 8;
+
+  function frameBoxSize() {
+    const r = frameBox.getBoundingClientRect();
+    return { W: r.width, H: r.height };
+  }
+
+  /** 1:1 时需要的缩放倍率（按处理后像素宽） */
+  function oneToOneK() {
+    const { W } = frameBoxSize();
+    return W > 0 && frame.pxw > 0 ? frame.pxw / W : 1;
+  }
+
+  function zoomMinK() {
+    const { W } = frameBoxSize();
+    if (!(W > 0) || !(frame.pxw > 0)) return 1;
+    return Math.min(1, frame.pxw / W);
+  }
+
+  function clampFramePan() {
+    const { W, H } = frameBoxSize();
+    if (!(W > 0 && H > 0)) return;
+    const k = frame.zoom;
+    if (k < 0.999) {
+      // 1:1 查看小图时画面比舞台小：居中显示
+      frame.tx = (W - W * k) / 2;
+      frame.ty = (H - H * k) / 2;
+      return;
     }
+    if (k <= 1.001) {
+      frame.zoom = 1;
+      frame.tx = 0;
+      frame.ty = 0;
+      return;
+    }
+    frame.tx = Math.min(0, Math.max(W - W * k, frame.tx));
+    frame.ty = Math.min(0, Math.max(H - H * k, frame.ty));
+  }
+
+  function applyFrameTransform() {
+    frameBox.style.setProperty('--k', String(frame.zoom));
+    frameBox.style.setProperty('--tx', `${frame.tx}px`);
+    frameBox.style.setProperty('--ty', `${frame.ty}px`);
+    const zoomed = frame.zoom > 1.001;
+    frameBox.classList.toggle('is-zoomed', zoomed);
+    if (!zoomed) frameBox.classList.remove('is-near-divider', 'is-panning');
+    zoomPct.textContent = `${Math.round(frame.zoom * 100)}%`;
+    const k1 = oneToOneK();
+    const fit = Math.abs(frame.zoom - 1) < 0.005;
+    const one = k1 > 0 && Math.abs(frame.zoom - k1) < 0.012;
+    zoomFitBtn.classList.toggle('is-on', fit);
+    zoom1Btn.classList.toggle('is-on', one);
+    zoomFitBtn.setAttribute('aria-pressed', String(fit));
+    zoom1Btn.setAttribute('aria-pressed', String(one));
+  }
+
+  /** 以舞台内某点（anchor，像素坐标）为锚点缩放到 k 倍；不传 anchor 时以舞台中心为锚点 */
+  function setFrameZoom(k, anchor) {
+    const { W, H } = frameBoxSize();
+    if (!(W > 0 && H > 0)) return;
+    const k0 = frame.zoom || 1;
+    const k2 = Math.max(zoomMinK(), Math.min(ZOOM_MAX, k));
+    const ax = anchor ? anchor.x : W / 2;
+    const ay = anchor ? anchor.y : H / 2;
+    const tx = ax - (ax - frame.tx) * (k2 / k0);
+    const ty = ay - (ay - frame.ty) * (k2 / k0);
+    frame.zoom = k2;
+    frame.tx = tx;
+    frame.ty = ty;
+    clampFramePan();
+    applyFrameTransform();
+  }
+
+  function zoomToFit() {
+    frame.zoom = 1;
+    frame.tx = 0;
+    frame.ty = 0;
+    applyFrameTransform();
+  }
+
+  function zoomToOne() {
+    const { W, H } = frameBoxSize();
+    if (!(W > 0 && H > 0)) return;
+    const k = Math.max(zoomMinK(), Math.min(ZOOM_MAX, oneToOneK()));
+    frame.zoom = k;
+    frame.tx = (W - W * k) / 2;
+    frame.ty = (H - H * k) / 2;
+    clampFramePan();
+    applyFrameTransform();
+  }
+
+  function resetFrameZoom() {
+    frame.zoom = 1;
+    frame.tx = 0;
+    frame.ty = 0;
+    applyFrameTransform();
+  }
+
+  function setBig(on) {
+    app.big = !!on;
+    workspace.classList.toggle('is-big', app.big);
+    bigViewBtn.classList.toggle('is-on', app.big);
+    bigViewBtn.setAttribute('aria-pressed', String(app.big));
+    requestAnimationFrame(() => {
+      if (app.view !== 'frame') return;
+      clampFramePan();
+      applyFrameTransform();
+    });
+  }
+
+  function setLoupe(on) {
+    frame.loupe = !!on;
+    loupeBtn.classList.toggle('is-on', frame.loupe);
+    loupeBtn.setAttribute('aria-pressed', String(frame.loupe));
+    if (!frame.loupe) frameLoupe.classList.remove('is-off');
+    syncLoupeImages();
+  }
+
+  function syncLoupeImages() {
+    const show = frame.loupe && frame.compare && !!frame.beforePath && !!frame.afterPath && app.view === 'frame';
+    frameLoupe.hidden = !show;
+    if (!show) return;
+    const stamp = `?v=${frame.seq}`;
+    loupeBefore.style.backgroundImage = `url("${assetUrl(frame.beforePath)}${stamp}")`;
+    loupeAfter.style.backgroundImage = `url("${assetUrl(frame.afterPath)}${stamp}")`;
+    loupeZoomTag.textContent = `${frame.loupeZ}×`;
+  }
+
+  /** 鼠标在舞台上移动时更新放大镜（显示光标处局部；左半原片 / 右半处理后） */
+  function updateLoupe(clientX, clientY) {
+    if (!frame.loupe || !frame.compare || frameLoupe.hidden) return;
+    const r = frameBox.getBoundingClientRect();
+    const W = r.width;
+    const H = r.height;
+    if (!(W > 0 && H > 0)) return;
+    const px = clientX - r.left;
+    const py = clientY - r.top;
+    if (px < 0 || py < 0 || px > W || py > H) {
+      frameLoupe.classList.add('is-off');
+      return;
+    }
+    frameLoupe.classList.remove('is-off');
+    const lw = frameLoupe.offsetWidth || 216;
+    const lh = frameLoupe.offsetHeight || 156;
+    const z = frame.loupeZ;
+    // 光标处的内容坐标（相对「适应」舞台的像素）；放大镜按 主缩放 × 放大镜倍率 显示
+    const cx = (px - frame.tx) / frame.zoom;
+    const cy = (py - frame.ty) / frame.zoom;
+    const bgW = W * frame.zoom * z;
+    const bgH = H * frame.zoom * z;
+    const bgX = -(cx * frame.zoom * z - lw / 2);
+    const bgY = -(cy * frame.zoom * z - lh / 2);
+    const bgSize = `${bgW}px ${bgH}px`;
+    const bgPos = `${bgX}px ${bgY}px`;
+    loupeBefore.style.backgroundSize = bgSize;
+    loupeAfter.style.backgroundSize = bgSize;
+    loupeBefore.style.backgroundPosition = bgPos;
+    loupeAfter.style.backgroundPosition = bgPos;
+    // 浮窗位置：优先在光标右下，靠近边缘时翻到另一侧，并限制在舞台内
+    let lx = px + 22;
+    let ly = py + 22;
+    if (lx + lw > W - 8) lx = px - 22 - lw;
+    if (ly + lh > H - 8) ly = py - 22 - lh;
+    lx = Math.max(8, Math.min(W - lw - 8, lx));
+    ly = Math.max(8, Math.min(H - lh - 8, ly));
+    frameLoupe.style.transform = `translate(${Math.round(lx)}px, ${Math.round(ly)}px)`;
   }
 
   /** 把当前原片/结果路径同步到画面元素上（原片与处理后都不加任何滤镜） */
@@ -856,6 +1034,8 @@
     frameDivider.hidden = !hasAfter;
     frameHandle.hidden = !hasAfter;
     frameTagAfter.hidden = !hasAfter;
+    applyFrameTransform();
+    syncLoupeImages();
   }
 
   function scheduleScrubPreview(delay = 60) {
@@ -978,6 +1158,8 @@
       frame.dirty = false;
       scheduleEnhance(40);
     }
+    applyFrameTransform();
+    syncLoupeImages();
   }
 
   function onScrubInput() {
@@ -1131,6 +1313,7 @@
     clearTimeout(frame.enhanceTimer);
     frame.token++;
     closeCompare();
+    setBig(false);
 
     app.view = 'proc';
     viewer.dataset.view = 'proc';
@@ -1452,6 +1635,7 @@
   }
 
   function showResultView(run, subText, opts = {}) {
+    setBig(false);
     app.view = 'result';
     viewer.dataset.view = 'result';
     framePane.hidden = true;
@@ -1680,9 +1864,18 @@
     scrubPrevBtn.addEventListener('click', () => stepFrameBy(-1));
     scrubNextBtn.addEventListener('click', () => stepFrameBy(1));
 
-    // 缩放
-    zoomFitBtn.addEventListener('click', () => setZoom(false));
-    zoom1Btn.addEventListener('click', () => setZoom(true));
+    // 缩放 / 放大镜 / 大图
+    zoomFitBtn.addEventListener('click', () => zoomToFit());
+    zoom1Btn.addEventListener('click', () => zoomToOne());
+    zoomOutBtn.addEventListener('click', () => setFrameZoom(frame.zoom / 1.25));
+    zoomInBtn.addEventListener('click', () => setFrameZoom(frame.zoom * 1.25));
+    loupeBtn.addEventListener('click', () => setLoupe(!frame.loupe));
+    bigViewBtn.addEventListener('click', () => setBig(!app.big));
+    window.addEventListener('resize', () => {
+      if (app.view !== 'frame') return;
+      clampFramePan();
+      applyFrameTransform();
+    });
 
     el.qualitySeg.addEventListener('click', (e) => {
       const b = e.target.closest('button[data-quality]');
@@ -1840,32 +2033,94 @@
       if (handled) e.preventDefault();
     });
 
-    // 单帧对比滑块（仅在有处理后结果时生效）
-    let frameDragId = null;
+    // 单帧对比：分界线拖动 / 放大后拖动平移 / 滚轮缩放 / 放大镜 / 双击切换 1:1
+    let frameDrag = null;
     const moveFrameCompare = (clientX) => {
       const r = frameBox.getBoundingClientRect();
       if (r.width > 0) setFramePos((clientX - r.left) / r.width);
     };
+    const nearFrameDivider = (clientX) => {
+      const r = frameBox.getBoundingClientRect();
+      if (!(r.width > 0)) return false;
+      return Math.abs(clientX - (r.left + framePos * r.width)) <= 14;
+    };
     frameBox.addEventListener('pointerdown', (e) => {
       if (!frame.compare || app.view !== 'frame') return;
-      frameDragId = e.pointerId;
+      if (typeof e.button === 'number' && e.button !== 0) return;
+      const zoomed = frame.zoom > 1.001;
+      const onDivider = !zoomed || nearFrameDivider(e.clientX);
+      frameDrag = {
+        id: e.pointerId,
+        mode: onDivider ? 'divider' : 'pan',
+        startX: e.clientX,
+        startY: e.clientY,
+        tx0: frame.tx,
+        ty0: frame.ty,
+      };
       try { frameBox.setPointerCapture(e.pointerId); } catch (_) { /* noop */ }
-      frameBox.classList.add('is-dragging');
-      moveFrameCompare(e.clientX);
+      if (onDivider) {
+        frameBox.classList.add('is-dragging');
+        moveFrameCompare(e.clientX);
+      } else {
+        frameBox.classList.add('is-panning');
+      }
       e.preventDefault();
     });
     frameBox.addEventListener('pointermove', (e) => {
-      if (frameDragId === e.pointerId) moveFrameCompare(e.clientX);
+      if (frameDrag && frameDrag.id === e.pointerId) {
+        if (frameDrag.mode === 'divider') {
+          moveFrameCompare(e.clientX);
+        } else {
+          frame.tx = frameDrag.tx0 + (e.clientX - frameDrag.startX);
+          frame.ty = frameDrag.ty0 + (e.clientY - frameDrag.startY);
+          clampFramePan();
+          applyFrameTransform();
+        }
+      } else if (frame.compare && app.view === 'frame' && frame.zoom > 1.001) {
+        frameBox.classList.toggle('is-near-divider', nearFrameDivider(e.clientX));
+      }
+      if (frame.loupe) updateLoupe(e.clientX, e.clientY);
     });
     const endFrameDrag = (e) => {
-      if (frameDragId !== e.pointerId) return;
-      frameDragId = null;
-      frameBox.classList.remove('is-dragging');
+      if (!frameDrag || frameDrag.id !== e.pointerId) return;
+      frameDrag = null;
+      frameBox.classList.remove('is-dragging', 'is-panning');
     };
     frameBox.addEventListener('pointerup', endFrameDrag);
     frameBox.addEventListener('pointercancel', endFrameDrag);
+    frameBox.addEventListener('pointerenter', (e) => {
+      if (frame.loupe) updateLoupe(e.clientX, e.clientY);
+    });
+    frameBox.addEventListener('pointerleave', () => {
+      frameBox.classList.remove('is-near-divider');
+      frameLoupe.classList.add('is-off');
+    });
+    frameBox.addEventListener('wheel', (e) => {
+      if (app.view !== 'frame' || !app.file) return;
+      e.preventDefault();
+      const dir = e.deltaY < 0 ? 1 : -1;
+      if (frame.loupe && frame.compare) {
+        // 放大镜开启时，滚轮调放大镜倍率（不动主舞台缩放）
+        frame.loupeZ = Math.max(2, Math.min(5, frame.loupeZ + dir));
+        loupeZoomTag.textContent = `${frame.loupeZ}×`;
+        updateLoupe(e.clientX, e.clientY);
+        return;
+      }
+      const r = frameBox.getBoundingClientRect();
+      setFrameZoom(frame.zoom * (dir > 0 ? 1.2 : 1 / 1.2), { x: e.clientX - r.left, y: e.clientY - r.top });
+    }, { passive: false });
+    frameBox.addEventListener('dblclick', (e) => {
+      if (app.view !== 'frame') return;
+      e.preventDefault();
+      if (frame.zoom > 1.001 || frame.zoom < 0.999) zoomToFit();
+      else zoomToOne();
+    });
     frameBox.addEventListener('keydown', (e) => {
-      if (!frame.compare || app.view !== 'frame') return;
+      if (app.view !== 'frame') return;
+      if (e.key === '+' || e.key === '=') { setFrameZoom(frame.zoom * 1.25); e.preventDefault(); return; }
+      if (e.key === '-' || e.key === '_') { setFrameZoom(frame.zoom / 1.25); e.preventDefault(); return; }
+      if (e.key === '0') { zoomToFit(); e.preventDefault(); return; }
+      if (!frame.compare) return;
       const step = e.shiftKey ? 0.1 : 0.04;
       let handled = true;
       if (e.key === 'ArrowLeft') setFramePos(framePos - step);
@@ -1881,9 +2136,26 @@
     sheetClose.addEventListener('click', () => openSheet(false));
     scrim.addEventListener('click', () => openSheet(false));
     document.addEventListener('keydown', (e) => {
-      if (e.key === 'Escape' && app.sheetOpen) {
+      if (e.key !== 'Escape') return;
+      if (app.sheetOpen) {
         e.preventDefault();
         openSheet(false);
+        return;
+      }
+      if (app.view !== 'frame') return;
+      if (frame.loupe) {
+        e.preventDefault();
+        setLoupe(false);
+        return;
+      }
+      if (app.big) {
+        e.preventDefault();
+        setBig(false);
+        return;
+      }
+      if (frame.zoom > 1.001 || frame.zoom < 0.999) {
+        e.preventDefault();
+        zoomToFit();
       }
     });
 
