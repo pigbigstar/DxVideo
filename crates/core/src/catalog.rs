@@ -180,12 +180,21 @@ mod tests {
     use super::*;
 
     #[test]
-    fn builtin_catalog_is_valid_and_has_nine_curated_models() {
+    fn builtin_catalog_is_valid_and_has_six_curated_models() {
         let c = Catalog::builtin().unwrap();
-        assert_eq!(c.models.len(), 9);
-        assert_eq!(c.models.iter().filter(|m| m.is_ready()).count(), 9);
-        assert_eq!(c.verified(ModelKind::Upscale).len(), 7);
-        assert_eq!(c.verified(ModelKind::Interp).len(), 2);
+        assert_eq!(c.models.len(), 6);
+        assert_eq!(c.models.iter().filter(|m| m.is_ready()).count(), 6);
+        assert_eq!(c.verified(ModelKind::Upscale).len(), 5);
+        assert_eq!(c.verified(ModelKind::Interp).len(), 1);
+        // 全部模型都补齐了原模型名（界面下拉框展示用）
+        assert!(c.models.iter().all(|m| m.orig_name.is_some()));
+        let nomos = c.get("nomosuni-2x").unwrap();
+        assert_eq!(nomos.kind, ModelKind::Upscale);
+        assert_eq!(nomos.scale, Some(2));
+        assert_eq!(
+            nomos.orig_name.as_deref(),
+            Some("2x-NomosUni_span_multijpg")
+        );
         let up = c.get("esrgan-x4plus-anime").unwrap();
         assert_eq!(up.kind, ModelKind::Upscale);
         assert_eq!(up.scale, Some(4));

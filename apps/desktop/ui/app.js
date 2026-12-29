@@ -25,18 +25,17 @@
     both: '正在高清放大、补帧',
   };
   const UPSCALE_LABELS = {
-    'realesrgan-x4plus': '实拍通用 · 4×',
-    'esrgan-x4plus-anime': '动漫高清 · 4×',
-    'openproteus-2x': '实拍高画质 · 2×',
-    'span-4x-nomos8k': '实拍快速 · 4×',
-    'animejanai-v3-sharp-2x': '动漫锐利 · 2×',
-    'deh264': '去压缩块 · 保持原大小',
-    'drunet': '通用降噪 · 保持原大小',
+    'nomosuni-2x': '实拍通用 2× 放大',
+    'span-4x-nomos8k': '实拍精修 4× 放大',
+    'modernspanimation-2x': '动漫视频 2× 放大',
+    'esrgan-x4plus-anime': '动漫插画 4× 放大',
+    'deh264': '去压缩块 1×',
   };
   const INTERP_LABELS = {
-    'rife-4.26': '质量优先 · 动作自然',
-    'rife-4.22-lite': '速度优先 · 更快',
+    'rife-4.26': '流畅补帧（质量优先）',
   };
+  /** H.264 硬件编码（NVENC）最大边长 4096；超出时需要超采样缩小到更低的输出倍率 */
+  const MAX_OUTPUT_EDGE = 4096;
   const STAGE_LABEL = {
     preparing: '正在准备…',
     upscaling: '正在高清放大',
@@ -55,6 +54,7 @@
     cfg: {
       card: 'both',
       upscaleModel: 'auto',
+      outScale: 'auto',
       interpModel: 'auto',
       quality: 'high',
       speed: 'auto',
@@ -133,8 +133,11 @@
     resultSmooth: $('#resultSmooth'),
     resultBoth: $('#resultBoth'),
     upscaleRow: $('#upscaleRow'),
+    outScaleRow: $('#outScaleRow'),
     interpRow: $('#interpRow'),
     upscaleHint: $('#upscaleHint'),
+    outScaleSelect: $('#outScaleSelect'),
+    outScaleHint: $('#outScaleHint'),
     interpHint: $('#interpHint'),
     clarityModel: $('#clarityModel'),
     interpModel: $('#interpModel'),
@@ -208,12 +211,44 @@
   function modelScale(id) {
     if (id === 'auto') {
       const models = app.boot ? app.boot.models : [];
-      const auto = models.find((m) => m.kind === 'upscale' && m.id === 'realesrgan-x4plus' && m.ready)
+      const auto = models.find((m) => m.kind === 'upscale' && m.id === 'nomosuni-2x' && m.ready)
         || models.find((m) => m.kind === 'upscale' && m.ready);
-      return auto && auto.scale ? auto.scale : 4;
+      return auto && auto.scale ? auto.scale : 2;
     }
     const m = (app.boot ? app.boot.models : []).find((x) => x.id === id);
-    return m && m.scale ? m.scale : 4;
+    return m && m.scale ? m.scale : 2;
+  }
+
+  /** 模型倍率的所有整数分之一选项（4→[4,2,1]，2→[2,1]，1→[1]） */
+  function scaleOptions(ms) {
+    const out = [];
+    for (let s = ms; s >= 1; s = Math.floor(s / 2)) out.push(s);
+    if (!out.includes(1)) out.push(1);
+    return out;
+  }
+
+  /** 自动输出倍率：放得下（最长边 ≤4096）就用模型倍率，否则逐次减半（超采样） */
+  function autoOutScale(ms) {
+    const f = app.file;
+    let s = ms;
+    while (f && s > 1 && (f.width * s > MAX_OUTPUT_EDGE || f.height * s > MAX_OUTPUT_EDGE)) {
+      s = Math.floor(s / 2);
+    }
+    return s;
+  }
+
+  /** 当前模型倍率 ms 与最终输出倍率 eff（超采样时 eff < ms） */
+  function outScaleInfo() {
+    const ms = modelScale(app.cfg.upscaleModel);
+    if (ms <= 1) return { ms, eff: ms, over: false };
+    const opts = scaleOptions(ms);
+    const pref = app.cfg.outScale;
+    const eff = pref && pref !== 'auto' && opts.includes(Number(pref))
+      ? Number(pref)
+      : autoOutScale(ms);
+    const f = app.file;
+    const over = !!f && (f.width * eff > MAX_OUTPUT_EDGE || f.height * eff > MAX_OUTPUT_EDGE);
+    return { ms, eff, over };
   }
 
   function outSize(scale) {
@@ -321,13 +356,15 @@
     });
     if (!app.file) return;
     const f = app.file;
-    const scale = modelScale(app.cfg.upscaleModel);
-    const o = outSize(scale);
+    const info = outScaleInfo();
+    const eff = info.eff;
+    const o = outSize(eff);
     const fpsOut = fmtFps(f.fps * 2);
 
-    el.resultClarity.textContent = scale === 1
+    el.resultClarity.textContent = (eff === 1
       ? `${f.width}×${f.height}（保持原大小）`
-      : `${f.width}×${f.height} → ${o.w}×${o.h}`;
+      : `${f.width}×${f.height} → ${o.w}×${o.h}`)
+      + (info.ms > eff ? `（${info.ms}× 超采样）` : '');
     el.resultSmooth.textContent = `${fmtFps(f.fps)} 帧 → ${fpsOut} 帧`;
     el.resultBoth.textContent = `${o.w}×${o.h} · ${fpsOut} 帧`;
 
@@ -349,10 +386,12 @@
     if (!f) return '';
     const up = hasUpscale();
     const ip = hasInterp();
-    const o = outSize(modelScale(app.cfg.upscaleModel));
+    const info = outScaleInfo();
+    const o = outSize(info.eff);
     const dims = up ? `${o.w}×${o.h}` : `${f.width}×${f.height}`;
+    const ss = up && info.ms > info.eff ? ` · ${info.ms}× 超采样到 ${info.eff}×` : '';
     const fps = fmtFps(ip ? f.fps * 2 : f.fps);
-    return `输出 ${dims} · ${fps} 帧 · MP4`;
+    return `输出 ${dims}${ss} · ${fps} 帧 · MP4`;
   }
 
   function ensureOption(select, value) {
@@ -369,23 +408,51 @@
     el.interpModel.value = app.cfg.interpModel;
 
     const f = app.file;
+    const ms = modelScale(app.cfg.upscaleModel);
+    const showOut = !!f && hasUpscale() && ms > 1;
+    el.outScaleRow.hidden = !showOut;
+    let overLimit = false;
     if (f) {
-      const scale = modelScale(app.cfg.upscaleModel);
-      const o = outSize(scale);
-      el.upscaleHint.textContent = scale === 1
+      el.upscaleHint.textContent = ms === 1
         ? `保持 ${f.width}×${f.height}，只修复画质`
-        : `输出 ${o.w}×${o.h}`;
+        : `模型 ${ms}×`;
       el.interpHint.textContent = `${fmtFps(f.fps)} 帧 → ${fmtFps(f.fps * 2)} 帧`;
+    }
+    if (showOut) {
+      const opts = scaleOptions(ms);
+      if (app.cfg.outScale !== 'auto' && !opts.includes(Number(app.cfg.outScale))) {
+        app.cfg.outScale = 'auto';
+      }
+      const autoEff = autoOutScale(ms);
+      el.outScaleSelect.innerHTML = `<option value="auto">自动（${autoEff}×${autoEff < ms ? '，超采样' : ''}）</option>`
+        + opts.map((s) => `<option value="${s}">${s === ms
+          ? `${ms}× 直出`
+          : `${s}× 超采样（${ms}× 放大后缩小）`}</option>`).join('');
+      el.outScaleSelect.value = app.cfg.outScale;
+      const info = outScaleInfo();
+      const o = outSize(info.eff);
+      overLimit = info.over;
+      el.outScaleHint.textContent = overLimit
+        ? `输出 ${o.w}×${o.h} 超出编码上限 ${MAX_OUTPUT_EDGE}，请选更低的输出倍率`
+        : (info.eff < ms
+          ? `输出 ${o.w}×${o.h} · ${ms}× 超采样到 ${info.eff}×（画面更干净）`
+          : `输出 ${o.w}×${o.h}`);
+      el.outScaleHint.title = info.eff < ms
+        ? `先按 ${ms}× 放大出细节，再缩到 ${info.eff}×：边缘更干净，速度按 ${ms}× 模型计算`
+        : '';
     }
 
     const miss = missingModels();
     if (miss.includes('放大')) el.upscaleHint.textContent = '缺少放大模型文件';
     if (miss.includes('补帧')) el.interpHint.textContent = '缺少补帧模型文件';
-    startBtn.disabled = miss.length > 0;
-    previewBtn.disabled = miss.length > 0;
+    startBtn.disabled = miss.length > 0 || overLimit;
+    previewBtn.disabled = miss.length > 0 || overLimit;
     const missTitle = miss.length ? '模型文件还没放好：点右下角齿轮 → 模型文件' : '';
-    startBtn.title = missTitle;
-    previewBtn.title = miss.length ? missTitle : '用当前模型先处理前 2 秒，满意了再处理整段';
+    const overTitle = overLimit ? `输出尺寸超过 ${MAX_OUTPUT_EDGE}，请把输出倍率改成 2× 超采样或更低` : '';
+    startBtn.title = missTitle || overTitle;
+    previewBtn.title = miss.length || overLimit
+      ? (missTitle || overTitle)
+      : '用当前模型先处理前 2 秒，满意了再处理整段';
   }
 
   function renderSheet() {
@@ -424,7 +491,7 @@
   /* ---------- 预设 ---------- */
   function refreshPresetId() {
     const c = app.cfg;
-    const clean = c.upscaleModel === 'auto' && c.interpModel === 'auto'
+    const clean = c.upscaleModel === 'auto' && c.interpModel === 'auto' && c.outScale === 'auto'
       && c.quality === 'high' && c.speed === 'auto';
     c.presetId = clean ? 'builtin-' + c.card : 'custom';
   }
@@ -551,6 +618,7 @@
       app.file = v;
       app.cfg.card = v.recommendation && v.recommendation.card ? v.recommendation.card : 'both';
       app.cfg.upscaleModel = 'auto';
+      app.cfg.outScale = 'auto';
       app.cfg.interpModel = 'auto';
       refreshPresetId();
       setScreen('loaded');
@@ -669,6 +737,10 @@
           card: app.cfg.card,
           upscaleModel: app.cfg.upscaleModel,
           interpModel: app.cfg.interpModel,
+          outScale: (() => {
+            const info = outScaleInfo();
+            return info.ms > 1 && info.eff !== info.ms ? info.eff : null;
+          })(),
           quality: app.cfg.quality,
           speed: app.cfg.speed,
           outputDir: app.cfg.outDir || null,
@@ -1174,6 +1246,7 @@
 
     cards.forEach((c) => c.addEventListener('click', () => selectCard(c.dataset.card)));
     el.clarityModel.addEventListener('change', () => changeCfg({ upscaleModel: el.clarityModel.value }));
+    el.outScaleSelect.addEventListener('change', () => changeCfg({ outScale: el.outScaleSelect.value }));
     el.interpModel.addEventListener('change', () => changeCfg({ interpModel: el.interpModel.value }));
 
     el.qualitySeg.addEventListener('click', (e) => {
@@ -1244,6 +1317,7 @@
       if (builtin) {
         app.cfg.card = builtin.card;
         app.cfg.upscaleModel = 'auto';
+        app.cfg.outScale = 'auto';
         app.cfg.interpModel = 'auto';
         app.cfg.quality = 'high';
         app.cfg.speed = 'auto';
@@ -1255,6 +1329,7 @@
       if (p) {
         app.cfg.card = p.card;
         app.cfg.upscaleModel = p.upscaleModel || 'auto';
+        app.cfg.outScale = 'auto';
         app.cfg.interpModel = p.interpModel || 'auto';
         app.cfg.quality = p.quality || 'high';
         app.cfg.speed = p.speed || 'auto';

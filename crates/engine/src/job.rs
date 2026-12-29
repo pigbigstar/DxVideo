@@ -45,6 +45,10 @@ pub struct PipelineJob {
     /// 裁剪片段时长（秒，预览用）；None = 直到结尾。
     #[serde(default)]
     pub trim_duration: Option<f64>,
+    /// 最终输出相对输入的目标倍率（超采样：先按模型倍率放大，再缩小到该倍率）。
+    /// 必须能整除模型倍率（例如 4× 模型可设 2 或 1）；None = 与模型倍率相同。
+    #[serde(default)]
+    pub out_scale: Option<u32>,
 }
 
 fn default_video_encoder() -> String {
@@ -59,6 +63,23 @@ impl PipelineJob {
         }
         if self.upscale.is_none() && self.interp.is_none() {
             return Err("没有选择任何增强步骤".into());
+        }
+        if let Some(o) = self.out_scale {
+            match &self.upscale {
+                None => {
+                    if o != 1 {
+                        return Err(format!("未选择放大模型时输出倍率只能为 1，收到 {o}"));
+                    }
+                }
+                Some(u) => {
+                    if o == 0 || o > u.scale || u.scale % o != 0 {
+                        return Err(format!(
+                            "输出倍率不合法：模型 {}×、目标 {}×（目标需为模型倍率的整数分之一）",
+                            u.scale, o
+                        ));
+                    }
+                }
+            }
         }
         if let Some(u) = &self.upscale {
             if u.scale == 0 || u.scale > 8 {
@@ -149,6 +170,7 @@ mod tests {
             max_frames: None,
             trim_start: None,
             trim_duration: None,
+            out_scale: None,
         }
     }
 
@@ -177,6 +199,29 @@ mod tests {
         assert!(j.validate().is_err());
         j.trim_duration = Some(2.0);
         j.trim_start = Some(-1.0);
+        assert!(j.validate().is_err());
+
+        // 超采样：4× 模型可缩到 2× / 1×；不能缩到 3× 或大于模型倍率
+        let mut j = job();
+        j.out_scale = Some(2);
+        assert!(j.validate().is_ok());
+        j.out_scale = Some(1);
+        assert!(j.validate().is_ok());
+        j.out_scale = Some(4);
+        assert!(j.validate().is_ok());
+        j.out_scale = Some(3);
+        assert!(j.validate().is_err());
+        j.out_scale = Some(8);
+        assert!(j.validate().is_err());
+        let mut j = job();
+        j.out_scale = Some(2);
+        j.upscale = None;
+        j.interp = Some(InterpModelConfig {
+            id: "r".into(),
+            path: "r.onnx".into(),
+            pad_multiple: 64,
+            fps_multiplier: 2,
+        });
         assert!(j.validate().is_err());
     }
 

@@ -2,6 +2,25 @@
 
 格式参考 Keep a Changelog；版本号遵循语义化版本。
 
+## [0.4.0] - 2026-12-29（超采样 4×→2× · 模型精简为 6 个全开源可商用）
+
+### Added
+- **4× 超采样到 2×（先放大 4× 再缩小 2×）**：
+  - 引擎 `PipelineJob.out_scale`：最终输出相对输入的倍率（4× 模型可设 2 / 1，须整除模型倍率）；新增 `crates/engine/src/downscale.rs`，放大后在送编码器前用 Lanczos3（可分离、按行并行）缩小；「一起做」时仍在原分辨率补帧、放大后缩小
+  - 输出最长边上限 4096（RTX 30 系 H.264 NVENC 上限）：超限时开始前返回中文提示“输出尺寸 5120×2880 超过硬件编码上限…”，不再让 ffmpeg 报英文错
+  - 界面：4× 模型时出现「输出倍率」：自动（放得下 4× 直出，放不下自动 2× 超采样）/ 4× 直出 / 2× 超采样；实时显示如 `输出 2560×1440 · 4× 超采样到 2×（画面更干净）`，强制 4× 直出超限时禁用开始并提示；卡片结果与底部摘要同步显示超采样
+  - 命令行：`dxvideo-cli run --out-scale <N>`
+  - 解决 720p 视频 + 4× 模型（5120×2880）必报错的问题：720p 自动输出 2560×1440
+- 模型清单改为 6 个全部可再分发/商用的模型：新增 `nomosuni-2x`（2x-NomosUni_span_multijpg，Helaman，CC BY 4.0，SPAN 2×，16.1ms/512 tile）、`modernspanimation-2x`（2x-ModernSpanimationV1，TNTwise，MIT，SPAN 2×，20.3ms/512 tile）；RIFE 4.26 改由官方 `hzwer/Practical-RIFE` 源重新导出（逐字节一致，哈希不变）
+
+### Changed
+- 移除 5 个模型：`realesrgan-x4plus`（RRDB 写实 4×，378.3ms/块，比 SPAN 慢约 16 倍）、`openproteus-2x`（许可未声明）、`animejanai-v3-sharp-2x`（CC BY-NC-SA 非商用）、`drunet`（130MB 纯降噪）、`rife-4.22-lite`（26.8ms vs 29.0ms，几乎无差）；内置模型从 9 个减到 6 个（5 个超分/修复 + 1 个补帧），绿色版 zip 约从 350MB 降到 195MB
+- 默认/自动模型改为 `nomosuni-2x`（实拍）与 `modernspanimation-2x`（动漫）；`span-4x-nomos8k` 主角色改为「实拍精修 4×」；内置预设同步；`esrgan-x4plus-anime` 标注较慢，保留作动漫插画 4×
+- `NOTICE`、`README`、`packaging/README.txt`、`docs/MODELS.md` 同步新模型清单、来源哈希、许可与超采样说明
+
+### Fixed
+- 720p 用 4× 模型处理时输出 5120×2880 超出 H.264 硬件编码上限导致失败：现在自动超采样到 2× 输出 2560×1440；仍超限时给出中文提示
+
 ## [0.3.0] - 2026-12-29（改名 DxVideo · 整段对比 · 先看 2 秒 · 内置 FFmpeg）
 
 ### Changed

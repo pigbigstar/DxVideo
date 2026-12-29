@@ -108,20 +108,20 @@ pub fn recommend(media: &MediaInfo, hint: ContentHint, catalog: &Catalog) -> Rec
     }
 }
 
-/// 按内容提示挑一个「已验证」的超分模型；Auto 默认用通用实拍模型（兼容面最广），
-/// 指定「动漫」时优先动漫模型；目标模型未就绪时回退到当前可用的。
+/// 按内容提示挑一个「已验证」的超分模型；Auto 默认用实拍通用 2×（兼容面最广、最快），
+/// 指定「动漫」时优先动漫视频 2×；目标模型未就绪时回退到当前可用的。
 pub fn suggest_upscale_model(catalog: &Catalog, hint: ContentHint) -> Option<String> {
     let verified = catalog.verified(ModelKind::Upscale);
     let by_id = |id: &str| verified.iter().find(|m| m.id == id).map(|m| m.id.clone());
     match hint {
-        ContentHint::Anime => by_id("esrgan-x4plus-anime")
+        ContentHint::Anime => by_id("modernspanimation-2x")
             .or_else(|| closing_anime(catalog))
             .or_else(|| verified.first().map(|m| m.id.clone())),
-        ContentHint::LiveAction => by_id("realesrgan-x4plus")
+        ContentHint::LiveAction => by_id("nomosuni-2x")
             .or_else(|| by_id("span-4x-nomos8k"))
             .or_else(|| verified.first().map(|m| m.id.clone())),
         ContentHint::Auto => {
-            by_id("realesrgan-x4plus").or_else(|| verified.first().map(|m| m.id.clone()))
+            by_id("nomosuni-2x").or_else(|| verified.first().map(|m| m.id.clone()))
         }
     }
 }
@@ -162,10 +162,7 @@ mod tests {
         let r = recommend(&media(1280, 720, 30.0, None), ContentHint::Auto, &c);
         assert_eq!(r.card, Card::Both);
         assert!(r.needs_clarity && r.needs_smoothness);
-        assert_eq!(
-            r.suggested_upscale_model.as_deref(),
-            Some("realesrgan-x4plus")
-        );
+        assert_eq!(r.suggested_upscale_model.as_deref(), Some("nomosuni-2x"));
         assert_eq!(r.suggested_interp_model.as_deref(), Some("rife-4.26"));
         assert_eq!(r.target_fps, Some(60.0));
     }
@@ -213,23 +210,20 @@ mod tests {
     fn live_action_uses_verified_live_model_and_anime_uses_anime_model() {
         let c = Catalog::builtin().unwrap();
         let r = recommend(&media(640, 360, 24.0, None), ContentHint::LiveAction, &c);
-        // 实拍默认仍给画质最好的 realesrgan-x4plus；实拍快速 4×（span-4x-nomos8k）可在界面里手动选
-        assert_eq!(
-            r.suggested_upscale_model.as_deref(),
-            Some("realesrgan-x4plus")
-        );
+        // 实拍默认给日常主力 nomosuni-2x；实拍精修 4×（span-4x-nomos8k）可在界面里手动选
+        assert_eq!(r.suggested_upscale_model.as_deref(), Some("nomosuni-2x"));
         assert_eq!(r.target_fps, Some(48.0));
         assert_eq!(
             suggest_upscale_model(&c, ContentHint::LiveAction).as_deref(),
-            Some("realesrgan-x4plus")
+            Some("nomosuni-2x")
         );
         assert_eq!(
             suggest_upscale_model(&c, ContentHint::Anime).as_deref(),
-            Some("esrgan-x4plus-anime")
+            Some("modernspanimation-2x")
         );
         assert_eq!(
             suggest_upscale_model(&c, ContentHint::Auto).as_deref(),
-            Some("realesrgan-x4plus")
+            Some("nomosuni-2x")
         );
     }
 

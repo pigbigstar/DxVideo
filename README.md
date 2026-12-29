@@ -7,9 +7,10 @@
 
 ![已载入页](docs/images/app-loaded.png)
 
-## 现在能做什么（v0.3.0 桌面版）
+## 现在能做什么（v0.4.0 桌面版）
 
-- **三种处理方式**：高清放大（×4 或 ×2）、补帧（帧率翻倍）、一起做；界面同屏可选放大模型、补帧方案和预设（内置 3 个 + 自己存）。模型选项显示中文角色并附原模型名（如 `实拍通用 4× 放大（Real-ESRGAN x4plus）`）。
+- **三种处理方式**：高清放大（×4 或 ×2）、补帧（帧率翻倍）、一起做；界面同屏可选放大模型、补帧方案和预设（内置 3 个 + 自己存）。模型选项显示中文角色并附原模型名（如 `实拍通用 2× 放大（2x-NomosUni_span_multijpg）`）。
+- **4× 超采样到 2×（先放大 4 倍再缩 2 倍）**：用 4× 模型时多一个「输出倍率」：默认自动——最长边放得下 4096 就 4× 直出，放不下（例如 720p×4 = 5120×2880 超出显卡 H.264 编码上限）就自动先 4× 放大再缩到 2× 输出 2560×1440，画面比原生 2× 更干净；也可以手动选「2× 超采样」。输出仍超限时会在开始前拦住并用中文提示。
 - **先看 2 秒效果**：点「先看 2 秒效果」，用当前方案真实处理前 2 秒并直接进入对比；满意就点「满意，处理整段视频」，不满意「返回调整」。预览不会写进最近处理，也不会留下半成品。
 - **完成页整段视频对比**：原片与结果两个视频同步播放，时间轴可拖到任意位置、可上一帧 / 下一帧（按输出帧率）、可播放 / 暂停（空格键也行），仍可拖动分界线左右对比；视频无法在界面解码时自动回退为逐帧抽图。
 - **最近处理可点开对比**：点最近记录的任意一条，直接打开原片与结果的整段对比，并能返回。
@@ -29,13 +30,17 @@
 |---|---|
 | ![预览效果](docs/images/app-preview.png) | ![最近处理对比](docs/images/app-recent-compare.png) |
 
+| 720p + 4×：自动超采样到 2× | 超采样结果 2560×1440 |
+|---|---|
+| ![超采样选项](docs/images/app-supersample.png) | ![超采样完成页](docs/images/app-supersample-done.png) |
+
 ## 直接使用（绿色版）
 
-1. 解压 `DxVideo-0.3.0-win-x64.zip`，双击 `DxVideo.exe`。FFmpeg 已内置在 `ffmpeg/` 里，不需要再装。
+1. 解压 `DxVideo-0.4.0-win-x64.zip`，双击 `DxVideo.exe`。FFmpeg 已内置在 `ffmpeg/` 里，不需要再装。
 2. 把视频拖进窗口（或点“点击选择”，或把视频拖到 `DxVideo.exe` 图标上）。
 3. 选处理方式，想先确认效果就点「先看 2 秒效果」；没问题点「开始」。
 
-> 绿色版由 `bash scripts/package.sh` 生成：`dist/DxVideo-<版本>-win-x64/` 与同名 zip（内含 9 个已校验模型、ONNX Runtime + DirectML、内置 FFmpeg、WebView2 引导库、worker 与 CLI）。
+> 绿色版由 `bash scripts/package.sh` 生成：`dist/DxVideo-<版本>-win-x64/` 与同名 zip（内含 6 个已校验模型、ONNX Runtime + DirectML、内置 FFmpeg、WebView2 引导库、worker 与 CLI）。
 > 没有做安装包（MSI/NSIS）：本机没有 MSVC 工具链，且只面向自用。
 
 ## 快速开始（开发）
@@ -47,11 +52,11 @@ bash scripts/build.sh            # 产物：target/release/dxvideo-cli.exe 与 d
 bash scripts/test.sh             # 工作区单测
 bash scripts/build-desktop.sh    # 桌面应用：apps/desktop/target/release/DxVideo.exe
 bash scripts/run-desktop.sh      # 开发方式启动（自动指向仓库内模型/运行库）
-node apps/desktop/tests/e2e.mjs  # 真实桌面端到端自测（约 2 分钟；含 9 个模型逐个跑通、对比播放器、2 秒预览）
+node apps/desktop/tests/e2e.mjs  # 真实桌面端到端自测（约 1 分钟；含 5 个放大模型逐个跑通、对比播放器、2 秒预览、720p 超采样）
 bash scripts/package.sh          # 绿色版 zip（需先 build-desktop）
 ```
 
-模型：`models/catalog.json` 共 9 个，**全部已验证**：实拍 4× `realesrgan-x4plus`、动漫 4× `esrgan-x4plus-anime`、实拍高画质 2× `openproteus-2x`、实拍快速 4× `span-4x-nomos8k`、动漫锐利 2× `animejanai-v3-sharp-2x`、去压缩块 1× `deh264`、通用降噪 1× `drunet`、质量优先补帧 `rife-4.26`、速度优先补帧 `rife-4.22-lite`。用 `dxvideo-cli models list` 查看；`models import <id> <onnx>` 导入并校验 sha256。模型许可复查与替换建议见 `docs/MODELS.md`（最终清单待确认）。
+模型：`models/catalog.json` 共 6 个，**全部已验证、许可均可再分发/商用**：实拍通用 2× `nomosuni-2x`（CC BY 4.0）、实拍精修 4× `span-4x-nomos8k`（CC BY 4.0）、动漫视频 2× `modernspanimation-2x`（MIT）、动漫插画 4× `esrgan-x4plus-anime`（BSD-3）、去压缩块 1× `deh264`（CC BY 4.0）、流畅补帧 `rife-4.26`（MIT，官方源）。用 `dxvideo-cli models list` 查看；`models import <id> <onnx>` 导入并校验 sha256。选型与许可记录见 `docs/MODELS.md`。
 
 ## 文档
 
@@ -60,7 +65,7 @@ bash scripts/package.sh          # 绿色版 zip（需先 build-desktop）
 | [docs/PRD.md](docs/PRD.md) | 产品需求：给谁用、解决什么、不做什么 |
 | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | 技术架构与数据流 |
 | [docs/DESIGN.md](docs/DESIGN.md) | 设计系统与交互规范 |
-| [docs/MODELS.md](docs/MODELS.md) | 9 个模型的选型、许可与替换建议 |
+| [docs/MODELS.md](docs/MODELS.md) | 6 个模型的选型、许可与实测数据 |
 | [docs/ROADMAP.md](docs/ROADMAP.md) | 阶段、门禁与验收标准 |
 | [docs/DEV.md](docs/DEV.md) | 开发流程、环境、命令速查、桌面应用调试 |
 | [docs/p1/P1-report.md](docs/p1/P1-report.md) | P1 验收报告（核心链路实测数据） |

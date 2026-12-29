@@ -92,3 +92,15 @@ dist/DxVideo-0.2.0-win-x64/
 | 绿色版 | `bash scripts/package.sh` → `dist/DxVideo-0.3.0-win-x64/`（596MB）+ zip（349.8MB，模型 237MB + 两个 FFmpeg 可执行文件约 320MB + 运行库/应用） |
 | 测试 | 工作区单测 61 通过 / 1 ignored（`cargo fmt`、`cargo clippy` workspace 与 desktop 零告警）；e2e 开发布局 **65/65**、绿色版布局 **65/65** |
 | 许可 | `NOTICE` 写入 FFmpeg 版本、GPLv3、哈希与源码地址；`packaging/README.txt` 说明已内置 FFmpeg；模型清单未变，许可复查与替换建议见 `docs/MODELS.md` 第 7 节（待用户确认，未执行） |
+
+## 7. v0.4（超采样 4×→2× / 模型精简 6 个）· 2026-12-29
+
+| 项目 | 结果 |
+|---|---|
+| 超采样引擎 | `PipelineJob.out_scale` + `crates/engine/src/downscale.rs`（Lanczos3 可分离、按行并行，fp16→fp32 不改，RGB24）；4× 模型缩到 2× 输出 2560×1440；`job.validate` 校验整除；`run_pipeline` 开跑前拦最长边 >4096 并给中文提示；单测含尺寸、纯色保真、渐变单调性 |
+| 界面 | 4× 模型显示「输出倍率」：自动（720p → 自动 2× 超采样，提示 `输出 2560×1440 · 4× 超采样到 2×（画面更干净）`）/ 4× 直出（5120×2880 超限时禁用开始/预览并提示）/ 2× 超采样；卡片结果与底部摘要同步；`start_run` 透传 `outScale`；CLI 新增 `--out-scale` |
+| 模型 | 9 → 6：新增 `nomosuni-2x`（CC BY 4.0，SPAN 2×，16.1ms/512 tile，PSNR 57.07dB）、`modernspanimation-2x`（MIT，SPAN 2×，20.3ms，PSNR 57.23dB）；RIFE 4.26 官方源重导出逐字节一致；移除 5 个（realesrgan-x4plus / openproteus-2x / animejanai-v3-sharp-2x / drunet / rife-4.22-lite）；自动推荐与内置预设改到新模型 |
+| 720p 报错根因 | 实测 `h264_nvenc` 喂 5120×2880 → `No capable devices found`，喂 4096×2304 正常；4× 输出 720p = 5120×2880 超出上限；现在自动超采样到 2× 解决 |
+| e2e | 开发布局 **72/72**、绿色版 **72/72**（新增：输出倍率选项 auto,4,2,1、720p 自动超采样提示与摘要、4× 直出被拦、手动 2× 超采样、产物 2560×1440 · 4 帧；模型列表 6/2 项、原模型名断言、5 个放大模型逐个跑通） |
+| 绿色版 | `dist/DxVideo-0.4.0-win-x64/`（418MB，模型 52MB + 内置 FFmpeg 等）与 zip（**187.0MB**，v0.3 为 349.8MB）；绿色版不设 FFmpeg 环境变量仍显示 `ffmpeg version n8` |
+| 测试 | 工作区单测 64 通过 / 1 ignored（core 24、engine 27、inference 11、worker 2）；`cargo fmt`、clippy（workspace + desktop）零告警 |

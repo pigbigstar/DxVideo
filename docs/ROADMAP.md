@@ -59,6 +59,7 @@
 
 - [x] 绿色版：`scripts/package.sh` → `dist/DxVideo-0.2.0-win-x64/`（274MB）与 zip（225.5MB），内置全部 9 个已验证模型 + ORT/DirectML + WebView2Loader + worker + CLI
 - [x] v0.3 绿色版：改名为 `DxVideo-0.3.0-win-x64/`，**内置 FFmpeg**（BtbN n8.1.4 GPLv3 构建，`ffmpeg/ffmpeg.exe` + `ffmpeg/ffprobe.exe` + `ffmpeg/COPYING.GPLv3.txt`），用户无需再安装 FFmpeg
+- [x] v0.4 绿色版：`DxVideo-0.4.0-win-x64/`，模型精简为 6 个全开源可商用模型（zip 体积明显减小）；新增 4×→2× 超采样，解决 720p×4 超出编码上限报错
 - [x] 绿色版验证：`DXVIDEO_E2E_BUNDLED=1` 模式 e2e 43/43 通过（空数据目录下从 exe 同目录找到模型/运行库/worker）
 - [ ] 安装包（MSI/NSIS）：GNU 工具链 + 无 MSVC，暂缓；首版以绿色版分发
 - [~] 干净环境验证：用空数据目录 + 绿色版模拟通过；尚未在另一台/重装系统上验证
@@ -71,4 +72,5 @@
 - [x] README 完善（含 4 张真实界面截图 `docs/images/`）与来源声明
 - [x] 构建脚本可复现：`scripts/build.sh`、`build-desktop.sh`、`test.sh`、`package.sh`、e2e
 - [ ] 上传 GitHub 并打 Release（等用户提供仓库地址/代为执行）
-- [ ] 模型清单最终确认（用户拍板）：`docs/MODELS.md` 已列许可复查结论与替换建议（`openproteus-2x` → `2x-NomosUni_span_multijpg`；`animejanai-v3-sharp-2x` → `2x-ModernSpanimationV1`；RIFE 权重建议改从官方 hzwer/Practical-RIFE 重新下载核对）；**未换模型，等用户确认后执行**
+- [x] v0.4 模型清单最终确认并落地（6 个）：`nomosuni-2x`（CC BY 4.0）、`span-4x-nomos8k`（CC BY 4.0）、`modernspanimation-2x`（MIT）、`esrgan-x4plus-anime`（BSD-3）、`deh264`（CC BY 4.0）、`rife-4.26`（MIT，官方源）；移除 `realesrgan-x4plus`、`openproteus-2x`、`animejanai-v3-sharp-2x`、`drunet`、`rife-4.22-lite`
+- [x] v0.4 超采样：引擎 `out_scale` + Lanczos3 下采样 + 4096 上限守卫；界面「输出倍率」自动/直出/2× 超采样；CLI `--out-scale`

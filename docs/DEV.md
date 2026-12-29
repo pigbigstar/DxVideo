@@ -49,7 +49,7 @@ feat(core): add preset schema with built-in presets
 | Python | 3.13.14（本机） | 只用于模型导出/对照脚本，不是运行依赖；已装 torch 2.16.0+cpu、spandrel 0.4.2、onnx、onnxruntime-directml、onnxconverter-common、ncnn |
 | Node / npm | v22.23.4 / 10.9.9 | 只用于自测脚本（`apps/desktop/tests/e2e.mjs`），界面本身是纯静态 HTML/CSS/JS，无 npm 构建 |
 | Tauri / WebView2 | tauri 2.13（GNU 工具链可编） | 桌面应用在 `apps/desktop/`（自带 `[workspace]`，不参与根 workspace）；本机 WebView2 运行时 159.x 已装 |
-| 模型资产（开发） | `docs/poc/cache/`（gitignored） | `esrgan_x4plus_anime_fp16.onnx`、`esrgan_x4plus_fp16.onnx`、`rife/rife426.onnx` 等；用 `--models-dir docs/poc/cache` |
+| 模型资产（开发） | `docs/poc/cache/`（gitignored） | `nomosuni2x_fp16.onnx`、`modernspan2x_fp16.onnx`、`span4x_fp16.onnx`、`esrgan_x4plus_anime_fp16.onnx`、`deh264_fp16.onnx`、`rife/rife426.onnx`（v0.4 的 6 个）；用 `--models-dir docs/poc/cache` |
 | 模型资产（正式） | `%LOCALAPPDATA%\DxVideo\models\` | 与 catalog 的 `file` 相对路径一致 |
 | 参考安装 | `C:\Program Files (x86)\REAL Video Enhancer` | 上游 2.4.1 只读参考，不修改 |
 
@@ -74,7 +74,7 @@ apps/desktop/               dxvideo-desktop    Tauri 2 桌面应用（独立 [wo
   tests/e2e.mjs             端到端自测（驱动真实 exe + WebView2 远程调试；`DXVIDEO_E2E_BUNDLED=1` 可测绿色版）
 packaging/README.txt        绿色版包内说明
 dist/                       打包产物（gitignored）
-models/catalog.json         9 个模型（全部 verified：x4plus / x4plus-anime / openproteus 2x / span 4x / animejanai 2x / deh264 / drunet / rife-4.26 / rife-4.22-lite）
+models/catalog.json         6 个模型（全部 verified、许可可商用：nomosuni-2x / span-4x-nomos8k / modernspanimation-2x / esrgan-x4plus-anime / deh264 / rife-4.26）
 scripts/build.sh, test.sh   构建与回归；build-desktop.sh / run-desktop.sh 桌面应用
 docs/p1/P1-report.md        P1 验收报告（实测数据与复现命令）
 spikes/ort-poc/             P0 遗留 POC，仅作参考，不参与 workspace 构建
@@ -93,7 +93,7 @@ $B run "$C/sample_720p30.mp4" --card both --out "$C/out.mp4" \
    --models-dir "$C" --runtime "$C/ort-runtime/onnxruntime.dll"
 ```
 
-- 不写 `--card` / `--preset`：按推荐规则自动选卡片；`--content live` 时内置预设改用实拍模型 `realesrgan-x4plus`。
+- 不写 `--card` / `--preset`：按推荐规则自动选卡片；`--content live` 用实拍模型 `nomosuni-2x`，`--content anime` 用 `modernspanimation-2x`。`--out-scale <N>` 可强制超采样（4× 模型设 2 或 1）。
 - `--json`：最终结果 JSON 到 stdout；`--json-progress`：进度按 JSON 行写 stderr。
 - 环境变量：`DXVIDEO_FFMPEG`、`DXVIDEO_FFPROBE`、`DXVIDEO_ORT_DLL`、`DXVIDEO_MODELS_DIR`、`DXVIDEO_WORKER`、`DXVIDEO_DATA_DIR`（同时兼容读取旧名 `10VE_*`）。
 - 设置文件：`%LOCALAPPDATA%\DxVideo\settings.json`（目前命令行只读，以后界面写）。
@@ -107,9 +107,9 @@ $B run "$C/sample_720p30.mp4" --card both --out "$C/out.mp4" \
 bash scripts/build-desktop.sh          # 产物 apps/desktop/target/release/DxVideo.exe
 bash scripts/run-desktop.sh            # 开发方式启动（仓库内模型/运行库）；可带视频路径参数
 apps/desktop/target/release/DxVideo.exe "D://Videos//a.mp4"   # 正式方式：也可把视频拖到 exe 上
-node apps/desktop/tests/e2e.mjs        # 端到端自测（约 1 分钟，65 项断言 + 截图；含 9 个模型逐个跑通、“一起做”、整段对比播放器、2 秒预览）
+node apps/desktop/tests/e2e.mjs        # 端到端自测（约 1 分钟，72 项断言 + 截图；含 5 个放大模型逐个跑通、“一起做”、整段对比播放器、2 秒预览、720p 超采样 2560×1440）
 bash scripts/package.sh                # 绿色版：dist/DxVideo-<版本>-win-x64/ 与同名 zip
-DXVIDEO_E2E_BUNDLED=1 DXVIDEO_E2E_APP="D:/AI-project/10VideoEnhancer/dist/DxVideo-0.3.0-win-x64/DxVideo.exe" \
+DXVIDEO_E2E_BUNDLED=1 DXVIDEO_E2E_APP="D:/AI-project/10VideoEnhancer/dist/DxVideo-0.4.0-win-x64/DxVideo.exe" \
   DXVIDEO_E2E_DIR="C:/Users/zxc/AppData/Local/Temp/dxvideo-e2e-pkg" node apps/desktop/tests/e2e.mjs   # 验证绿色版
 ```
 
@@ -118,6 +118,7 @@ DXVIDEO_E2E_BUNDLED=1 DXVIDEO_E2E_APP="D:/AI-project/10VideoEnhancer/dist/DxVide
 - 运行时路径解析顺序：环境变量（`DXVIDEO_MODELS_DIR` / `DXVIDEO_ORT_DLL` / `DXVIDEO_WORKER` / `DXVIDEO_FFMPEG` / `DXVIDEO_FFPROBE` / `DXVIDEO_DATA_DIR`）→ settings → exe 同目录（`models/`、`onnxruntime.dll`、`dxvideo-worker.exe`）→ exe 同目录的 `ffmpeg/`（内置 FFmpeg）→ 常见安装位置（`%ProgramFiles%\FFmpeg` 等）→ 数据目录默认值 → PATH。
 - 对比播放器：完成页用两个静音 `<video>` 同步播放原片与结果，资源协议按文件放行（`asset_protocol_scope().allow_file`，不放开整个磁盘）；若 WebView2 解码失败自动回退到 `compare_images` 逐帧抽图（`#compare.is-frames`）。
 - 2 秒预览：`start_run` 带 `preview: true`（`durationSecs` 默认 2，限制 0.5–10），引擎用 `trim_start/trim_duration` 给解码与音频输入加 `-ss/-t`，输出到 `preview/preview.mp4`，不写 `tasks.json`。
+- 超采样：`PipelineJob.out_scale` 指定最终输出倍率（4× 模型设 2 或 1），引擎在放大后用 Lanczos3 缩小（`crates/engine/src/downscale.rs`），输出最长边超过 4096 时在开跑前报中文错误；界面「输出倍率」自动规则：放得下就模型倍率直出，放不下逐次减半（720p×4 → 5120×2880 超限 → 自动 2× → 2560×1440）。
 - 推理固定走显卡（DirectML）；视频编码默认 `auto`（NVENC/QSV/AMF 优先），界面“更多设置 → 硬件加速”显示实际结果。
 - 自测脚本说明：它用 WebView2 远程调试（`--remote-debugging-port`）驱动界面；在受限的自动化会话里 Chromium 渲染进程沙箱起不来（窗口白屏），所以测试默认带 `--no-sandbox` 启动；**正常双击启动不需要该参数**。若在普通桌面会话里运行想要更贴近真实，可设 `DXVIDEO_E2E_WV2_ARGS=""`。
 

@@ -140,6 +140,8 @@ run 常用选项：
                                    不可用时自动回退 CPU（x264）；导出始终为 MP4
   --tile <像素>                    覆盖超分分块大小（调试/显存不足时用）
   --max-frames <N>                 只处理前 N 个输入帧（冒烟测试）
+  --out-scale <N>                  最终输出倍率（超采样）：4× 模型可设 2 或 1，
+                                   先按模型 4× 出细节再缩到目标倍数；默认与模型倍率相同
   --dry-run                        只打印方案，不处理
   --json                           最终结果输出 JSON
   --json-progress                  进度按 JSON 行输出到 stderr
@@ -383,6 +385,7 @@ struct RunOpts {
     encoder: Option<String>,
     tile: Option<u32>,
     max_frames: Option<u64>,
+    out_scale: Option<u32>,
     timeout: Option<u64>,
     max_restarts: Option<u32>,
     dry_run: bool,
@@ -429,6 +432,13 @@ fn parse_run_opts(args: &[String]) -> Result<RunOpts, Fail> {
                         val(args, &mut i, a)?
                             .parse()
                             .map_err(|_| Fail::Usage("--max-frames 需要正整数".into()))?,
+                    )
+                }
+                "--out-scale" => {
+                    o.out_scale = Some(
+                        val(args, &mut i, a)?
+                            .parse()
+                            .map_err(|_| Fail::Usage("--out-scale 需要正整数".into()))?,
                     )
                 }
                 "--timeout" => {
@@ -669,10 +679,12 @@ fn build_plan(
         max_frames: o.max_frames,
         trim_start: None,
         trim_duration: None,
+        out_scale: o.out_scale,
     };
     job.validate().map_err(Fail::Usage)?;
 
-    let scale = job.upscale.as_ref().map(|u| u.scale as usize).unwrap_or(1);
+    let model_scale = job.upscale.as_ref().map(|u| u.scale as usize).unwrap_or(1);
+    let scale = job.out_scale.map(|s| s as usize).unwrap_or(model_scale);
     let mult = job.fps_multiplier() as u64;
     let planned_in = match o.max_frames {
         Some(n) => n,

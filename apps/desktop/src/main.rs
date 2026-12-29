@@ -345,6 +345,10 @@ struct StartRequest {
     /// 预览时长（秒），默认 2。
     #[serde(default)]
     duration_secs: Option<f64>,
+    /// 超采样输出倍率：最终输出相对输入的倍率（如 4× 模型传 2 = 先 4× 再缩到 2×）；
+    /// None = 与模型倍率相同。必须能整除模型倍率。
+    #[serde(default)]
+    out_scale: Option<u32>,
 }
 
 fn default_auto() -> String {
@@ -961,6 +965,7 @@ fn start_run(
         max_frames: None,
         trim_start,
         trim_duration,
+        out_scale: req.out_scale,
     };
     job.validate().map_err(|e| format!("方案不合法：{e}"))?;
 

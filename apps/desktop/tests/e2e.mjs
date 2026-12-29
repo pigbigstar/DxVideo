@@ -39,6 +39,7 @@ const WV2_ARGS = process.env.DXVIDEO_E2E_WV2_ARGS || '--no-sandbox';
 const BUNDLED = process.env.DXVIDEO_E2E_BUNDLED === '1';
 
 const VIDEO = path.join(E, 'tiny.mp4');
+const VIDEO720 = path.join(E, 'tiny720.mp4');
 const taskCount = () => {
   try {
     const store = JSON.parse(fs.readFileSync(path.join(E, 'data/tasks.json'), 'utf8'));
@@ -50,6 +51,7 @@ const taskCount = () => {
 const OUT_SMOOTH = path.join(E, 'tiny_smooth.mp4');
 const OUT_CLEAR = path.join(E, 'tiny_clear.mp4');
 const OUT_ENHANCED = path.join(E, 'tiny_enhanced.mp4');
+const OUT_720 = path.join(E, 'tiny720_clear.mp4');
 const SHOTS = path.join(E, 'shots');
 
 let passed = 0;
@@ -63,19 +65,16 @@ function prepare() {
   fs.mkdirSync(path.join(E, 'data/models/rife'), { recursive: true });
   fs.mkdirSync(path.join(E, 'data/runtime'), { recursive: true });
   fs.mkdirSync(SHOTS, { recursive: true });
-  for (const f of [OUT_SMOOTH, OUT_CLEAR, OUT_ENHANCED]) { try { fs.unlinkSync(f); } catch (_) {} }
+  for (const f of [OUT_SMOOTH, OUT_CLEAR, OUT_ENHANCED, OUT_720]) { try { fs.unlinkSync(f); } catch (_) {} }
 
   if (!fs.existsSync(APP)) throw new Error(`找不到桌面 exe：${APP}（先运行 bash scripts/build-desktop.sh）`);
   if (!BUNDLED) for (const [src, dst] of [
-    ['esrgan_x4plus_fp16.onnx', 'data/models/esrgan_x4plus_fp16.onnx'],
+    ['nomosuni2x_fp16.onnx', 'data/models/nomosuni2x_fp16.onnx'],
+    ['modernspan2x_fp16.onnx', 'data/models/modernspan2x_fp16.onnx'],
     ['esrgan_x4plus_anime_fp16.onnx', 'data/models/esrgan_x4plus_anime_fp16.onnx'],
     ['span4x_fp16.onnx', 'data/models/span4x_fp16.onnx'],
     ['deh264_fp16.onnx', 'data/models/deh264_fp16.onnx'],
-    ['openproteus2x_fp16.onnx', 'data/models/openproteus2x_fp16.onnx'],
-    ['animejanai_sharp2x_fp16.onnx', 'data/models/animejanai_sharp2x_fp16.onnx'],
-    ['drunet_fp32.onnx', 'data/models/drunet_fp32.onnx'],
     ['rife/rife426.onnx', 'data/models/rife/rife426.onnx'],
-    ['rife/rife422lite.onnx', 'data/models/rife/rife422lite.onnx'],
   ]) {
     const d = path.join(E, dst);
     if (!fs.existsSync(d)) fs.copyFileSync(path.join(MODELS_SRC, src), d);
@@ -95,6 +94,12 @@ function prepare() {
       '-f', 'lavfi', '-i', 'testsrc2=size=160x90:rate=16:duration=0.5',
       '-f', 'lavfi', '-i', 'sine=frequency=440:duration=0.5',
       '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-shortest', VIDEO]);
+  }
+  if (!fs.existsSync(VIDEO720)) {
+    // 720p 源：4× 模型会得到 5120×2880（超过 H.264 硬件编码上限 4096），用于超采样测试
+    execFileSync(FFMPEG, ['-y', '-v', 'error',
+      '-f', 'lavfi', '-i', 'testsrc2=size=1280x720:rate=8:duration=0.5',
+      '-c:v', 'libx264', '-pix_fmt', 'yuv420p', VIDEO720]);
   }
 }
 
@@ -227,9 +232,11 @@ async function main() {
     ok(/160×90/.test(boot.meta), '视频信息含 160×90', boot.meta);
     ok(boot.thumb.startsWith('data:image/jpeg'), '缩略图已生成', boot.thumb);
     ok(/显卡编码/.test(boot.hw) && /DirectML/.test(boot.hw), '硬件加速信息', boot.hw);
-    ok(boot.upOpts.length === 8 && boot.upOpts[1] === 'realesrgan-x4plus', '放大模型列表', JSON.stringify(boot.upOpts));
-    ok(boot.ipOpts.length === 3 && boot.ipOpts[1] === 'rife-4.26', '补帧方案列表', JSON.stringify(boot.ipOpts));
-    ok(boot.upLabels.some(t => t.includes('（Real-ESRGAN x4plus）')) && boot.ipLabels.some(t => t.includes('（RIFE 4.26）')), '选项附原模型名', JSON.stringify(boot.upLabels.slice(0, 3)));
+    ok(boot.upOpts.length === 6 && boot.upOpts[1] === 'nomosuni-2x', '放大模型列表（6 项）', JSON.stringify(boot.upOpts));
+    ok(boot.ipOpts.length === 2 && boot.ipOpts[1] === 'rife-4.26', '补帧方案列表（2 项）', JSON.stringify(boot.ipOpts));
+    ok(boot.upLabels.some(t => t.includes('（2x-NomosUni_span_multijpg）'))
+      && boot.upLabels.some(t => t.includes('（2x-ModernSpanimationV1）'))
+      && boot.ipLabels.some(t => t.includes('（RIFE 4.26）')), '选项附原模型名', JSON.stringify(boot.upLabels));
     ok(boot.cards.some(c => c.badge), '有推荐角标');
     ok(/MP4/.test(boot.summary), '输出摘要含 MP4', boot.summary);
     await sleep(300);
@@ -401,14 +408,14 @@ async function main() {
     await sleep(200);
     const c2 = await ev(`({summary:document.querySelector('#outSummary').textContent, upHidden:document.querySelector('#upscaleRow').hidden, ipHidden:document.querySelector('#interpRow').hidden})`);
     ok(!c2.upHidden && c2.ipHidden, '放大时隐藏补帧方案行', JSON.stringify(c2));
-    ok(/640×360/.test(c2.summary), '放大摘要 640×360', c2.summary);
+    ok(/320×180/.test(c2.summary), '放大摘要 320×180（自动=实拍通用 2×）', c2.summary);
     await shot('05-clarity');
     await ev(`document.querySelector('#startBtn').click()`);
     await waitFor(`document.querySelector('.screen.processing.is-active') !== null`, 8000, 'processing screen 2');
     await waitFor(`document.querySelector('.screen.done.is-active') !== null`, 120000, 'done screen (clarity)');
     await waitFor(READY_VIDEO, 15000, 'compare player (clarity)');
     const done2 = await ev(`document.querySelector('#doneSub').textContent`);
-    ok(/tiny_clear\.mp4/.test(done2) && /640×360/.test(done2), '放大完成页信息', done2);
+    ok(/tiny_clear\.mp4/.test(done2) && /320×180/.test(done2), '放大完成页信息', done2);
     ok(/显卡加速/.test(done2), '放大也走显卡编码', done2);
     await sleep(300);
     await shot('06-done-clarity');
@@ -417,9 +424,9 @@ async function main() {
     // 用 ffprobe 核对产物规格
     const probeOut = execFileSync(FFPROBE, ['-v', 'error', '-select_streams', 'v:0',
       '-show_entries', 'stream=width,height,r_frame_rate,nb_frames', '-of', 'csv=p=0', OUT_CLEAR]).toString().trim();
-    ok(/^640,360,16\/1,8$/.test(probeOut), '放大产物 640×360 · 16fps · 8 帧', probeOut);
+    ok(/^320,180,16\/1,8$/.test(probeOut), '放大产物 320×180 · 16fps · 8 帧', probeOut);
 
-    // ---------- G. 其余模型逐个跑通（放大 6 个 + 补帧 2 个已测，新增的都要过一遍） ----------
+    // ---------- G. 其余模型逐个跑通（放大 5 个：nomosuni-2x 已在 F 用自动跑过；补帧仅 rife-4.26，已在 E 跑过） ----------
     const smokeModel = async (card, selectSel, model, outFile, expectRe) => {
       try { fs.unlinkSync(outFile); } catch (_) {}
       await ev(`document.querySelector('#switchPlanBtn').click()`);
@@ -442,18 +449,16 @@ async function main() {
       ok(fs.existsSync(outFile) && expectRe.test(sub), `模型 ${model} 跑通`, `${ms}ms sub=${sub}`);
     };
     await smokeModel('clarity', '#clarityModel', 'span-4x-nomos8k', OUT_CLEAR, /640×360/);
-    await smokeModel('clarity', '#clarityModel', 'openproteus-2x', OUT_CLEAR, /320×180/);
-    await smokeModel('clarity', '#clarityModel', 'animejanai-v3-sharp-2x', OUT_CLEAR, /320×180/);
+    await smokeModel('clarity', '#clarityModel', 'modernspanimation-2x', OUT_CLEAR, /320×180/);
+    await smokeModel('clarity', '#clarityModel', 'esrgan-x4plus-anime', OUT_CLEAR, /640×360/);
     await smokeModel('clarity', '#clarityModel', 'deh264', OUT_CLEAR, /160×90/);
-    await smokeModel('clarity', '#clarityModel', 'drunet', OUT_CLEAR, /160×90/);
-    await smokeModel('smoothness', '#interpModel', 'rife-4.22-lite', OUT_SMOOTH, /32 帧/);
 
     // ---------- H. 一起做（放大 + 补帧同一次跑完） ----------
     await ev(`document.querySelector('#switchPlanBtn').click()`);
     await waitFor(`document.querySelector('.screen.loaded.is-active') !== null`, 5000, 'back to loaded (both)');
     await ev(`document.querySelector('.card[data-card="both"]').click()`);
     await sleep(200);
-    await ev(`(() => { const s = document.querySelector('#clarityModel'); s.value = 'realesrgan-x4plus'; s.dispatchEvent(new Event('change', { bubbles: true })); })()`);
+    await ev(`(() => { const s = document.querySelector('#clarityModel'); s.value = 'span-4x-nomos8k'; s.dispatchEvent(new Event('change', { bubbles: true })); })()`);
     await sleep(150);
     await ev(`(() => { const s = document.querySelector('#interpModel'); s.value = 'rife-4.26'; s.dispatchEvent(new Event('change', { bubbles: true })); })()`);
     await sleep(200);
@@ -527,6 +532,63 @@ async function main() {
     ok(/^8$/.test(acceptProbe), '整段处理输出了完整视频（8 帧）', acceptProbe);
     await sleep(200);
     await shot('10-accepted');
+
+    // ---------- J. 超采样：720p + 4× 模型 自动缩到 2×（输出 2560×1440） ----------
+    // 通过拖放事件提交 720p 视频（模拟用户把视频拖进窗口）
+    await ev(`window.__TAURI__.event.emit('tauri://drag-drop', { type: 'drop', paths: [${JSON.stringify(VIDEO720.replace(/\\/g, '/'))}], position: { x: 10, y: 10 } })`);
+    await waitFor(`document.querySelector('.screen.loaded.is-active') !== null && document.querySelector('#fileName').textContent === 'tiny720.mp4'`, 10000, 'open 720p video');
+    await ev(`document.querySelector('.card[data-card="clarity"]').click()`);
+    await sleep(150);
+    await ev(`(() => { const s = document.querySelector('#clarityModel'); s.value = 'span-4x-nomos8k'; s.dispatchEvent(new Event('change', { bubbles: true })); })()`);
+    await sleep(200);
+    const ss = await ev(`({
+      outHidden: document.querySelector('#outScaleRow').hidden,
+      scale: document.querySelector('#outScaleSelect').value,
+      opts: [...document.querySelector('#outScaleSelect').options].map(o => o.value),
+      hint: document.querySelector('#outScaleHint').textContent,
+      summary: document.querySelector('#outSummary').textContent,
+      clarity: document.querySelector('#resultClarity').textContent,
+      disabled: document.querySelector('#startBtn').disabled,
+    })`);
+    ok(!ss.outHidden && ss.scale === 'auto' && ss.opts.join(',') === 'auto,4,2,1', '4× 模型出现输出倍率选项', JSON.stringify(ss));
+    ok(/输出 2560×1440/.test(ss.hint) && /超采样/.test(ss.hint), '720p + 4× 自动超采样到 2×', JSON.stringify(ss));
+    ok(/2560×1440/.test(ss.clarity) && /超采样/.test(ss.clarity) && /4× 超采样到 2×/.test(ss.summary), '卡片与摘要显示超采样', JSON.stringify({ clarity: ss.clarity, summary: ss.summary }));
+    ok(!ss.disabled, '超采样方案可开始', JSON.stringify(ss));
+    await shot('11-supersample-auto');
+
+    // 强制 4× 直出：5120×2880 超出编码上限，应拦住并提示
+    await ev(`(() => { const s = document.querySelector('#outScaleSelect'); s.value = '4'; s.dispatchEvent(new Event('change', { bubbles: true })); })()`);
+    await sleep(150);
+    const over = await ev(`({
+      hint: document.querySelector('#outScaleHint').textContent,
+      summary: document.querySelector('#outSummary').textContent,
+      disabled: document.querySelector('#startBtn').disabled,
+      previewDisabled: document.querySelector('#previewBtn').disabled,
+    })`);
+    ok(over.disabled && over.previewDisabled && /5120×2880/.test(over.hint) && /超出编码上限/.test(over.hint),
+      '4× 直出 5120×2880 被拦住并给出中文提示', JSON.stringify(over));
+
+    // 手动选 2× 超采样（「先放大 4 倍再缩小 2 倍」）
+    await ev(`(() => { const s = document.querySelector('#outScaleSelect'); s.value = '2'; s.dispatchEvent(new Event('change', { bubbles: true })); })()`);
+    await sleep(150);
+    const forced = await ev(`({
+      hint: document.querySelector('#outScaleHint').textContent,
+      summary: document.querySelector('#outSummary').textContent,
+      disabled: document.querySelector('#startBtn').disabled,
+    })`);
+    ok(!forced.disabled && /2560×1440/.test(forced.hint) && /4× 超采样到 2×/.test(forced.summary), '手动选择 2× 超采样', JSON.stringify(forced));
+    await ev(`document.querySelector('#startBtn').click()`);
+    await waitFor(`document.querySelector('.screen.processing.is-active') !== null`, 8000, 'processing 720p');
+    await waitFor(`document.querySelector('.screen.done.is-active') !== null`, 180000, 'done 720p');
+    await waitFor(READY_VIDEO, 15000, 'compare player 720p');
+    const done720 = await ev(`document.querySelector('#doneSub').textContent`);
+    ok(/tiny720_clear\.mp4/.test(done720) && /2560×1440/.test(done720), '超采样完成页 2560×1440', done720);
+    ok(fs.existsSync(OUT_720), '超采样输出文件存在', OUT_720);
+    const probe720 = execFileSync(FFPROBE, ['-v', 'error', '-select_streams', 'v:0',
+      '-show_entries', 'stream=width,height,nb_frames', '-of', 'csv=p=0', OUT_720]).toString().trim();
+    ok(/^2560,1440,4$/.test(probe720), '超采样产物 2560×1440 · 4 帧（720p 4× 缩到 2×）', probe720);
+    await sleep(200);
+    await shot('12-supersample-done');
 
     console.log('console:', consoleMsgs.slice(-10));
   } finally {

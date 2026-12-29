@@ -234,7 +234,7 @@ pub fn builtin_presets() -> Vec<Preset> {
             name: "高清放大".into(),
             description: "画面更大，细节更清楚".into(),
             card: Some(Card::Clarity),
-            upscale_model: Some("esrgan-x4plus-anime".into()),
+            upscale_model: Some("nomosuni-2x".into()),
             interp_model: None,
             fps_multiplier: 1,
             crf: 18,
@@ -270,7 +270,7 @@ pub fn builtin_presets() -> Vec<Preset> {
             name: "一起做".into(),
             description: "放大画面，同时补帧；慢一些".into(),
             card: Some(Card::Both),
-            upscale_model: Some("esrgan-x4plus-anime".into()),
+            upscale_model: Some("nomosuni-2x".into()),
             interp_model: Some("rife-4.26".into()),
             fps_multiplier: 2,
             crf: 18,
@@ -411,10 +411,10 @@ mod tests {
     #[test]
     fn pending_or_wrong_kind_model_is_rejected() {
         let mut c = Catalog::builtin().unwrap();
-        let drunet = c.models.iter_mut().find(|m| m.id == "drunet").unwrap();
-        drunet.status = crate::catalog::ModelStatus::Pending;
+        let deh264 = c.models.iter_mut().find(|m| m.id == "deh264").unwrap();
+        deh264.status = crate::catalog::ModelStatus::Pending;
         let mut p = preset_for_card(Card::Clarity);
-        p.upscale_model = Some("drunet".into()); // 临时标记为 pending
+        p.upscale_model = Some("deh264".into()); // 临时标记为 pending
         assert!(p.validate(&c).iter().any(|e| e.contains("尚未验证")));
         p.upscale_model = Some("rife-4.26".into()); // interp
         assert!(p.validate(&c).iter().any(|e| e.contains("不是超分模型")));

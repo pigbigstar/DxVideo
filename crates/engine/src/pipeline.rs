@@ -14,6 +14,7 @@ use dxvideo_worker::{
 use serde::{Deserialize, Serialize};
 
 use crate::control::Control;
+use crate::downscale::downscale_rgb;
 use crate::encoder::{amf_quality, nvenc_preset, qsv_preset, resolve_video_encoder};
 use crate::error::{EngineError, EngineResult};
 use crate::job::{PipelineJob, RunPaths};
@@ -21,6 +22,10 @@ use crate::probe::probe;
 use crate::progress::{Progress, Stage};
 
 const PROGRESS_INTERVAL: Duration = Duration::from_millis(200);
+
+/// 输出画面最长边上限：RTX 30 系 H.264 NVENC 最大 4096（HEVC 才是 8192），
+/// 超出时硬件编码器直接报 “No capable devices found”，所以在开跑前拦住并给出中文提示。
+pub const MAX_OUTPUT_EDGE: usize = 4096;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct RunSummary {
@@ -81,8 +86,17 @@ pub fn run_pipeline(
     let media = probe(&paths.ffprobe, &job.input)?;
     let w = media.width as usize;
     let h = media.height as usize;
-    let scale = job.upscale.as_ref().map(|u| u.scale as usize).unwrap_or(1);
-    let (ow, oh) = (w * scale, h * scale);
+    let model_scale = job.upscale.as_ref().map(|u| u.scale as usize).unwrap_or(1);
+    let out_scale = job.out_scale.map(|o| o as usize).unwrap_or(model_scale);
+    // 模型倍率 / 目标倍率 = 超采样收尾的整数缩小倍率（无超采样时为 1）
+    let downscale = model_scale / out_scale;
+    let (ow, oh) = (w * out_scale, h * out_scale);
+    if ow > MAX_OUTPUT_EDGE || oh > MAX_OUTPUT_EDGE {
+        return Err(EngineError::Unsupported(format!(
+            "输出尺寸 {ow}×{oh} 超过硬件编码上限（最长边 {} 像素）；请改用「超采样到 2×」或更小倍率的模型",
+            MAX_OUTPUT_EDGE
+        )));
+    }
     let mult = job.fps_multiplier() as u64;
     let out_fps = media.fps * mult as f64;
 
@@ -268,6 +282,8 @@ pub fn run_pipeline(
             enc_in: BufWriter::with_capacity(1 << 20, enc_stdin),
             enc_tail: Arc::clone(&enc_err),
             do_upscale: needs_upscale,
+            model_scale,
+            downscale,
             last_out: Vec::new(),
             has_last: false,
             n_out: 0,
@@ -815,6 +831,10 @@ struct Sink<'a> {
     enc_in: BufWriter<ChildStdin>,
     enc_tail: Arc<Mutex<String>>,
     do_upscale: bool,
+    /// 模型倍率（worker 输出尺寸 = 输入 × model_scale）。
+    model_scale: usize,
+    /// 超采样收尾缩小倍率（1 = 不缩）。
+    downscale: usize,
     last_out: Vec<u8>,
     has_last: bool,
     n_out: u64,
@@ -838,6 +858,16 @@ impl<'a> Sink<'a> {
                 .as_deref_mut()
                 .ok_or_else(|| EngineError::Pipeline("需要超分但 worker 未启动".into()))?;
             let out = wc.upscale(rgb, w, h).map_err(map_worker_error)?;
+            let out = if self.downscale > 1 {
+                downscale_rgb(
+                    &out,
+                    w * self.model_scale,
+                    h * self.model_scale,
+                    self.downscale,
+                )
+            } else {
+                out
+            };
             self.write_enc(&out)?;
             self.last_out = out;
         } else {
@@ -919,6 +949,7 @@ mod tests {
             max_frames: None,
             trim_start: None,
             trim_duration: None,
+            out_scale: None,
         }
     }
 
