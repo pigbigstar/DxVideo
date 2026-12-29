@@ -2,8 +2,8 @@ use std::ffi::OsString;
 use std::fs;
 use std::io::{self, BufReader, BufWriter, Read, Write};
 use std::path::PathBuf;
-use std::process::{Child, ChildStderr, ChildStdin, Command, ExitStatus, Stdio};
-use std::sync::{Arc, Mutex};
+use std::process::{Child, ChildStderr, ChildStdin, ChildStdout, Command, ExitStatus, Stdio};
+use std::sync::{mpsc, Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use dxvideo_core::{AudioMode, MediaInfo};
@@ -88,8 +88,13 @@ pub fn run_pipeline(
     let h = media.height as usize;
     let model_scale = job.upscale.as_ref().map(|u| u.scale as usize).unwrap_or(1);
     let out_scale = job.out_scale.map(|o| o as usize).unwrap_or(model_scale);
-    // 模型倍率 / 目标倍率 = 超采样收尾的整数缩小倍率（无超采样时为 1）
-    let downscale = model_scale / out_scale;
+    // 模型文件可能自带降采样尾部（变体）：worker 实际输出倍率 = 模型倍率 / 变体缩小倍率
+    let variant_downscale = job
+        .upscale
+        .as_ref()
+        .map(|u| u.variant_downscale.max(1) as usize)
+        .unwrap_or(1);
+    let engine_scale = (model_scale / variant_downscale).max(1);
     let (ow, oh) = (w * out_scale, h * out_scale);
     if ow > MAX_OUTPUT_EDGE || oh > MAX_OUTPUT_EDGE {
         return Err(EngineError::Unsupported(format!(
@@ -142,14 +147,16 @@ pub fn run_pipeline(
     progress(&prep);
     control.checkpoint()?;
 
-    // 启动推理 worker（独立进程）
-    let mut worker: Option<WorkerClient> = if needs_upscale || needs_interp {
+    // 启动推理 worker（独立进程）。模型加载 + DirectML 图捕获会话初始化约 0.6–0.8 秒，
+    // 放到后台线程里与解码/编码进程启动、编码器探测重叠，缩短开跑前等待。
+    let mut worker: Option<WorkerClient> = None;
+    let worker_init = if needs_upscale || needs_interp {
         let init = InitRequest {
             runtime_dll: paths.runtime_dll.to_string_lossy().into_owned(),
             device_id: paths.device_id,
             upscale: job.upscale.as_ref().map(|u| UpscaleInit {
                 model_path: u.path.to_string_lossy().into_owned(),
-                scale: u.scale,
+                scale: engine_scale as u32,
                 tile: u.tile,
                 tile_pad: u.tile_pad,
             }),
@@ -161,10 +168,10 @@ pub fn run_pipeline(
         let mut cfg = WorkerConfig::new(paths.worker_exe.clone(), init);
         cfg.request_timeout = Duration::from_secs(paths.request_timeout_secs.max(5));
         cfg.max_restarts = paths.max_worker_restarts;
-        let mut c = WorkerClient::new(cfg);
-        c.start().map_err(map_worker_error)?;
-        worker_restarts = c.restarts_used();
-        Some(c)
+        Some(std::thread::spawn(move || {
+            let mut c = WorkerClient::new(cfg);
+            c.start().map(|()| c)
+        }))
     } else {
         None
     };
@@ -213,7 +220,7 @@ pub fn run_pipeline(
     let dec_stdout = dec.stdout.take().expect("piped stdout");
     let dec_err = drain_stderr(dec.stderr.take());
     let mut dec_guard = ChildGuard(Some(dec));
-    let mut dec_out = BufReader::with_capacity(1 << 20, dec_stdout);
+    let dec_out = BufReader::with_capacity(1 << 20, dec_stdout);
 
     // 编码进程：stdin rawvideo → H.264 / MP4（+ 原文件音轨）；默认优先显卡编码
     let audio_plan = audio_plan(job.audio_mode, &media);
@@ -235,10 +242,22 @@ pub fn run_pipeline(
     let enc_err = drain_stderr(enc.stderr.take());
     let mut enc_guard = ChildGuard(Some(enc));
 
+    // 等后台 worker 初始化完成（失败时 dec_guard / enc_guard 析构会自动结束子进程）
+    if let Some(handle) = worker_init {
+        let started = handle
+            .join()
+            .map_err(|_| EngineError::Pipeline("推理进程启动线程异常".into()))?;
+        match started {
+            Ok(c) => {
+                worker_restarts = c.restarts_used();
+                worker = Some(c);
+            }
+            Err(e) => return Err(map_worker_error(e)),
+        }
+    }
+
     let dec_tail = Arc::clone(&dec_err);
     let frame_bytes = w * h * 3;
-    let mut fa = vec![0u8; frame_bytes];
-    let mut fb = vec![0u8; frame_bytes];
     let limit = job.max_frames.unwrap_or(u64::MAX);
     let mut last_emit = Instant::now();
     let mut hit_limit = false;
@@ -275,142 +294,197 @@ pub fn run_pipeline(
         progress(&p);
     };
 
-    // 核心处理；用闭包包住以便统一收尾/清理
-    let work_result: EngineResult<()> = (|| {
-        let mut sink = Sink {
-            worker: worker.as_mut(),
-            enc_in: BufWriter::with_capacity(1 << 20, enc_stdin),
-            enc_tail: Arc::clone(&enc_err),
-            do_upscale: needs_upscale,
-            model_scale,
-            downscale,
-            last_out: Vec::new(),
-            has_last: false,
-            n_out: 0,
-        };
+    // 核心处理；用闭包包住以便统一收尾/清理（解码/编码各一条线程与推理重叠）
+    let work_result: EngineResult<()> =
+        (|dec_out: BufReader<ChildStdout>, enc_stdin: ChildStdin| -> EngineResult<()> {
+            // —— 解码读线程：读帧进可复用缓冲，经有界通道送给主循环 ——
+            let pool: Arc<Mutex<Vec<Vec<u8>>>> = Arc::new(Mutex::new(Vec::new()));
+            let (dec_tx, dec_rx) = mpsc::sync_channel::<DecMsg>(3);
+            {
+                let pool = Arc::clone(&pool);
+                let dec_tail_reader = Arc::clone(&dec_tail);
+                std::thread::spawn(move || {
+                    let mut reader = dec_out;
+                    let mut frame_no: u64 = 0;
+                    loop {
+                        let mut buf = pool
+                            .lock()
+                            .ok()
+                            .and_then(|mut p| p.pop())
+                            .unwrap_or_else(|| vec![0u8; frame_bytes]);
+                        let msg = match read_frame(&mut reader, &mut buf) {
+                            Ok(FrameRead::Frame) => {
+                                frame_no += 1;
+                                DecMsg::Frame(buf)
+                            }
+                            Ok(FrameRead::Eof) => DecMsg::Eof,
+                            Ok(FrameRead::Truncated) => DecMsg::Truncated(frame_no + 1),
+                            Err(e) => DecMsg::Error(format!(
+                                "读取解码输出失败：{e}；{}",
+                                tail_text(&dec_tail_reader)
+                            )),
+                        };
+                        let stop = !matches!(msg, DecMsg::Frame(_));
+                        if dec_tx.send(msg).is_err() {
+                            break;
+                        }
+                        if stop {
+                            break;
+                        }
+                    }
+                });
+            }
 
-        if needs_interp {
-            // —— 需要补帧：每次取相邻两帧 a、b，先出 a，再出中间帧或复制帧 ——
-            match read_frame(&mut dec_out, &mut fa)? {
-                FrameRead::Frame => {}
-                FrameRead::Eof => return Err(EngineError::Ffmpeg("视频里没有可解码的画面".into())),
-                FrameRead::Truncated => {
-                    return Err(EngineError::Ffmpeg(format!(
-                        "解码出的帧不完整（首帧）；{}",
-                        tail_text(&dec_tail)
-                    )))
+            // —— 编码写线程：独立阻塞写编码器 stdin，让编码与推理重叠 ——
+            let out_frame_bytes = ow * oh * 3;
+            let enc_cap = (64usize * 1024 * 1024 / out_frame_bytes.max(1)).clamp(1, 4);
+            let (enc_tx, enc_rx) = mpsc::sync_channel::<Arc<Vec<u8>>>(enc_cap);
+            let writer_err: Arc<Mutex<Option<String>>> = Arc::new(Mutex::new(None));
+            let writer_err_w = Arc::clone(&writer_err);
+            let writer_handle = std::thread::spawn(move || -> EngineResult<()> {
+                let mut out = BufWriter::with_capacity(1 << 20, enc_stdin);
+                for frame in enc_rx {
+                    if let Err(e) = out.write_all(&frame) {
+                        let msg = format!("写入编码器失败：{e}");
+                        if let Ok(mut g) = writer_err_w.lock() {
+                            *g = Some(msg.clone());
+                        }
+                        return Err(EngineError::Ffmpeg(msg));
+                    }
                 }
-            }
-            n_in = 1;
-            loop {
-                if n_in >= limit {
-                    hit_limit = true;
-                    break;
+                if let Err(e) = out.flush() {
+                    let msg = format!("刷新编码器失败：{e}");
+                    if let Ok(mut g) = writer_err_w.lock() {
+                        *g = Some(msg.clone());
+                    }
+                    return Err(EngineError::Ffmpeg(msg));
                 }
-                control.checkpoint()?;
-                match read_frame(&mut dec_out, &mut fb)? {
-                    FrameRead::Frame => {}
-                    FrameRead::Eof => break,
-                    FrameRead::Truncated => {
+                Ok(())
+            });
+
+            let mut sink = Sink {
+                worker: worker.as_mut(),
+                enc_tx,
+                writer_err,
+                enc_tail: Arc::clone(&enc_err),
+                do_upscale: needs_upscale,
+                out_scale,
+                last_out: Arc::new(Vec::new()),
+                has_last: false,
+                n_out: 0,
+            };
+
+            if needs_interp {
+                // —— 需要补帧：每次取相邻两帧 a、b，先出 a，再出中间帧或复制帧 ——
+                let mut fa = match recv_decoded(&dec_rx, &dec_tail)? {
+                    Some(f) => f,
+                    None => {
                         return Err(EngineError::Ffmpeg(format!(
-                            "解码出的帧不完整（第 {} 帧）；{}",
-                            n_in + 1,
+                            "视频里没有可解码的画面；{}",
                             tail_text(&dec_tail)
                         )))
                     }
-                }
-                // 输出当前帧 a
-                sink.emit(&fa, w, h)?;
-                n_out = sink.n_out;
-                let mad = scene_mad(&fa, &fb, w, h);
-                if mad >= job.scene_cut_threshold {
-                    // 切镜：不跨镜头插值，复制 a（同时复用已超分的结果）
-                    scene_cuts += 1;
-                    sink.emit_repeat()?;
-                } else {
-                    let mid = {
-                        let wc = sink.worker.as_mut().expect("interp 需要 worker");
-                        wc.interp(&fa, &fb, w, h, 0.5).map_err(map_worker_error)?
+                };
+                n_in = 1;
+                loop {
+                    if n_in >= limit {
+                        hit_limit = true;
+                        break;
+                    }
+                    control.checkpoint()?;
+                    let Some(fb) = recv_decoded(&dec_rx, &dec_tail)? else {
+                        break;
                     };
-                    sink.emit(&mid, w, h)?;
-                }
-                n_out = sink.n_out;
-                n_in += 1;
-                std::mem::swap(&mut fa, &mut fb);
-                if n_out <= 2 || last_emit.elapsed() >= PROGRESS_INTERVAL {
-                    emit_progress(
-                        progress,
-                        work_stage,
-                        None,
-                        n_in.saturating_sub(1),
-                        n_out,
-                        worker_restarts,
-                        scene_cuts,
-                    );
-                    last_emit = Instant::now();
-                }
-            }
-            // 最后一帧：补一帧复制，使输出帧数 = 2 × 输入帧数，时长与音轨严格对齐
-            control.checkpoint()?;
-            sink.emit(&fa, w, h)?;
-            sink.emit_repeat()?;
-            n_out = sink.n_out;
-            emit_progress(
-                progress,
-                work_stage,
-                None,
-                n_in,
-                n_out,
-                worker_restarts,
-                scene_cuts,
-            );
-        } else {
-            // —— 不补帧：逐帧处理 ——
-            loop {
-                if n_in >= limit {
-                    hit_limit = true;
-                    break;
-                }
-                control.checkpoint()?;
-                match read_frame(&mut dec_out, &mut fa)? {
-                    FrameRead::Frame => {}
-                    FrameRead::Eof => break,
-                    FrameRead::Truncated => {
-                        return Err(EngineError::Ffmpeg(format!(
-                            "解码出的帧不完整（第 {} 帧）；{}",
-                            n_in + 1,
-                            tail_text(&dec_tail)
-                        )))
+                    // 输出当前帧 a
+                    sink.emit(&fa, w, h)?;
+                    n_out = sink.n_out;
+                    let mad = scene_mad(&fa, &fb, w, h);
+                    if mad >= job.scene_cut_threshold {
+                        // 切镜：不跨镜头插值，复制 a（同时复用已超分的结果）
+                        scene_cuts += 1;
+                        sink.emit_repeat()?;
+                    } else {
+                        let mid = {
+                            let wc = sink.worker.as_mut().expect("interp 需要 worker");
+                            wc.interp(&fa, &fb, w, h, 0.5).map_err(map_worker_error)?
+                        };
+                        sink.emit(&mid, w, h)?;
+                    }
+                    n_out = sink.n_out;
+                    n_in += 1;
+                    let old = std::mem::replace(&mut fa, fb);
+                    return_buf(&pool, old);
+                    if n_out <= 2 || last_emit.elapsed() >= PROGRESS_INTERVAL {
+                        emit_progress(
+                            progress,
+                            work_stage,
+                            None,
+                            n_in.saturating_sub(1),
+                            n_out,
+                            worker_restarts,
+                            scene_cuts,
+                        );
+                        last_emit = Instant::now();
                     }
                 }
-                n_in += 1;
+                // 最后一帧：补一帧复制，使输出帧数 = 2 × 输入帧数，时长与音轨严格对齐
+                control.checkpoint()?;
                 sink.emit(&fa, w, h)?;
+                sink.emit_repeat()?;
                 n_out = sink.n_out;
-                if n_out <= 2 || last_emit.elapsed() >= PROGRESS_INTERVAL {
-                    emit_progress(
-                        progress,
-                        work_stage,
-                        None,
-                        n_in,
-                        n_out,
-                        worker_restarts,
-                        scene_cuts,
-                    );
-                    last_emit = Instant::now();
+                emit_progress(
+                    progress,
+                    work_stage,
+                    None,
+                    n_in,
+                    n_out,
+                    worker_restarts,
+                    scene_cuts,
+                );
+            } else {
+                // —— 不补帧：逐帧处理 ——
+                loop {
+                    if n_in >= limit {
+                        hit_limit = true;
+                        break;
+                    }
+                    control.checkpoint()?;
+                    let Some(buf) = recv_decoded(&dec_rx, &dec_tail)? else {
+                        break;
+                    };
+                    n_in += 1;
+                    sink.emit(&buf, w, h)?;
+                    n_out = sink.n_out;
+                    return_buf(&pool, buf);
+                    if n_out <= 2 || last_emit.elapsed() >= PROGRESS_INTERVAL {
+                        emit_progress(
+                            progress,
+                            work_stage,
+                            None,
+                            n_in,
+                            n_out,
+                            worker_restarts,
+                            scene_cuts,
+                        );
+                        last_emit = Instant::now();
+                    }
                 }
             }
-        }
-        if n_in == 0 {
-            return Err(EngineError::Ffmpeg(format!(
-                "视频里没有可解码的画面；{}",
-                tail_text(&dec_tail)
-            )));
-        }
-        n_out = sink.n_out;
-        // 关闭编码器 stdin（drop Sink），让编码器 flush
-        drop(sink);
-        Ok(())
-    })();
+            if n_in == 0 {
+                return Err(EngineError::Ffmpeg(format!(
+                    "视频里没有可解码的画面；{}",
+                    tail_text(&dec_tail)
+                )));
+            }
+            n_out = sink.n_out;
+            // 关闭编码器 stdin：先 drop Sink（关闭队列发送端），等写线程 flush 完并关 stdin
+            drop(sink);
+            drop(dec_rx);
+            writer_handle
+                .join()
+                .map_err(|_| EngineError::Pipeline("编码写入线程异常退出".into()))??;
+            Ok(())
+        })(dec_out, enc_stdin);
 
     // 收尾：无论成功失败都要处理子进程（顺序有讲究：失败时先杀进程再删文件）
     if let Err(e) = work_result {
@@ -578,6 +652,46 @@ impl ChildGuard {
 impl Drop for ChildGuard {
     fn drop(&mut self) {
         self.kill();
+    }
+}
+
+// ---------------------------------------------------------------------------
+// 解码帧通道
+// ---------------------------------------------------------------------------
+
+enum DecMsg {
+    Frame(Vec<u8>),
+    Eof,
+    /// 解码出的第 N 帧不完整（截断）
+    Truncated(u64),
+    Error(String),
+}
+
+/// 从解码线程取下一帧；Eof 返回 Ok(None)。缓冲用完后通过 `return_buf` 归还池子复用。
+fn recv_decoded(
+    dec_rx: &mpsc::Receiver<DecMsg>,
+    dec_tail: &Arc<Mutex<String>>,
+) -> EngineResult<Option<Vec<u8>>> {
+    match dec_rx.recv() {
+        Ok(DecMsg::Frame(buf)) => Ok(Some(buf)),
+        Ok(DecMsg::Eof) => Ok(None),
+        Ok(DecMsg::Truncated(n)) => Err(EngineError::Ffmpeg(format!(
+            "解码出的帧不完整（第 {n} 帧）；{}",
+            tail_text(dec_tail)
+        ))),
+        Ok(DecMsg::Error(e)) => Err(EngineError::Ffmpeg(e)),
+        Err(_) => Err(EngineError::Ffmpeg(format!(
+            "读取解码输出失败：解码线程已退出；{}",
+            tail_text(dec_tail)
+        ))),
+    }
+}
+
+fn return_buf(pool: &Mutex<Vec<Vec<u8>>>, buf: Vec<u8>) {
+    if let Ok(mut p) = pool.lock() {
+        if p.len() < 8 {
+            p.push(buf);
+        }
     }
 }
 
@@ -828,53 +942,57 @@ fn encoder_args(
 
 struct Sink<'a> {
     worker: Option<&'a mut WorkerClient>,
-    enc_in: BufWriter<ChildStdin>,
+    enc_tx: mpsc::SyncSender<Arc<Vec<u8>>>,
+    writer_err: Arc<Mutex<Option<String>>>,
     enc_tail: Arc<Mutex<String>>,
     do_upscale: bool,
-    /// 模型倍率（worker 输出尺寸 = 输入 × model_scale）。
-    model_scale: usize,
-    /// 超采样收尾缩小倍率（1 = 不缩）。
-    downscale: usize,
-    last_out: Vec<u8>,
+    /// 最终输出倍率（目标输出尺寸 = 输入 × out_scale）。
+    out_scale: usize,
+    last_out: Arc<Vec<u8>>,
     has_last: bool,
     n_out: u64,
 }
 
-impl<'a> Sink<'a> {
-    fn write_enc(&mut self, bytes: &[u8]) -> EngineResult<()> {
-        let res = self.enc_in.write_all(bytes);
-        if let Err(e) = res {
+impl Sink<'_> {
+    fn write_enc(&mut self, bytes: Arc<Vec<u8>>) -> EngineResult<()> {
+        if self.enc_tx.send(bytes).is_err() {
+            let detail = self
+                .writer_err
+                .lock()
+                .ok()
+                .and_then(|g| g.clone())
+                .unwrap_or_else(|| "编码写入线程已退出".into());
             let tail = tail_text(&self.enc_tail);
-            return Err(EngineError::Ffmpeg(format!("写入编码器失败：{e}；{tail}")));
+            return Err(EngineError::Ffmpeg(format!("{detail}；{tail}")));
         }
         Ok(())
     }
 
     /// 写入一帧（需要时先超分）。成功后 `last_out` 保存这一帧的最终输出，供 `emit_repeat` 复用。
     fn emit(&mut self, rgb: &[u8], w: usize, h: usize) -> EngineResult<()> {
-        if self.do_upscale {
+        let out: Arc<Vec<u8>> = if self.do_upscale {
             let wc = self
                 .worker
                 .as_deref_mut()
                 .ok_or_else(|| EngineError::Pipeline("需要超分但 worker 未启动".into()))?;
-            let out = wc.upscale(rgb, w, h).map_err(map_worker_error)?;
-            let out = if self.downscale > 1 {
-                downscale_rgb(
-                    &out,
-                    w * self.model_scale,
-                    h * self.model_scale,
-                    self.downscale,
-                )
+            let (up, uw, uh) = wc.upscale_ex(rgb, w, h).map_err(map_worker_error)?;
+            let tw = w * self.out_scale;
+            let th = h * self.out_scale;
+            if uw == tw && uh == th {
+                Arc::new(up)
+            } else if uw > tw && uh > th && uw % tw == 0 && uh % th == 0 && uw / tw == uh / th {
+                // 模型变体只内置了一部分降采样（或旧模型直出模型倍率），剩余 CPU 收尾
+                Arc::new(downscale_rgb(&up, uw, uh, uw / tw))
             } else {
-                out
-            };
-            self.write_enc(&out)?;
-            self.last_out = out;
+                return Err(EngineError::Pipeline(format!(
+                    "超分输出尺寸 {uw}×{uh} 与目标 {tw}×{th} 不匹配"
+                )));
+            }
         } else {
-            self.write_enc(rgb)?;
-            self.last_out.clear();
-            self.last_out.extend_from_slice(rgb);
-        }
+            Arc::new(rgb.to_vec())
+        };
+        self.write_enc(Arc::clone(&out))?;
+        self.last_out = out;
         self.has_last = true;
         self.n_out += 1;
         Ok(())
@@ -885,11 +1003,8 @@ impl<'a> Sink<'a> {
         if !self.has_last {
             return Err(EngineError::Pipeline("没有可重复的帧".into()));
         }
-        // 先把缓冲移出来再写，避免 &mut self 与 &self.last_out 的借用冲突（不拷贝）
-        let last = std::mem::take(&mut self.last_out);
-        let res = self.write_enc(&last);
-        self.last_out = last;
-        res?;
+        let last = Arc::clone(&self.last_out);
+        self.write_enc(last)?;
         self.n_out += 1;
         Ok(())
     }

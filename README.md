@@ -7,8 +7,9 @@
 
 ![一页工作台：选帧单帧对比](docs/images/app-workspace.png)
 
-## 现在能做什么（v0.6.0 桌面版）
+## 现在能做什么（v0.8.0 桌面版）
 
+- **更快、更小（v0.8.0）**：推理改走 DirectML 图捕获 + 模型权重 fp16 存储 + uint8 融合输出 + 管线线程化，RTX 3080 上 720p30 动画 60 帧超采样到 2× 从 19.7s 降到 1.9s（约 **10 倍**；20 秒长片实测 40 帧/秒，旧版约 3 帧/秒）；补帧 60→120 帧从 4.73s 降到 1.8s。绿色版 zip 从 95.9MB 降到 **47.7MB（-50%）**：模型 5 个合计 31MB（原 57MB）、DirectML.dll 改用系统自带、内置 FFmpeg 精简到 22.5MB（原 56MB）。
 - **一页工作台**：除“更多设置”外全部在同一页——顶部文件条，左侧舞台 + 时间轴，右侧方案栏（处理方式 / 放大模型 / 输出倍率 / 补帧方案 / 预设 / 输出摘要 / 开始处理整段）。处理中也留在同一页（进度、剩余时间、画面预览、暂停/取消），完成后再切换到整段结果对比。
 - **拖时间轴选帧，单帧滑块对比**：时间轴按帧步进（`‹ ›` 逐帧可点），拖动时先低清速览，松手即用当前方案处理这一帧并与原片滑块对比（默认 50%，指针拖动或 ←/→ 微调）；换模型、换输出倍率、换处理方式会**自动重算当前帧**。
 - **原片就是原片**：单帧原片与处理后都是**无损 PNG、原始分辨率**的本地文件（不再走 960 宽 JPEG 预览），去掉了旧版对比层上的模糊/降饱和滤镜；舞台按视频真实画幅显示（4:3 / 16:9 / 竖屏都不裁切）。
@@ -21,7 +22,7 @@
 - **导出固定 MP4**：H.264 + yuv420p + faststart；音频尽量原样保留（不兼容的编码转 AAC 192k）；输出名自动加 `_clear` / `_smooth` / `_enhanced`，不覆盖原片。
 - **处理过程看得见**：进度、剩余时间、当前进度对应的画面预览；可暂停 / 继续 / 取消（取消会清理半成品）。
 - **更多设置**：输出质量（标准 / 高 / 极高）、处理速度（自动 / 更快 / 更好）、保存位置、浅色 / 深色外观、模型文件夹、复制脱敏诊断信息。
-- **内置精简 FFmpeg**：绿色版自带自建的精简 `ffmpeg/ffmpeg.exe` 与 `ffmpeg/ffprobe.exe`（FFmpeg 8.1，两个 exe 合计约 56MB，原完整版 322MB），解压即用；保留全部解码器与常见容器、AV1 软解（libaom）、libx264 与 NVENC/QSV/AMF 硬编、AAC/PNG/MJPEG。自定义安装的 FFmpeg 仍可通过环境变量 / 设置覆盖。
+- **内置精简 FFmpeg**：绿色版自带自建的精简 `ffmpeg/ffmpeg.exe`（`--enable-small -Os`，17.3MB）与极简 `ffmpeg/ffprobe.exe`（只做媒体探测，5.2MB），两个 exe 合计约 22.5MB（原完整版 322MB），解压即用；保留全部解码器与常见容器、AV1 软解（libaom）、libx264 与 NVENC/QSV/AMF 硬编、AAC/PNG/MJPEG。自定义安装的 FFmpeg 仍可通过环境变量 / 设置覆盖。
 - **旧版数据自动迁移**：首次启动会把旧 `%LOCALAPPDATA%\10VE` 里的设置、预设、最近处理复制到 `%LOCALAPPDATA%\DxVideo`（不覆盖已有文件，旧目录保留）。
 - **命令行版 `dxvideo-cli`**：`probe / run / presets / models / doctor`，适合批处理；`--encoder auto|nvenc|qsv|amf|x264`。
 
@@ -45,30 +46,30 @@
 
 ## 直接使用（绿色版）
 
-1. 解压 `DxVideo-0.7.0-win-x64.zip`，双击 `DxVideo.exe`。FFmpeg 已内置在 `ffmpeg/` 里，不需要再装。
+1. 解压 `DxVideo-0.8.0-win-x64.zip`，双击 `DxVideo.exe`。FFmpeg 已内置在 `ffmpeg/` 里，不需要再装（DirectML 用 Windows 10 1903+ 系统自带的，需要系统有 WebView2 运行时）。
 2. 把视频拖进窗口（或点“点击选择”，或把视频拖到 `DxVideo.exe` 图标上）。
 3. 拖时间轴选一帧看原片/处理后对比；看不清细节时滚轮缩放、拖动平移，或打开「放大镜」「大图」；右侧换处理方式、放大模型、输出倍率或补帧方案会自动重算这一帧。
 4. 满意后点「开始处理整段」；处理后同一页切换到整段对比：拖分界线、拖时间轴、`‹ ›` 逐帧、空格播放/暂停。
 
-> 绿色版由 `bash scripts/package.sh` 生成：`dist/DxVideo-<版本>-win-x64/` 与同名 zip（内含 5 个已校验模型、ONNX Runtime + DirectML、内置 FFmpeg、WebView2 引导库、worker 与 CLI）。
+> 绿色版由 `bash scripts/package.sh` 生成：`dist/DxVideo-<版本>-win-x64/` 与同名 zip（内含 5 个已校验模型及 animevideov3 的 2× 变体、ONNX Runtime（DirectML 用系统自带）、内置精简 FFmpeg、WebView2 引导库、worker 与 CLI）；v0.8.0 的 zip 为 47.7MB（目录 78MB）。
 > 没有做安装包（MSI/NSIS）：本机没有 MSVC 工具链，且只面向自用。
 
 ## 快速开始（开发）
 
-需要：Rust（GNU 工具链，见 `rust-toolchain.toml` 与 `docs/DEV.md`）、ffmpeg/ffprobe（可用 `docs/poc/cache/ffmpeg/bin/` 里的完整缓存）、ONNX Runtime DirectML 运行库、模型权重（约 57MB，不进 git）。打包用的精简 FFmpeg 由 `bash scripts/build-ffmpeg.sh` 自建到 `vendor/ffmpeg/bin/`（gitignored，需要 w64devkit、curl、unzip、git、perl）。
+需要：Rust（GNU 工具链，见 `rust-toolchain.toml` 与 `docs/DEV.md`）、ffmpeg/ffprobe（可用 `docs/poc/cache/ffmpeg/bin/` 里的完整缓存）、ONNX Runtime DirectML 运行库、模型权重（约 31MB，不进 git）。打包用的精简 FFmpeg 由 `bash scripts/build-ffmpeg.sh` 自建到 `vendor/ffmpeg/bin/`（gitignored，需要 w64devkit、curl、unzip、git、perl）。
 
 ```bash
 bash scripts/build.sh            # 产物：target/release/dxvideo-cli.exe 与 dxvideo-worker.exe
 bash scripts/test.sh             # 工作区单测
 bash scripts/build-desktop.sh    # 桌面应用：apps/desktop/target/release/DxVideo.exe
 bash scripts/run-desktop.sh      # 开发方式启动（自动指向仓库内模型/运行库）
-bash scripts/build-ffmpeg.sh     # 自建精简 FFmpeg → vendor/ffmpeg/bin（打包用）
+bash scripts/build-ffmpeg.sh     # 自建精简 FFmpeg（--enable-small）与极简 ffprobe → vendor/ffmpeg/bin（打包用）
 python scripts/test-ffmpeg-min.py # 精简 FFmpeg 格式回归（123 项）
 node apps/desktop/tests/e2e.mjs  # 真实桌面端到端自测（约 2 分钟；153 项断言：一页工作台、选帧对比、放大预览、4 个放大模型逐帧跑通、整段补帧/放大/一起做、720p 超采样、4:3 画幅）
 bash scripts/package.sh          # 绿色版 zip（需先 build-desktop；默认内置 vendor/ffmpeg/bin 精简 FFmpeg）
 ```
 
-模型：`models/catalog.json` 共 5 个，全部已验证、可免费再分发：实拍快速 2× `nomosuni-2x`（CC BY 4.0）、实拍精修 4× `realplksr-webphoto-4x`（CC BY 4.0）、动漫与 3D 4× `animevideov3-4x`（BSD-3）、动漫锐利 2× `animejanai-v3-sharp-2x`（CC BY-NC-SA 4.0，**非商用**）、流畅补帧 `rife-4.26`（MIT，官方源）。用 `dxvideo-cli models list` 查看；`models import <id> <onnx>` 导入并校验 sha256。选型、实测与许可记录见 `docs/MODELS.md`。
+模型：`models/catalog.json` 共 5 个，全部已验证、可免费再分发：实拍快速 2× `nomosuni-2x`（CC BY 4.0）、实拍精修 4× `realplksr-webphoto-4x`（CC BY 4.0）、动漫与 3D 4× `animevideov3-4x`（BSD-3；带 2× 输出变体）、动漫锐利 2× `animejanai-v3-sharp-2x`（CC BY-NC-SA 4.0，**非商用**）、流畅补帧 `rife-4.26`（MIT，官方源）。v0.8 起模型文件均为「权重 fp16 存储 + fp32 计算 + 尾部 uint8 输出」格式（合计约 31MB）。用 `dxvideo-cli models list` 查看；`models import <id> <onnx>` 导入并校验 sha256。选型、实测与许可记录见 `docs/MODELS.md`。
 
 ## 文档
 

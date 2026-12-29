@@ -199,6 +199,17 @@ impl WorkerClient {
         width: usize,
         height: usize,
     ) -> Result<Vec<u8>, WorkerError> {
+        self.upscale_ex(rgb, width, height).map(|(data, _, _)| data)
+    }
+
+    /// 超分一帧，同时返回 worker 报告的帧尺寸。
+    /// 模型文件可能是内置降采样的变体（输出倍率低于模型原生倍率），调用方以返回尺寸为准。
+    pub fn upscale_ex(
+        &mut self,
+        rgb: &[u8],
+        width: usize,
+        height: usize,
+    ) -> Result<(Vec<u8>, usize, usize), WorkerError> {
         let req = Request::Upscale { width, height };
         self.call_with_recovery(&req, rgb)
     }
@@ -220,13 +231,14 @@ impl WorkerClient {
             timestep,
         };
         self.call_with_recovery(&req, &payload)
+            .map(|(data, _, _)| data)
     }
 
     fn call_with_recovery(
         &mut self,
         req: &Request,
         payload: &[u8],
-    ) -> Result<Vec<u8>, WorkerError> {
+    ) -> Result<(Vec<u8>, usize, usize), WorkerError> {
         if self.proc.is_none() {
             self.start()?;
         }
@@ -245,7 +257,7 @@ impl WorkerClient {
                         ));
                         last_err = Some(e);
                     } else {
-                        return Ok(data);
+                        return Ok((data, width, height));
                     }
                 }
                 Ok((Response::Error { code, message, oom }, _)) => {

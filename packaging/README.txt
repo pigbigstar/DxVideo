@@ -1,10 +1,10 @@
-DxVideo · 本地视频高清放大 / 补帧（绿色版 v0.7.0）
+DxVideo · 本地视频高清放大 / 补帧（绿色版 v0.8.0）
 ====================================================
 
 【第一次使用，只需两步】
 1. 解压整个文件夹（不要只拷 exe，models/ 与 ffmpeg/ 要和 DxVideo.exe 在一起）。
 2. 双击 DxVideo.exe。
-   本包已内置精简版 FFmpeg（ffmpeg\ffmpeg.exe、ffmpeg\ffprobe.exe，共约 56MB），**不需要另外安装**。
+   本包已内置精简版 FFmpeg（ffmpeg\ffmpeg.exe、ffmpeg\ffprobe.exe，共约 22.5MB），**不需要另外安装**。
 
 【怎么用】
 - 把视频拖进窗口（或点“点击选择”，或把视频拖到 DxVideo.exe 图标上）。
@@ -32,6 +32,7 @@ DxVideo · 本地视频高清放大 / 补帧（绿色版 v0.7.0）
 
 【默认就是最快、最省心的设置】
 - 推理固定走显卡（DirectML，不需要安装 NVIDIA 的 CUDA/cuDNN）。
+  本包不再携带 DirectML.dll，直接使用系统自带版本（Windows 10 1903 及以上均内置）。
 - 视频编码默认优先显卡（NVIDIA NVENC → Intel QSV → AMD AMF），都不支持才用 CPU。
   实际生效的编码器在“更多设置（右下角齿轮）→ 硬件加速”里能看到。
 - 导出格式固定为 MP4（H.264 + AAC/原音频），与原视频放在一起：
@@ -40,8 +41,8 @@ DxVideo · 本地视频高清放大 / 补帧（绿色版 v0.7.0）
   保存位置、外观（浅色 / 深色）、模型文件夹、复制诊断信息。
 
 【已知情况】
-- 内置 5 个已验证模型（下拉框里中文名后面括号显示原模型名）：
-  实拍快速 2× 放大（2x-NomosUni_span_multijpg）、实拍精修 4× 放大（4xNomosWebPhoto_RealPLKSR，较慢）、
+- 内置 5 个已验证模型（全部为 fp16 权重压缩存储 + 8 位直出，合计约 31MB；下拉框里中文名后面括号显示原模型名）：
+  实拍快速 2× 放大（2x-NomosUni_span_multijpg）、实拍精修 4× 放大（4xNomosWebPhoto_RealPLKSR）、
   动漫与 3D 4× 放大（Real-ESRGAN realesr-animevideov3）、动漫锐利 2× 放大（2x-AnimeJaNai V3 Sharp）、
   流畅补帧（RIFE 4.26）。
   其中“动漫锐利 2×”是 CC BY-NC-SA 4.0 许可，仅限非商业使用（本项目免费分发）；其余 4 个可商用。
@@ -53,8 +54,12 @@ DxVideo · 本地视频高清放大 / 补帧（绿色版 v0.7.0）
 - 从旧版（10VE）升级：首次启动会自动复制旧设置、预设与最近处理记录到
   %LOCALAPPDATA%\DxVideo，不会动旧目录里的文件。
 - v0.4 的「先看 2 秒效果」已移除：改为拖动时间轴选一帧做无损单帧对比。
-- v0.7 模型调整：实拍精修改用 4xNomosWebPhoto_RealPLKSR（画质更好、较慢，可先用实拍快速 2× 预览）；
+- v0.7 模型调整：实拍精修改用 4xNomosWebPhoto_RealPLKSR（画质更好，可先用实拍快速 2× 预览）；
   动漫与 3D 改用 realesr-animevideov3（4×）；新增 2D 动漫精修 AnimeJaNai V3 Sharp（2×，仅非商用）。
+- v0.8 性能与体积：处理速度约提升 10 倍（DirectML 图捕获 + 权重 fp16 压缩 + 8 位直出 + 解码/推理/编码并行），
+  绿色版 zip 由 95.9MB 降到 47.7MB（目录约 78MB）。功能、模型与画质不变。
+- 内置的 ffprobe 是极简探测版（只读取时长/分辨率/帧率等元数据，不参与解码转码），
+  因此命令行 dxvideo-cli 的 info 输出里“像素格式”可能显示为「未知像素格式」，不影响处理。
 
 【许可】
 - 本软件代码：MIT License（见 NOTICE.txt）。

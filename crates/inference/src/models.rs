@@ -101,6 +101,71 @@ pub fn ensure_model(models_dir: &Path, spec: &ModelSpec) -> InferenceResult<Path
     Ok(path)
 }
 
+/// 校验任意模型文件（规范文件或变体）的大小与 sha256。
+fn verify_file(
+    path: &Path,
+    id: &str,
+    sha256: &str,
+    size_bytes: Option<u64>,
+) -> InferenceResult<()> {
+    let meta = fs::metadata(path)
+        .map_err(|_| InferenceError::ModelMissing(format!("模型 {id} 不在 {}", path.display())))?;
+    if let Some(expected_size) = size_bytes {
+        if meta.len() != expected_size {
+            return Err(InferenceError::Checksum(format!(
+                "{id} 大小不符：期望 {expected_size} 字节，实际 {} 字节",
+                meta.len()
+            )));
+        }
+    }
+    let actual = sha256_file(path)?;
+    if !actual.eq_ignore_ascii_case(sha256) {
+        return Err(InferenceError::Checksum(format!(
+            "{id} 的 sha256 不符：期望 {sha256}，实际 {actual}"
+        )));
+    }
+    Ok(())
+}
+
+/// 按需选择模型文件的降采样变体：
+/// `downscale` = 模型倍率 / 目标输出倍率。在 `spec.variants` 中挑能整除 downscale 的最大倍率，
+/// 返回 (变体路径, 该变体已内置的缩小倍率)；没有变体或变体文件缺失时退回规范文件与 1
+/// （剩余缩小由 CPU 完成，功能不受影响）。
+pub fn ensure_upscale_variant(
+    models_dir: &Path,
+    spec: &ModelSpec,
+    downscale: u32,
+) -> InferenceResult<(PathBuf, u32)> {
+    if downscale > 1 {
+        let mut best: Option<(u32, &dxvideo_core::catalog::ModelVariant)> = None;
+        for (key, variant) in &spec.variants {
+            let Ok(factor) = key.parse::<u32>() else {
+                continue;
+            };
+            if factor < 2 || !downscale.is_multiple_of(factor) {
+                continue;
+            }
+            if best.is_none_or(|(b, _)| factor > b) {
+                best = Some((factor, variant));
+            }
+        }
+        if let Some((factor, variant)) = best {
+            let path = models_dir.join(&variant.file);
+            if path.is_file() {
+                verify_file(
+                    &path,
+                    &format!("{}（{}× 变体）", spec.id, factor),
+                    &variant.sha256,
+                    variant.size_bytes,
+                )?;
+                return Ok((path, factor));
+            }
+        }
+    }
+    let path = ensure_model(models_dir, spec)?;
+    Ok((path, 1))
+}
+
 /// 不计算哈希的快速状态查询（界面列表用）；体积不符直接判 Corrupt，体积相同再算哈希。
 pub fn model_status(models_dir: &Path, spec: &ModelSpec) -> ModelStatusInfo {
     let path = match model_path(models_dir, spec) {
@@ -352,6 +417,7 @@ mod tests {
             license: None,
             download_url: None,
             notes: None,
+            variants: Default::default(),
         }
     }
 

@@ -18,7 +18,10 @@ use dxvideo_engine::{
     EngineError, InterpModelConfig, PipelineJob, Progress, RunPaths, RunSummary, Stage,
     UpscaleModelConfig,
 };
-use dxvideo_inference::{download_model, ensure_model, import_model, model_status, ModelFileState};
+use dxvideo_inference::{
+    download_model, ensure_model, ensure_upscale_variant, import_model, model_status,
+    ModelFileState,
+};
 use serde::Serialize;
 
 static CTRL_CONTROL: OnceLock<Control> = OnceLock::new();
@@ -604,19 +607,25 @@ fn build_plan(
         Some(id) => {
             let spec = catalog.get(id).map_err(|e| Fail::Msg(e.to_string()))?;
             let scale = spec.upscale_scale().map_err(|e| Fail::Msg(e.to_string()))?;
-            let path = ensure_model(&ctx.models_dir, spec).map_err(|e| {
-                Fail::Msg(format!(
-                    "模型「{}」不可用：{e}。\n提示：把权重放到 {}，或用 models import 导入",
-                    spec.name,
-                    ctx.models_dir.display()
-                ))
-            })?;
+            let downscale = match o.out_scale {
+                Some(t) if t >= 1 && scale % t == 0 => scale / t,
+                _ => 1,
+            };
+            let (path, variant_downscale) =
+                ensure_upscale_variant(&ctx.models_dir, spec, downscale).map_err(|e| {
+                    Fail::Msg(format!(
+                        "模型「{}」不可用：{e}。\n提示：把权重放到 {}，或用 models import 导入",
+                        spec.name,
+                        ctx.models_dir.display()
+                    ))
+                })?;
             Some(UpscaleModelConfig {
                 id: spec.id.clone(),
                 path,
                 scale,
                 tile: preset.tile_override.or(spec.tile).unwrap_or(512),
                 tile_pad: spec.tile_pad.unwrap_or(16),
+                variant_downscale,
             })
         }
         None => None,

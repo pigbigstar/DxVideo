@@ -7,27 +7,34 @@ DxVideo · 第三方组件与模型声明
 
 随绿色版分发的模型权重（models/）版权归各自作者所有，按各自许可证使用：
 
-1. nomosuni-2x（nomosuni2x_fp16.onnx）
-   来源：OpenModelDB 2x-NomosUni_span_multijpg（Helaman，SPAN；pth sha256 e881027d…3d3a，导出为 ONNX fp16）
+1. nomosuni-2x（nomosuni2x_fp16_u8.onnx，839,678 字节）
+   来源：OpenModelDB 2x-NomosUni_span_multijpg（Helaman，SPAN；pth sha256 e881027d…3d3a，
+         重导出为「权重 fp16 存储 + fp32 计算 + 尾部 uint8 NHWC 输出」ONNX）
    许可：CC BY 4.0（Helaman）
-2. realplksr-webphoto-4x（realplksr_webphoto_fp32.onnx）
-   来源：Phips/4xNomosWebPhoto_RealPLKSR（Philip Hofmann，RealPLKSR，fp32；
-         文件取自 HF kortique/photoview-ai-models permissive/4xNomosWebPhoto_RealPLKSR.onnx）
+2. realplksr-webphoto-4x（realplksr_webphoto_fp16_u8.onnx，15,163,409 字节）
+   来源：Phips/4xNomosWebPhoto_RealPLKSR（Philip Hofmann，RealPLKSR；
+         由 HF kortique/photoview-ai-models permissive/4xNomosWebPhoto_RealPLKSR.onnx 重导出为
+         「权重 fp16 存储 + fp32 计算 + 尾部 uint8 NHWC 输出」ONNX）
    许可：CC BY 4.0（Philip Hofmann / Phips）
-3. animevideov3-4x（animevideov3_512.onnx）
+3. animevideov3-4x（animevideov3_512_fp16_u8.onnx，1,254,648 字节；以及 2× 输出变体
+   animevideov3_512_fp16_u8_ds2.onnx，1,255,478 字节）
    来源：xinntao/Real-ESRGAN realesr-animevideov3.pth（ONNX 取自 HF Tomoali/realesr-animevideov3-onnx
-         的 animevideov3_nchw_512x512_fp32.onnx，固定 512×512 输入 fp32）
+         的 animevideov3_nchw_512x512_fp32.onnx，固定 512×512 输入；重导出为权重 fp16 存储 +
+         fp32 计算 + 尾部 uint8 NHWC 输出；2× 变体在尾部追加 Lanczos3 2× 降采样）
    许可：BSD-3-Clause（xinntao/Real-ESRGAN）
-4. animejanai-v3-sharp-2x（animejanai_sharp2x_fp16.onnx）
+4. animejanai-v3-sharp-2x（animejanai_sharp2x_fp16_u8.onnx，1,218,285 字节）
    来源：the-database/AnimeJaNai V3 Sharp（2x_AnimeJaNai_HD_V3_Sharp1_Compact_430k.pth，Compact 2×；
-         权重取自 styler00dollar/VSGAN-tensorrt-docker models release，导出为 ONNX fp16）
+         权重取自 styler00dollar/VSGAN-tensorrt-docker models release，重导出为权重 fp16 存储 +
+         fp32 计算 + 尾部 uint8 NHWC 输出）
    许可：CC BY-NC-SA 4.0（the-database/AnimeJaNai）—— **仅限非商业使用**
    说明：本项目免费开源分发；如需商业使用，请移除该模型文件（其余 4 个模型均可商用）。
-5. rife-4.26（rife/rife426.onnx）
-   来源：hzwer/Practical-RIFE 官方 4.26 权重（Google Drive 1gViYvvQrtETBgU1w8axZSsr7YUuw31uy，flownet.pkl sha256 45c7f741…6f53f；由官方源重新导出 ONNX，与既有文件逐字节一致）
+5. rife-4.26（rife/rife426_fp16w_u8.onnx，11,481,521 字节）
+   来源：hzwer/Practical-RIFE 官方 4.26 权重（Google Drive 1gViYvvQrtETBgU1w8axZSsr7YUuw31uy，flownet.pkl sha256 45c7f741…6f53f；
+         重导出为权重 fp16 存储 + fp32 计算 + 尾部 uint8 NHWC 输出）
    许可：MIT（hzwer/Practical-RIFE）
 
-说明：v0.7.0 起不再随包分发以下模型——modernspanimation-2x（由 animevideov3-4x 取代）、
+说明：v0.8.0 起模型文件均为上述新导出格式（fp16 权重 + uint8 输出）；旧版模型文件不再分发。
+v0.7.0 起不再随包分发以下模型——modernspanimation-2x（由 animevideov3-4x 取代）、
 esrgan-x4plus-anime（由 animevideov3-4x 取代）、span-4x-nomos8k（由 realplksr-webphoto-4x 取代）、
 deh264（1× 去块，已取消）；另 openproteus-2x（未声明许可）、drunet（130MB，纯降噪）、
 realesrgan-x4plus（较慢的 RRDB 写实 4×）、rife-4.22-lite（与 4.26 速度几乎相同）亦不分发。
@@ -36,7 +43,8 @@ realesrgan-x4plus（较慢的 RRDB 写实 4×）、rife-4.22-lite（与 4.26 速
 运行时组件：
 
 - ONNX Runtime（onnxruntime.dll、onnxruntime_providers_shared.dll）：MIT License，Microsoft。
-- DirectML（DirectML.dll）：MIT License，Microsoft。
+- DirectML（DirectML.dll）：MIT License，Microsoft。v0.8.0 起不再随包分发，改用 Windows 10 1903+
+  系统自带的 C:\Windows\System32\DirectML.dll（ONNX Runtime DirectML EP 运行时加载）。
 - Tauri 2 / tao / wry / WebView2：Apache-2.0 / MIT；WebView2 运行时由系统自带（Edge WebView2 Runtime）。
 - WebView2Loader.dll：Microsoft Edge WebView2 SDK（随应用分发的引导库，按 Microsoft 可再分发条款）。
 
@@ -44,6 +52,8 @@ realesrgan-x4plus（较慢的 RRDB 写实 4×）、rife-4.22-lite（与 4.26 速
 
 - FFmpeg / FFprobe（ffmpeg/ffmpeg.exe、ffmpeg/ffprobe.exe）
   构建：**自建精简版 FFmpeg 8.1（GPLv3）**，由本项目 scripts/build-ffmpeg.sh 从源码编译：
+        · ffmpeg.exe：--enable-small -Os 体积优化（17.3MB）
+        · ffprobe.exe：极简探测版（仅 demuxer/parser + flv/h263/msmpeg4/rv* 少量解码器，5.2MB）
         · FFmpeg 8.1（https://ffmpeg.org/releases/ffmpeg-8.1.tar.xz，sha256 b072aed6…0756a）
         · x264（commit 0480cb05，GPLv2+，https://code.videolan.org/videolan/x264）→ libx264 软件编码
         · libaom 3.12.0（BSD-2-Clause + AOM 专利许可，https://aomedia.googlesource.com/aom）→ 仅解码器，AV1 软解
@@ -59,5 +69,5 @@ realesrgan-x4plus（较慢的 RRDB 写实 4×）、rife-4.22-lite（与 4.26 速
             https://aomedia.googlesource.com/aom ；固定版本号、下载地址、sha256 与完整 configure 参数见
             项目 scripts/build-ffmpeg.sh（可用该脚本从源码复现同样的二进制）。
   校验值（本次内置文件）：
-    ffmpeg.exe  sha256 f6b6fc654b1b6b8f252088f837c447ddc66de18560d36f2857e4703ae96ccb2b
-    ffprobe.exe sha256 848f67b257dd7cfebc590dab152b37475e15076c67a5e8ea683f71bdecd3bbdc
+    ffmpeg.exe  sha256 1e9325f2f00f832cb0521397c218bae9f63d26b5a86e5401849773a1874a3d28（18,125,312 字节）
+    ffprobe.exe sha256 532f08631975c8e216e1739d9d88a10fa246ef7c4454906f35885c6fcf97e9b2（5,451,264 字节）

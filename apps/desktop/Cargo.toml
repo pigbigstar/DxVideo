@@ -1,6 +1,6 @@
 [package]
 name = "dxvideo-desktop"
-version = "0.7.0"
+version = "0.8.0"
 edition = "2021"
 description = "DxVideo — 本地视频高清放大 / 补帧"
 
@@ -25,6 +25,8 @@ dxvideo-inference = { path = "../../crates/inference" }
 dxvideo-worker = { path = "../../crates/worker" }
 
 [profile.release]
-opt-level = 3
-lto = "thin"
+opt-level = "z"
+lto = "fat"
+codegen-units = 1
+panic = "abort"
 strip = true

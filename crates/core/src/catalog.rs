@@ -6,6 +6,15 @@ use crate::error::{CoreError, Result};
 
 pub const BUILTIN_CATALOG_JSON: &str = include_str!("../../../models/catalog.json");
 
+/// 模型变体：与规范文件同一网络权重，但自带融合的降采样尾部（键为缩小倍率，如 "2"）。
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct ModelVariant {
+    pub file: String,
+    pub sha256: String,
+    #[serde(default)]
+    pub size_bytes: Option<u64>,
+}
+
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
 pub enum ModelKind {
@@ -65,6 +74,9 @@ pub struct ModelSpec {
     pub download_url: Option<String>,
     #[serde(default)]
     pub notes: Option<String>,
+    /// 可选的降采样变体（键为缩小倍率，如 "2"），供超采样直接输出更低倍率、省去 CPU 缩小。
+    #[serde(default)]
+    pub variants: std::collections::BTreeMap<String, ModelVariant>,
 }
 
 impl ModelSpec {
@@ -136,6 +148,23 @@ impl Catalog {
                         "{} 的 sha256 格式不正确",
                         m.id
                     )));
+                }
+                for (key, v) in &m.variants {
+                    if key.contains("..")
+                        || v.file.contains("..")
+                        || Path::new(&v.file).is_absolute()
+                    {
+                        return Err(CoreError::Validation(format!(
+                            "{} 的变体 file 必须是 models 目录内的相对路径",
+                            m.id
+                        )));
+                    }
+                    if v.sha256.len() != 64 || !v.sha256.bytes().all(|b| b.is_ascii_hexdigit()) {
+                        return Err(CoreError::Validation(format!(
+                            "{} 变体 {key} 的 sha256 格式不正确",
+                            m.id
+                        )));
+                    }
                 }
                 match m.kind {
                     ModelKind::Upscale => {
@@ -216,6 +245,24 @@ mod tests {
     fn unknown_model_is_not_found() {
         let c = Catalog::builtin().unwrap();
         assert!(matches!(c.get("nope"), Err(CoreError::NotFound(_))));
+    }
+
+    #[test]
+    fn variants_are_declared_for_builtin_models() {
+        let c = Catalog::builtin().unwrap();
+        let anim = c.get("animevideov3-4x").unwrap();
+        assert!(anim.variants.contains_key("2"));
+        // 4× 主力模型自带 2× 降采样变体（720p 超采样直达路径）
+        let v = &anim.variants["2"];
+        assert!(v.size_bytes.unwrap_or(0) > 0);
+        let mut c = c;
+        let anim_idx = c
+            .models
+            .iter()
+            .position(|m| m.id == "animevideov3-4x")
+            .unwrap();
+        c.models[anim_idx].variants.get_mut("2").unwrap().sha256 = "bad".into();
+        assert!(c.validate().is_err());
     }
 
     #[test]

@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # 自建精简 FFmpeg（DxVideo 内置）：只保留 DxVideo 用到的能力，体积从官方 full 构建的
-# 两个 exe 共 ~322MB 降到 ~40MB。产物：vendor/ffmpeg/bin/{ffmpeg.exe,ffprobe.exe}
+# 两个 exe 共 ~322MB 降到 ~22MB（ffmpeg.exe 用 --enable-small -Os 约 17.3MB；
+# ffprobe.exe 只留 demuxer/parser/少量解码器做探测，约 5.2MB）。产物：vendor/ffmpeg/bin/{ffmpeg.exe,ffprobe.exe}
 # （scripts/package.sh 默认使用；开发布局可用 FFMPEG/FFPROBE 环境变量指向它跑 e2e）。
 #
 # 保留的能力（与 DxVideo 的调用点一一对应）：
@@ -203,8 +204,8 @@ if [ ! -f "$PREFIX/lib/libaom.a" ]; then
 fi
 
 echo "== [6/7] 配置并编译 FFmpeg ${FFMPEG_VER}"
-if [ "$FORCE" = "0" ] && [ -x "$BIN/ffmpeg.exe" ] && [ -x "$BIN/ffprobe.exe" ]; then
-  echo "   已有 $BIN/ffmpeg.exe 与 ffprobe.exe，跳过编译（要重编加 --force）"
+if [ "$FORCE" = "0" ] && [ -x "$BIN/ffmpeg.exe" ]; then
+  echo "   已有 $BIN/ffmpeg.exe，跳过编译（要重编加 --force）"
 else
   cd "$SRC/ffmpeg-${FFMPEG_VER}"
   echo "   nasm: $(command -v nasm || echo 未找到)（$(nasm -v 2>&1 | head -1)）"
@@ -212,13 +213,13 @@ else
     --prefix="$PREFIX_WIN" \
     --arch=x86_64 --target-os=mingw32 --cc=gcc --cxx=g++ --ar=gcc-ar --ranlib=gcc-ranlib --nm=gcc-nm \
     --pkg-config=pkg-config --pkg-config-flags="--static" \
-    --extra-cflags="-I$PREFIX_WIN/include -O2" \
+    --extra-cflags="-I$PREFIX_WIN/include -Os" \
     --extra-ldflags="-L$PREFIX_WIN/lib -static -static-libgcc" \
     --extra-libs="-lstdc++ -lpthread" \
     --enable-gpl --enable-version3 \
-    --disable-debug --disable-doc --disable-ffplay \
+    --disable-debug --disable-doc --disable-ffplay --disable-ffprobe \
     --disable-network --disable-iconv \
-    --disable-autodetect --enable-zlib \
+    --disable-autodetect --enable-zlib --enable-small \
     --enable-ffnvcodec --enable-nvenc --enable-amf --enable-libvpl \
     --enable-libx264 --enable-libaom \
     --disable-encoders --disable-hwaccels --disable-outdevs \
@@ -253,8 +254,43 @@ else
     fi
   done
   make -j"$JOBS" > "$VENDOR/build/make.log" 2>&1 || { tail -30 "$VENDOR/build/make.log" >&2; exit 1; }
-  cp -f ffmpeg.exe ffprobe.exe "$BIN/"
-  strip -s "$BIN/ffmpeg.exe" "$BIN/ffprobe.exe"
+  cp -f ffmpeg.exe "$BIN/"
+  strip -s "$BIN/ffmpeg.exe"
+  cd "$ROOT"
+fi
+
+# 极简 ffprobe：DxVideo 只用它读媒体信息（宽高/帧率/时长/音轨），不需要完整解码器。
+# 用独立的新解压源码目录配置：--disable-everything --enable-demuxers --enable-parsers，
+# 外加少量容器头里拿不到宽高时必须开解码器才能读出尺寸的老编码（flv1/h263/msmpeg4/rv*）。
+PROBE_SRC="$SRC/ffmpeg-probe"
+if [ "$FORCE" = "0" ] && [ -x "$BIN/ffprobe.exe" ] && [ -f "$VENDOR/build/probe.stamp" ]; then
+  echo "   已有 $BIN/ffprobe.exe，跳过编译（要重编加 --force）"
+else
+  if [ ! -f "$PROBE_SRC/.extracted" ]; then
+    echo "== 准备极简 ffprobe 源码目录（$PROBE_SRC）"
+    rm -rf "$PROBE_SRC"
+    mkdir -p "$PROBE_SRC"
+    tar xf "$DL/ffmpeg-${FFMPEG_VER}.tar.xz" -C "$PROBE_SRC" --strip-components=1
+    touch "$PROBE_SRC/.extracted"
+  fi
+  cd "$PROBE_SRC"
+  ./configure \
+    --prefix="$PREFIX_WIN" \
+    --arch=x86_64 --target-os=mingw32 --cc=gcc --cxx=g++ --ar=gcc-ar --ranlib=gcc-ranlib --nm=gcc-nm \
+    --pkg-config=pkg-config --pkg-config-flags="--static" \
+    --extra-cflags="-I$PREFIX_WIN/include -O2" \
+    --extra-ldflags="-L$PREFIX_WIN/lib -static -static-libgcc" \
+    --extra-libs="-lstdc++ -lpthread" \
+    --disable-debug --disable-doc --disable-network --disable-iconv --disable-autodetect --enable-zlib \
+    --disable-everything --enable-demuxers --enable-parsers \
+    --enable-protocol=file --enable-protocol=pipe --enable-protocol=fd \
+    --disable-ffmpeg --disable-ffplay --enable-ffprobe \
+    --enable-decoder=flv,h263,h263p,msmpeg4v2,msmpeg4v3,rv10,rv20,rv30,rv40 \
+    > "$VENDOR/build/probe-configure.log" 2>&1 || { tail -20 "$VENDOR/build/probe-configure.log" >&2; exit 1; }
+  make -j"$JOBS" ffprobe.exe > "$VENDOR/build/probe-make.log" 2>&1 || { tail -30 "$VENDOR/build/probe-make.log" >&2; exit 1; }
+  strip -s ffprobe.exe
+  cp -f ffprobe.exe "$BIN/ffprobe.exe"
+  touch "$VENDOR/build/probe.stamp"
   cd "$ROOT"
 fi
 

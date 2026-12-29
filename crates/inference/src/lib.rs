@@ -15,8 +15,8 @@ pub mod upscale;
 pub use error::{InferenceError, InferenceResult};
 pub use interp::{scene_mad, InterpEngine, InterpOptions};
 pub use models::{
-    download_model, ensure_model, import_model, model_status, verify_model_file, ModelFileState,
-    ModelStatusInfo,
+    download_model, ensure_model, ensure_upscale_variant, import_model, model_status,
+    verify_model_file, ModelFileState, ModelStatusInfo,
 };
 pub use runtime::Runtime;
 pub use upscale::{tile_starts, UpscaleEngine, UpscaleOptions};

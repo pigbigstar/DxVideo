@@ -86,17 +86,20 @@ function prepare() {
 
   if (!fs.existsSync(APP)) throw new Error(`找不到桌面 exe：${APP}（先运行 bash scripts/build-desktop.sh）`);
   if (!BUNDLED) for (const [src, dst] of [
-    ['nomosuni2x_fp16.onnx', 'data/models/nomosuni2x_fp16.onnx'],
-    ['realplksr_webphoto_fp32.onnx', 'data/models/realplksr_webphoto_fp32.onnx'],
-    ['animevideov3_512.onnx', 'data/models/animevideov3_512.onnx'],
-    ['animejanai_sharp2x_fp16.onnx', 'data/models/animejanai_sharp2x_fp16.onnx'],
-    ['rife/rife426.onnx', 'data/models/rife/rife426.onnx'],
+    ['nomosuni2x_fp16_u8.onnx', 'data/models/nomosuni2x_fp16_u8.onnx'],
+    ['nomosuni2x_fp16_u8_ds2.onnx', 'data/models/nomosuni2x_fp16_u8_ds2.onnx'],
+    ['realplksr_webphoto_fp16_u8.onnx', 'data/models/realplksr_webphoto_fp16_u8.onnx'],
+    ['animevideov3_512_fp16_u8.onnx', 'data/models/animevideov3_512_fp16_u8.onnx'],
+    ['animevideov3_512_fp16_u8_ds2.onnx', 'data/models/animevideov3_512_fp16_u8_ds2.onnx'],
+    ['animejanai_sharp2x_fp16_u8.onnx', 'data/models/animejanai_sharp2x_fp16_u8.onnx'],
+    ['rife/rife426_fp16w_u8.onnx', 'data/models/rife/rife426_fp16w_u8.onnx'],
   ]) {
     const d = path.join(E, dst);
     if (!fs.existsSync(d)) fs.copyFileSync(path.join(MODELS_SRC, src), d);
   }
   if (!BUNDLED) {
-    for (const dll of ['onnxruntime.dll', 'DirectML.dll']) {
+    // DirectML.dll 用系统自带的（Windows 10 1903+ 的 C:\Windows\System32），不再随包分发
+    for (const dll of ['onnxruntime.dll']) {
       const d = path.join(E, 'data/runtime', dll);
       if (!fs.existsSync(d)) fs.copyFileSync(path.join(RUNTIME_SRC, dll), d);
     }

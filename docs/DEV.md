@@ -44,13 +44,13 @@ feat(core): add preset schema with built-in presets
 | MinGW | `D:\tools\w64devkit\w64devkit\bin` | 便携 gcc 16.2；构建前放到 PATH 最前；已补一个空 `libgcc_eh.a` 占位 |
 | 构建脚本 | `scripts/build.sh` / `scripts/test.sh` | 自动设置 PATH 与工具链，仓库根目录执行；`scripts/build-ffmpeg.sh` 自建精简 FFmpeg（见上），`scripts/test-ffmpeg-min.py` 格式回归 |
 | 桌面构建 | `scripts/build-desktop.sh` / `run-desktop.sh` / `package.sh` | `build-desktop.sh` 先出 workspace 再出 `apps/desktop/target/release/DxVideo.exe`（并把 `dxvideo-worker.exe` 放到旁边）；`run-desktop.sh` 是开发启动（自动指向仓库内模型/运行库）；`package.sh` 生成 `dist/DxVideo-<版本>-win-x64/` 与同名 zip（复制 exe 时**别漏 `WebView2Loader.dll`**，漏了会静默退出 127） |
-| ORT 运行时 | `docs/poc/cache/ort-runtime/`（gitignored） | `onnxruntime.dll` + `DirectML.dll`；开发时用 `--runtime` 指向，正式安装放 `%LOCALAPPDATA%\DxVideo\runtime\` |
-| ffmpeg / ffprobe（随包内置） | `vendor/ffmpeg/bin/`（gitignored，由 `bash scripts/build-ffmpeg.sh` 自建的精简 FFmpeg 8.1） | 只保留 DxVideo 用到的能力：全部内置解码器/demuxer、AV1 软解（libaom-av1，内置 `av1` 仅为硬件外壳已禁用）、libx264、h264_nvenc/qsv/amf、aac/png/mjpeg/rawvideo、mp4/mov/rawvideo/image2/image2pipe/null、协议 file/pipe/fd（FFmpeg 8 的 `-i -` 映射到 `fd:`）、lavfi 输入、必要滤镜（scale/pad/format/color/aresample/aformat/null/anull）；不含其余外部编码库、网络、SDL/Vulkan/OpenCL、硬件解码器。两个 exe 合计约 56MB（原完整版 322MB）。`scripts/package.sh` 默认打包它（`DXVIDEO_PACKAGE_FFMPEG` 可指向完整版覆盖）。`bash scripts/build-ffmpeg.sh [--force|--clean]` 幂等重建（固定版本 + sha256；需 w64devkit、curl、unzip、git、perl——找不到时用 Git for Windows 自带的，`DXVIDEO_PERL` 可指定）。格式回归：`python scripts/test-ffmpeg-min.py`（123 项） |
+| ORT 运行时 | `docs/poc/cache/ort-runtime/`（gitignored） | `onnxruntime.dll` + `DirectML.dll`（开发缓存里保留 DirectML.dll；v0.8 起绿色版不再分发它，ONNX Runtime 会自动回退 Windows 10 1903+ 系统自带的 `C:/Windows/System32/DirectML.dll`）；开发时用 `--runtime` 指向 `onnxruntime.dll`，正式安装放 `%LOCALAPPDATA%\DxVideo\runtime\` |
+| ffmpeg / ffprobe（随包内置） | `vendor/ffmpeg/bin/`（gitignored，由 `bash scripts/build-ffmpeg.sh` 自建的精简 FFmpeg 8.1） | 只保留 DxVideo 用到的能力：全部内置解码器/demuxer、AV1 软解（libaom-av1，内置 `av1` 仅为硬件外壳已禁用）、libx264、h264_nvenc/qsv/amf、aac/png/mjpeg/rawvideo、mp4/mov/rawvideo/image2/image2pipe/null、协议 file/pipe/fd（FFmpeg 8 的 `-i -` 映射到 `fd:`）、lavfi 输入、必要滤镜（scale/pad/format/color/aresample/aformat/null/anull）；不含其余外部编码库、网络、SDL/Vulkan/OpenCL、硬件解码器。v0.8 起：`ffmpeg.exe` 用 `--enable-small -Os` 重编（17.3MB）；`ffprobe.exe` 是另编的极简探测版（`--disable-everything --enable-demuxers --enable-parsers --enable-ffprobe`，仅额外启用 flv/h263/msmpeg4/rv* 少量解码器以读出 FLV1 等无容器尺寸的宽高，5.2MB；输出字段与完整版一致，仅缺 `pix_fmt` 等可选字段）。两个 exe 合计约 22.5MB（原 56MB，完整版 322MB）。`scripts/package.sh` 默认打包它（`DXVIDEO_PACKAGE_FFMPEG` 可指向完整版覆盖）。`bash scripts/build-ffmpeg.sh [--force|--clean]` 幂等重建（固定版本 + sha256；需 w64devkit、curl、unzip、git、perl——找不到时用 Git for Windows 自带的，`DXVIDEO_PERL` 可指定）。格式回归：`python scripts/test-ffmpeg-min.py`（123 项） |
 | ffmpeg / ffprobe（开发/测试素材） | `docs/poc/cache/ffmpeg/bin/`（完整版 BtbN `ffmpeg-n8.1-win64-gpl-8.1.zip`，sha256 见 NOTICE） | 开发脚本（`run-desktop.sh` 等）与 e2e 生成测试素材（`testsrc2` / `sine` 滤镜，精简版没有）默认指向它。跑 e2e 时可设 `FFMPEG` / `FFPROBE` / `DXVIDEO_E2E_GEN_FFMPEG` 分别指定被测应用用的 ffmpeg、ffprobe 与生成素材用的 ffmpeg（例如把前两个指向 `vendor/ffmpeg/bin` 验证精简版）。也可用 `--ffmpeg` / `--ffprobe` 或环境变量覆盖 |
 | Python | 3.13.14（本机） | 只用于模型导出/对照脚本，不是运行依赖；已装 torch 2.16.0+cpu、spandrel 0.4.2、onnx、onnxruntime-directml、onnxconverter-common、ncnn |
 | Node / npm | v22.23.4 / 10.9.9 | 只用于自测脚本（`apps/desktop/tests/e2e.mjs`），界面本身是纯静态 HTML/CSS/JS，无 npm 构建 |
 | Tauri / WebView2 | tauri 2.13（GNU 工具链可编） | 桌面应用在 `apps/desktop/`（自带 `[workspace]`，不参与根 workspace）；本机 WebView2 运行时 159.x 已装 |
-| 模型资产（开发） | `docs/poc/cache/`（gitignored） | `nomosuni2x_fp16.onnx`、`realplksr_webphoto_fp32.onnx`、`animevideov3_512.onnx`、`animejanai_sharp2x_fp16.onnx`、`rife/rife426.onnx`（v0.7 的 5 个）；用 `--models-dir docs/poc/cache` |
+| 模型资产（开发） | `docs/poc/cache/`（gitignored） | `nomosuni2x_fp16_u8.onnx`、`realplksr_webphoto_fp16_u8.onnx`、`animevideov3_512_fp16_u8.onnx` + `..._ds2.onnx`、`animejanai_sharp2x_fp16_u8.onnx`、`rife/rife426_fp16w_u8.onnx`（v0.8 的 5 个 + 1 个变体，均「权重 fp16 存储 + fp32 计算 + 尾部 u8 NHWC 输出」）；用 `--models-dir docs/poc/cache`。旧版 fp32/fp16 模型推理层仍兼容（`OutMode::F32Chw` 老路径） |
 | 模型资产（正式） | `%LOCALAPPDATA%\DxVideo\models\` | 与 catalog 的 `file` 相对路径一致 |
 | 参考安装 | `C:\Program Files (x86)\REAL Video Enhancer` | 上游 2.4.1 只读参考，不修改 |
 
@@ -110,17 +110,17 @@ bash scripts/run-desktop.sh            # 开发方式启动（仓库内模型/�
 apps/desktop/target/release/DxVideo.exe "D://Videos//a.mp4"   # 正式方式：也可把视频拖到 exe 上
 bash scripts/build-ffmpeg.sh          # 自建精简 FFmpeg -> vendor/ffmpeg/bin（打包用；gitignored）
 python scripts/test-ffmpeg-min.py      # 精简 FFmpeg 格式回归（13 种容器/编码 × 探测/抽帧/PNG/MJPEG/转码/音频 copy + 编码器自检 + 解码器覆盖）
-node apps/desktop/tests/e2e.mjs        # 端到端自测（约 1 分钟，153 项断言 + 截图；含一页工作台、拖时间轴选帧与自动重算、放大预览（滚轮缩放/平移/放大镜/大图模式）、4 个放大模型逐帧跑通、整段补帧/放大/一起做、720p 超采样 2560×1440、4:3 画幅）
+node apps/desktop/tests/e2e.mjs        # 端到端自测（约 1 分钟，151 项断言 + 截图；含一页工作台、拖时间轴选帧与自动重算、放大预览（滚轮缩放/平移/放大镜/大图模式）、4 个放大模型逐帧跑通、整段补帧/放大/一起做、720p 超采样 2560×1440、4:3 画幅）
 # 用精简 FFmpeg 跑被测应用（测试素材仍由完整缓存生成）
 FFMPEG="D:/AI-project/10VideoEnhancer/vendor/ffmpeg/bin/ffmpeg.exe" FFPROBE="D:/AI-project/10VideoEnhancer/vendor/ffmpeg/bin/ffprobe.exe" \
   node apps/desktop/tests/e2e.mjs
 bash scripts/package.sh                # 绿色版：dist/DxVideo-<版本>-win-x64/ 与同名 zip（默认内置 vendor/ffmpeg/bin 精简 FFmpeg）
-DXVIDEO_E2E_BUNDLED=1 DXVIDEO_E2E_APP="D:/AI-project/10VideoEnhancer/dist/DxVideo-0.7.0-win-x64/DxVideo.exe" \
+DXVIDEO_E2E_BUNDLED=1 DXVIDEO_E2E_APP="D:/AI-project/10VideoEnhancer/dist/DxVideo-0.8.0-win-x64/DxVideo.exe" \
   DXVIDEO_E2E_DIR="C:/Users/zxc/AppData/Local/Temp/dxvideo-e2e-pkg" node apps/desktop/tests/e2e.mjs   # 验证绿色版（用包内精简 FFmpeg）
 ```
 
 - 界面文件改动**要重新 `cargo build --release`**（Tauri 把 `ui/` 内嵌进 exe，没有热更新）。
-- 数据目录默认 `%LOCALAPPDATA%\DxVideo\`：`models/`（按 catalog 的 `file` 相对路径放）、`runtime/onnxruntime.dll`+`DirectML.dll`、`settings.json`、`presets.json`、`tasks.json`、`preview/`（单帧对比与回退抽图的临时 PNG：`frame_<seq>_{before,after}.png`、`cmp_<seq>_{before,after}.png`，每次调用清理旧文件）。首次启动会自动从旧 `%LOCALAPPDATA%\10VE` 复制三份 json（不覆盖已有文件）。
+- 数据目录默认 `%LOCALAPPDATA%\DxVideo\`：`models/`（按 catalog 的 `file` 相对路径放）、`runtime/onnxruntime.dll`（DirectML.dll 可选，缺失时用系统自带）、`settings.json`、`presets.json`、`tasks.json`、`preview/`（单帧对比与回退抽图的临时 PNG：`frame_<seq>_{before,after}.png`、`cmp_<seq>_{before,after}.png`，每次调用清理旧文件）。首次启动会自动从旧 `%LOCALAPPDATA%\10VE` 复制三份 json（不覆盖已有文件）。
 - 运行时路径解析顺序：环境变量（`DXVIDEO_MODELS_DIR` / `DXVIDEO_ORT_DLL` / `DXVIDEO_WORKER` / `DXVIDEO_FFMPEG` / `DXVIDEO_FFPROBE` / `DXVIDEO_DATA_DIR`）→ settings → exe 同目录（`models/`、`onnxruntime.dll`、`dxvideo-worker.exe`）→ exe 同目录的 `ffmpeg/`（内置 FFmpeg）→ 常见安装位置（`%ProgramFiles%\FFmpeg` 等）→ 数据目录默认值 → PATH。
 - 一页工作台：`#viewer[data-view]` 三视图 `frame`（帧对比）/ `proc`（处理中）/ `result`（整段结果）。帧视图：`enhance_frame({ input, time, upscaleModel, outScale })` → `FrameView { beforePath, afterPath?, inWidth, inHeight, outWidth, outHeight, frameIndex, time, model?, modelScale, outScale, elapsedMs, seq }`；`upscaleModel: null`（补帧）只返回原片 PNG；输出倍率非法/超 4096 返回中文错误。`seq` 单调递增，前端用 `?v=<seq>` 破缓存；换模型/倍率/处理方式会自动重算当前帧（`scheduleEnhance` + token 作废旧请求）。
   - 后端实现：`extract_frame_rgb`（ffmpeg `-ss t -i in -frames:v 1 -f rawvideo -pix_fmt rgb24 pipe:1`，校验字节数）→ 预览专用常驻 worker（`PreviewState.worker`，key 含模型路径/倍率/tile，换模型先停旧 worker 再起新的；`request_timeout=120s`）→ 可选 `downscale_rgb`（超采样）→ `write_png_from_rgb` 写 PNG；同一帧（`input + time.to_bits()`）复用解码结果（`PreviewState.cache`）。`start_run` 开始时释放预览 worker 显存。

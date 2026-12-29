@@ -21,7 +21,7 @@ use dxvideo_engine::{
     run_pipeline, Control, EngineError, InterpModelConfig, PipelineJob, Progress, RunPaths,
     RunSummary, UpscaleModelConfig, MAX_OUTPUT_EDGE,
 };
-use dxvideo_inference::{ensure_model, model_status, ModelFileState};
+use dxvideo_inference::{ensure_model, ensure_upscale_variant, model_status, ModelFileState};
 use dxvideo_worker::{InitRequest, UpscaleInit, WorkerClient, WorkerConfig};
 
 /* ============================================================
@@ -95,7 +95,10 @@ struct PreviewCtx {
 struct FrameModel {
     id: String,
     path: String,
+    /// 模型原生倍率（展示给前端的 model_scale）。
     scale: usize,
+    /// 实际推理倍率（模型倍率 ÷ 变体内置缩小倍率）。
+    engine_scale: usize,
     tile: u32,
     tile_pad: u32,
 }
@@ -1137,18 +1140,25 @@ async fn enhance_frame(
             .catalog
             .get(&id)
             .map_err(|e| format!("找不到放大模型：{e}"))?;
-        let path = ensure_model(&ctx.models_dir, spec).map_err(|e| {
-            format!(
-                "模型「{}」还没准备好（{}）。请确认模型文件在 {}。",
-                spec.name,
-                e,
-                ctx.models_dir.display()
-            )
-        })?;
+        let scale = spec.upscale_scale().map_err(|e| e.to_string())?;
+        let downscale = match req.out_scale {
+            Some(t) if t >= 1 && scale % t == 0 => scale / t,
+            _ => 1,
+        };
+        let (path, variant_downscale) = ensure_upscale_variant(&ctx.models_dir, spec, downscale)
+            .map_err(|e| {
+                format!(
+                    "模型「{}」还没准备好（{}）。请确认模型文件在 {}。",
+                    spec.name,
+                    e,
+                    ctx.models_dir.display()
+                )
+            })?;
         Some(FrameModel {
             id: spec.id.clone(),
             path: path.to_string_lossy().into_owned(),
-            scale: spec.upscale_scale().map_err(|e| e.to_string())? as usize,
+            scale: scale as usize,
+            engine_scale: (scale / variant_downscale.max(1)) as usize,
             tile: spec.tile.unwrap_or(512),
             tile_pad: spec.tile_pad.unwrap_or(16),
         })
@@ -1254,7 +1264,7 @@ fn enhance_frame_blocking(
             ctx.runtime_dll.display(),
             ctx.device_id,
             m.path,
-            m.scale,
+            m.engine_scale,
             m.tile,
             m.tile_pad
         );
@@ -1267,7 +1277,7 @@ fn enhance_frame_blocking(
                 device_id: ctx.device_id,
                 upscale: Some(UpscaleInit {
                     model_path: m.path.clone(),
-                    scale: m.scale as u32,
+                    scale: m.engine_scale as u32,
                     tile: m.tile,
                     tile_pad: m.tile_pad,
                 }),
@@ -1283,17 +1293,19 @@ fn enhance_frame_blocking(
             *worker = Some(PreviewWorker { key, client });
         }
         let wc = &mut worker.as_mut().expect("上面刚确保有 worker").client;
-        let up = wc
-            .upscale(rgb, w, h)
+        let (up, uw, uh) = wc
+            .upscale_ex(rgb, w, h)
             .map_err(|e| format!("这一帧高清化失败：{e}"))?;
-        let (uw, uh) = (w * m.scale, h * m.scale);
         if up.len() != uw * uh * 3 {
             return Err("这一帧高清化失败：模型输出尺寸不对。".into());
         }
-        let final_rgb = if out_scale < m.scale {
-            downscale_rgb(&up, uw, uh, m.scale / out_scale)
-        } else {
+        let (tw, th) = (w * out_scale, h * out_scale);
+        let final_rgb = if (uw, uh) == (tw, th) {
             up
+        } else if uw % tw == 0 && uh % th == 0 && uw / tw == uh / th {
+            downscale_rgb(&up, uw, uh, uw / tw)
+        } else {
+            return Err("这一帧高清化失败：模型输出尺寸不对。".into());
         };
         out_w = (w * out_scale) as u32;
         out_h = (h * out_scale) as u32;
@@ -1372,20 +1384,27 @@ fn start_run(
             .catalog
             .get(&id)
             .map_err(|e| format!("找不到放大模型：{e}"))?;
-        let path = ensure_model(&ctx.models_dir, spec).map_err(|e| {
-            format!(
-                "模型「{}」还没准备好（{}）。请确认模型文件在 {}。",
-                spec.name,
-                e,
-                ctx.models_dir.display()
-            )
-        })?;
+        let model_scale = spec.upscale_scale().map_err(|e| e.to_string())?;
+        let downscale = match req.out_scale {
+            Some(t) if t >= 1 && model_scale % t == 0 => model_scale / t,
+            _ => 1,
+        };
+        let (path, variant_downscale) = ensure_upscale_variant(&ctx.models_dir, spec, downscale)
+            .map_err(|e| {
+                format!(
+                    "模型「{}」还没准备好（{}）。请确认模型文件在 {}。",
+                    spec.name,
+                    e,
+                    ctx.models_dir.display()
+                )
+            })?;
         Some(UpscaleModelConfig {
             id: spec.id.clone(),
             path,
-            scale: spec.upscale_scale().map_err(|e| e.to_string())?,
+            scale: model_scale,
             tile: spec.tile.unwrap_or(512),
             tile_pad: spec.tile_pad.unwrap_or(16),
+            variant_downscale,
         })
     } else {
         None

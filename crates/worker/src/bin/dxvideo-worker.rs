@@ -217,7 +217,10 @@ fn main() {
             std::process::exit(4);
         }
         if exit {
-            break;
+            // 直接退出进程：跳过 GPU/ORT 会话的析构（DirectML 设备释放要 3 秒左右，
+            // 而这之后不会再有请求；进程退出后显存由系统立即回收）。
+            let _ = writer.flush();
+            std::process::exit(0);
         }
     }
 }

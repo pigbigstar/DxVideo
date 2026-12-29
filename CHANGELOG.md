@@ -2,6 +2,28 @@
 
 格式参考 Keep a Changelog；版本号遵循语义化版本。
 
+## [0.8.0] - 2026-12-29（性能 ×10 · 体积减半：DirectML 图捕获 + 权重 fp16 存储 + u8 融合输出 + 管线线程化）
+
+### Changed
+- **推理快 10 倍以上**（RTX 3080，720p30 60 帧 `clip720.mp4`，功能与模型选择完全不变）：
+  - 超分 / 补帧改走 **DirectML 图捕获**（`ep.dml.enable_graph_capture=1` + `IoBinding` 零拷贝绑定输入输出，CPU 输出内存），同一进程只保留一个捕获会话、失败自动回退普通推理；
+  - 模型改为「**权重 fp16 存储 + fp32 计算**」并融合后处理：尾部 `Transpose(NHWC) → ×255 → Clip → +0.5 → Cast(uint8)` 写进 ONNX，输出 uint8 NHWC，省掉每帧 f32 回传与转换；fp16 权重被 ORT 优化器折叠回 fp32 计算，与 fp32 基线 PSNR 58.9–60.1dB；
+  - 4× 模型（animevideov3）额外提供 **输出 2× 的降采样变体**（模型尾部融合 Lanczos3 2× 下采样），720p 超采样到 1440p 不再先出 4× 再在 CPU 缩小；
+  - 管线：解码读线程 + 帧缓冲池、编码写线程与推理重叠；worker 模型初始化与解码/编码进程启动、编码器探测并行；worker 退出跳过 GPU 会话析构（原先每次结束卡 3.5 秒）；worker 进程协议改为二进制帧载荷（原本就是），`upscale_ex` 返回真实输出尺寸。
+  - 实测（端到端，CLI 报告耗时）：动漫 4×→2× 60 帧 **19.7s → 1.9s（10.4×）**；20 秒 720p 长片（600 帧）**14.8s（40.6 帧/秒）**，旧版约 3 帧/秒（≈12×）；补帧 60→120 帧 **4.73s → 1.8s**；单帧引擎：RealPLKSR 4× 23–33ms（旧 2–4s）、animevideov3 4× 约 21ms（旧 0.37s）、nomosuni / animejanai 2× 约 11ms。
+- **安装包 / 绿色版体积减半**：zip **91.5MiB → 45.5MiB（95.9MB → 47.7MB，-50.3%）**，目录 156MB → 78MiB：
+  - 模型全部重导出为 fp16 权重 + u8 融合输出：RealPLKSR 29.9→15.16MB、RIFE 22.8→11.48MB、animevideov3 2.49→1.25MB（+2× 变体 1.26MB）、animejanai 1.22MB、nomosuni 0.84MB；模型合计 57.2→31.2MB；
+  - **不再随包分发 DirectML.dll（9.3MB zip）**：Windows 10 1903+ 系统自带 `C:\Windows\System32\DirectML.dll`，ONNX Runtime 自动回退使用（本机验证系统 1.15.6 比原随包 1.15.4 更新）；绿色版只带 `onnxruntime.dll` 与 `onnxruntime_providers_shared.dll`；
+  - FFmpeg：`ffmpeg.exe` 改用 `--enable-small -Os` 重编（27.9→17.3MB）；`ffprobe.exe` 改为**极简探测版**（只编入 demuxer/parser + flv/h263/msmpeg4/rv* 少量解码器，5.2MB，ffprobe 探测结果与完整版字段一致，仅缺 `pix_fmt` 等可选字段）；两个 exe 合计 56→22.5MB；`scripts/build-ffmpeg.sh` 同步固化配置；
+  - 桌面 exe 体积优化（`opt-level="z"` + fat LTO + panic=abort + strip）：8.2→3.3MB。
+- `models/catalog.json`：5 个模型全部改为新文件名 / 新 sha256 / 新 size_bytes；`ModelSpec.variants` 支持按输出倍率选择模型变体（`animevideov3-4x` 带 `"2"` 变体），`UpscaleModelConfig.variant_downscale` 传给引擎；CLI / 桌面端在 `out_scale` 能整除模型倍率时自动选变体（缺变体文件时自动回退规范文件 + CPU 降采样，功能不受影响）。
+- 兼容旧模型：推理层仍支持 fp32 输入/输出的旧模型（`OutMode::F32Chw`），`nomosuni-2x` 不再附带 2× 变体（`--out-scale 1` 走回退路径）。
+
+### Tests
+- 单测 69 通过 / 1 ignored（新增模型 IO 探测、`pack_tile` / `blit_tile`、`pack_planes`、`spatial_overrides`、变体选择等）；`cargo fmt --check`、`cargo clippy --workspace --all-targets -D warnings` 零告警；
+- `scripts/test-ffmpeg-min.py` 123/123（精简 ffmpeg + 极简 ffprobe）；
+- e2e 151/151：开发布局（精简 ffmpeg/ffprobe）与绿色版 `DXVIDEO_E2E_BUNDLED=1`（无 DirectML.dll、系统 DirectML 回退）均全过。
+
 ## [0.7.0] - 2026-12-29（模型重选：实拍精修 RealPLKSR · 动漫与 3D animevideov3 · 2D 动漫 AnimeJaNai）
 
 ### Changed

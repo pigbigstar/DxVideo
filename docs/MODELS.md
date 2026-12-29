@@ -3,7 +3,7 @@
 > 状态图例：`待验证` = 尚未导出 ONNX / 未测；`已验证` = 导出并做数值对照与 DirectML 实测；`已移除` = 不再内置。
 > **`models/catalog.json` 是实现与界面读取的唯一数据源**，本文件是说明与决策记录；任何增删改两边同步并写进 commit。
 
-## 1. 最终内置 5 个模型（v0.7.0）
+## 1. 最终内置 5 个模型（v0.8.0）
 
 选型原则：**画质优先（用户主看 3D CG / 动漫，也兼顾实拍）+ 角色不重复 + 全部免费可再分发**。
 v0.7 重新做了实拍 / 3D CG / 2D 动漫三类内容的 DirectML 实测（方法见 §3），把 4 个超分模型收敛为「实拍快速 / 实拍精修 / 动漫与 3D 主力 / 纯 2D 动漫精修」各一个。
@@ -12,18 +12,19 @@ v0.7 重新做了实拍 / 3D CG / 2D 动漫三类内容的 DirectML 实测（方
 
 | # | id | 中文名（界面） | 原模型名 | 倍率 | 架构 | 体积 | 许可 | 实测（RTX 3080，DirectML，512 tile） |
 |---|---|---|---|---|---|---|---|---|
-| 1 | `nomosuni-2x` | 实拍快速 2× 放大 | 2x-NomosUni_span_multijpg（Helaman） | 2× | SPAN | 0.8MB | CC BY 4.0 | 16.1ms/块；720p→1440p 约 0.2s/帧；PSNR 57.07dB（vs PyTorch） |
-| 2 | `realplksr-webphoto-4x` | 实拍精修 4× 放大（较慢） | 4xNomosWebPhoto_RealPLKSR（Philip Hofmann） | 4× | RealPLKSR | 29.9MB（fp32） | CC BY 4.0 | 约 0.4–0.6s/块（pad 48）；720p 约 2–4s/帧；实拍皮肤/睫毛/发丝/颗粒最真实 |
-| 3 | `animevideov3-4x` | 动漫与 3D 4× 放大 | Real-ESRGAN realesr-animevideov3 | 4× | SRVGG | 2.5MB | BSD-3-Clause | 固定 512 输入，约 37ms/块；720p→5120×2880 约 0.37s/帧；3D 与 2D 均为第一 |
-| 4 | `animejanai-v3-sharp-2x` | 动漫锐利 2× 放大（非商用） | 2x-AnimeJaNai V3 Sharp（Compact 430k） | 2× | Compact | 1.2MB | CC BY-NC-SA 4.0（**非商用**） | 14.9ms/块；720p→1440p 约 0.25s/帧；PSNR 66.95dB（vs PyTorch）；2D 动漫 2× 第一 |
+| 1 | `nomosuni-2x` | 实拍快速 2× 放大 | 2x-NomosUni_span_multijpg（Helaman） | 2× | SPAN | 0.84MB | CC BY 4.0 | 图捕获 512 tile 约 0.5–1.3ms；720p→1440p 约 11ms/帧；PSNR 59.3dB（vs fp32 基线） |
+| 2 | `realplksr-webphoto-4x` | 实拍精修 4× 放大（较慢） | 4xNomosWebPhoto_RealPLKSR（Philip Hofmann） | 4× | RealPLKSR | 15.2MB | CC BY 4.0 | 图捕获 512 tile 约 2–3.5ms（pad 48）；720p 4× 单帧约 23–33ms（旧 2–4s）；PSNR 58.9dB；实拍皮肤/睫毛/发丝/颗粒最真实 |
+| 3 | `animevideov3-4x` | 动漫与 3D 4× 放大 | Real-ESRGAN realesr-animevideov3 | 4× | SRVGG | 1.25MB（+ 2× 变体 1.26MB） | BSD-3-Clause | 固定 512 输入，图捕获约 2–3ms/块；720p→4× 约 21ms/帧；PSNR 59.3dB；3D 与 2D 均为第一 |
+| 4 | `animejanai-v3-sharp-2x` | 动漫锐利 2× 放大（非商用） | 2x-AnimeJaNai V3 Sharp（Compact 430k） | 2× | Compact | 1.22MB | CC BY-NC-SA 4.0（**非商用**） | 图捕获 512 tile 约 0.6–1.2ms；720p→1440p 约 11ms/帧；PSNR 59.1dB；2D 动漫 2× 第一 |
 
 ### 补帧（1 个）
 
 | # | id | 中文名（界面） | 原模型名 | 架构 | 许可 | 实测 |
 |---|---|---|---|---|---|---|
-| 5 | `rife-4.26` | 流畅补帧（质量优先） | RIFE 4.26 | IFNet | MIT（hzwer/Practical-RIFE 官方源） | 1280×768 29.0ms/帧；PSNR 100.28dB；输入须 64 对齐 |
+| 5 | `rife-4.26` | 流畅补帧（质量优先） | RIFE 4.26 | IFNet | MIT（hzwer/Practical-RIFE 官方源） | 图捕获 + 维度覆盖 1280×768 约 7ms/帧（旧 29ms）；PSNR 60.1dB（u8 输出）；输入须 64 对齐 |
 
-> 合计约 57MB。`animejanai-v3-sharp-2x` 是唯一的非商用许可模型（CC BY-NC-SA 4.0），仅因项目**免费开源分发**而可用；若项目商业化需移除它（其余 4 个均可商用）。`rife-4.22-lite` 与 4.26 速度几乎无差，不内置。
+> v0.8.0 起模型文件统一为「权重 fp16 存储 + fp32 计算 + 尾部 uint8 NHWC 输出」：权重只以 fp16 存储（模型体积约减半），ORT 优化器把 Cast 折叠后仍按 fp32 计算，精度与 fp32 基线相差约 PSNR 59–60dB（肉眼无差）；量化/转置已融合进 ONNX 尾部，推理层输出 u8 NHWC 走 DirectML 图捕获 + IoBinding 零拷贝绑定。
+> 合计约 31MB（原 57MB）。`animejanai-v3-sharp-2x` 是唯一的非商用许可模型（CC BY-NC-SA 4.0），仅因项目**免费开源分发**而可用；若项目商业化需移除它（其余 4 个均可商用）。`rife-4.22-lite` 与 4.26 速度几乎无差，不内置。
 
 ## 2. 映射到三张卡片 / 场景
 
@@ -62,15 +63,16 @@ v0.7 重新做了实拍 / 3D CG / 2D 动漫三类内容的 DirectML 实测（方
 | MoSR / DAT2 Nomos2 hq | H.264 压缩源上放大出块、太慢（1.6~19.8s/帧） |
 | ESRGAN x4plus（通用 64MB 级） | 比 animevideov3-4x 在 3D 上低 0.3dB、2D 低 1.3dB，体积大 20 倍 |
 
-## 4. 来源与哈希（v0.7.0）
+## 4. 来源与哈希（v0.8.0）
 
 | 模型 | 上游来源 | ONNX 文件 / 字节数 / sha256 | 说明 |
 |---|---|---|---|
-| `nomosuni-2x` | OpenModelDB 2x-NomosUni_span_multijpg（Helaman，SPAN） | `nomosuni2x_fp16.onnx`，840,322 字节，`0c5b84cd7b432dde4390340de426580fb78786ee8054f1f35283f67fd9046dfa` | 沿用 v0.4 导出（fp16 内部、fp32 IO） |
-| `realplksr-webphoto-4x` | HF `kortique/photoview-ai-models` → `permissive/4xNomosWebPhoto_RealPLKSR.onnx`（Phips/4xNomosWebPhoto_RealPLKSR，RealPLKSR，fp32） | `realplksr_webphoto_fp32.onnx`，29,902,650 字节，`71db0d4de2eddc33c6cfe7467e27a20292bfcf1fbfbc7184679e50564efaf5ee` | 原样使用（动态 H/W，opset 17）；tile_pad 48 |
-| `animevideov3-4x` | xinntao/Real-ESRGAN `realesr-animevideov3.pth` → HF `Tomoali/realesr-animevideov3-onnx` `animevideov3_nchw_512x512_fp32.onnx` | `animevideov3_512.onnx`，2,494,775 字节，`8490f877bc3461ad0d8d7f256549ab1560e25ccb72ed8500ec6396c41935d691` | 原样使用；固定 `1×3×512×512 → 1×3×2048×2048`，tile 必须 512 |
-| `animejanai-v3-sharp-2x` | the-database/AnimeJaNai V3 Sharp（`2x_AnimeJaNai_HD_V3_Sharp1_Compact_430k.pth`；权重取自 styler00dollar/VSGAN-tensorrt-docker models release） | `animejanai_sharp2x_fp16.onnx`，1,216,295 字节，`dd558186fbb5bebae1b22aeaf2f9e99fa7849430ed960f50a0f88ece61dd81f9` | 沿用 v0.3 导出（fp16 内部、fp32 IO） |
-| `rife-4.26` | `hzwer/Practical-RIFE` 官方 4.26 权重（Google Drive `1gViYvvQrtETBgU1w8axZSsr7YUuw31uy`，`flownet.pkl` `45c7f741…6f53f`） | `rife/rife426.onnx`，22,786,858 字节，`577beda35445a576307747adad0a8965d28ac6bd6f56b8202ee3f5124eb31088` | 官方源重导出，逐字节一致 |
+| `nomosuni-2x` | OpenModelDB 2x-NomosUni_span_multijpg（Helaman，SPAN） | `nomosuni2x_fp16_u8.onnx`，839,678 字节，`4e02a007a295d015dbeb8299d6d914df932ee71f6e0200af37bcaa0ae7967a3d` | 权重 fp16 存储 + fp32 计算 + u8 NHWC 输出（原 fp16 模型 `nomosuni2x_fp16.onnx` 已由 catalog 替换） |
+| `realplksr-webphoto-4x` | HF `kortique/photoview-ai-models` → `permissive/4xNomosWebPhoto_RealPLKSR.onnx`（Phips/4xNomosWebPhoto_RealPLKSR，RealPLKSR，fp32） | `realplksr_webphoto_fp16_u8.onnx`，15,163,409 字节，`8aa669430d23d4c0b5ac2a391c7c2e13586ad766aa3d46630cf9c7ea59910bfb` | 权重 fp16 存储 + fp32 计算 + u8 NHWC 输出（动态 H/W，tile_pad 48）；原 fp32 文件 29.9MB |
+| `animevideov3-4x` | xinntao/Real-ESRGAN `realesr-animevideov3.pth` → HF `Tomoali/realesr-animevideov3-onnx` `animevideov3_nchw_512x512_fp32.onnx` | `animevideov3_512_fp16_u8.onnx`，1,254,648 字节，`83867dee362df54db1e0f11c4b0b371910d4f8c1a1f7bf7d21d8b715ac1ad5f7` | 权重 fp16 存储 + fp32 计算 + u8 NHWC 输出；固定 `1×3×512×512`，tile 必须 512 |
+| `animevideov3-4x`（2× 变体） | 同上（无新增权重来源） | `animevideov3_512_fp16_u8_ds2.onnx`，1,255,478 字节，`324bf0b2cb16450bcc4a4b5ba960bce4d463be758624271890c716d1438893f5` | 尾部追加 Lanczos3 2× 降采样（Pad+Conv），输出 2× 而非 4×；`out_scale=2` 时由 catalog `variants["2"]` 自动选用 |
+| `animejanai-v3-sharp-2x` | the-database/AnimeJaNai V3 Sharp（`2x_AnimeJaNai_HD_V3_Sharp1_Compact_430k.pth`；权重取自 styler00dollar/VSGAN-tensorrt-docker models release） | `animejanai_sharp2x_fp16_u8.onnx`，1,218,285 字节，`b0afa52796c1263896236a990e86e01c0f8a2472a6fe51e2756d0763e1894e8b` | 权重 fp16 存储 + fp32 计算 + u8 NHWC 输出 |
+| `rife-4.26` | `hzwer/Practical-RIFE` 官方 4.26 权重（Google Drive `1gViYvvQrtETBgU1w8axZSsr7YUuw31uy`，`flownet.pkl` `45c7f741…6f53f`） | `rife/rife426_fp16w_u8.onnx`，11,481,521 字节，`1b8d32f0f67d519b962fc3177a1af3cc49c2b977b71e7aef090878e9b36ac5e8` | 权重 fp16 存储 + fp32 计算 + u8 NHWC 输出（输入 `img0/img1/timestep`，动态 n/h/w 走维度覆盖） |
 
 > 导入命令：`dxvideo-cli models import <模型id> <onnx文件>`（校验 sha256 后原子落盘）。开发缓存放 `docs/poc/cache/`（gitignored）；打包脚本 `scripts/package.sh` 只拷贝 catalog 中 verified 模型的 `file`。
 
@@ -88,7 +90,7 @@ v0.7 重新做了实拍 / 3D CG / 2D 动漫三类内容的 DirectML 实测（方
 ## 6. 超采样（4× 模型缩到 2×）
 
 - 原因：RTX 30 系 H.264 NVENC 最长边上限 **4096**；720p×4 = 5120×2880 会让编码器直接报 `No capable devices found`（1080p×4 = 3840×2160 刚好能过）。
-- 做法：模型仍按 4× 推理出细节，引擎在送编码器前用 **Lanczos3**（整数倍率、可分离、按行并行，`crates/engine/src/downscale.rs`）缩到目标倍率；输出 2560×1440，编码器不再超限，画面比原生 2× 更干净。耗时按 4× 模型算。
+- 做法：模型仍按 4× 推理出细节，再缩到目标倍率；输出 2560×1440，编码器不再超限，画面比原生 2× 更干净。v0.8 起 `animevideov3-4x` 的 2× 目标直接选用自带 2× 尾部（Lanczos3 下采样已融合进 ONNX）的 `_ds2` 变体，省掉 4× 输出回传与 CPU 缩放；其余情况（如 `nomosuni-2x` 的 1× 输出，未附带变体）回退到引擎 CPU **Lanczos3**（整数倍率、可分离、按行并行，`crates/engine/src/downscale.rs`）缩放。
 - 规则：目标倍率 = 模型倍率 ÷ 2^k 中不超过 4096 的最大值（4×→2×、2×→1×）；界面「输出倍率」默认自动，也可手动选「4× 直出 / 2× 超采样 / 1× 超采样」；仍超限时开始前拦住并用中文提示。
 
 ## 7. 待办

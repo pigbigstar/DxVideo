@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # 打绿色版（便携包）：dist/DxVideo-<版本>-win-x64/
 #   DxVideo.exe（桌面应用）· dxvideo-worker.exe · dxvideo-cli.exe
-#   onnxruntime.dll / DirectML.dll · models/（已验证模型）· ffmpeg/（内置 ffmpeg.exe + ffprobe.exe + 许可）
+#   onnxruntime.dll（DirectML.dll 用 Windows 10 1903+ 系统自带的）· models/（已验证模型，含变体）
+#   ffmpeg/（内置精简 ffmpeg.exe + 极简 ffprobe.exe + 许可）
 #   README.txt · NOTICE.txt
 # FFmpeg 随包分发：默认用自建精简版（scripts/build-ffmpeg.sh 产出，vendor/ffmpeg/bin，GPLv3），
 # 放在 exe 同目录的 ffmpeg/ 下，应用会自动优先使用。
@@ -18,7 +19,7 @@ ZIP="$ROOT/dist/DxVideo-${VERSION}-win-x64.zip"
 MODELS_SRC="$(printenv DXVIDEO_PACKAGE_MODELS || true)"
 if [ -z "$MODELS_SRC" ]; then
   for cand in "$ROOT/docs/poc/cache" "$LOCALAPPDATA/DxVideo/models"; do
-    if [ -f "$cand/esrgan_x4plus_fp16.onnx" ]; then MODELS_SRC="$cand"; break; fi
+    if [ -f "$cand/nomosuni2x_fp16_u8.onnx" ]; then MODELS_SRC="$cand"; break; fi
   done
 fi
 RUNTIME_SRC="$(printenv DXVIDEO_PACKAGE_RUNTIME || true)"
@@ -41,7 +42,8 @@ cp -f "$ROOT/apps/desktop/target/release/DxVideo.exe" "$DIST/DxVideo.exe"
 cp -f "$ROOT/apps/desktop/target/release/WebView2Loader.dll" "$DIST/WebView2Loader.dll"
 cp -f "$ROOT/target/release/dxvideo-worker.exe" "$DIST/dxvideo-worker.exe"
 cp -f "$ROOT/target/release/dxvideo-cli.exe" "$DIST/dxvideo-cli.exe"
-cp -f "$RUNTIME_SRC/onnxruntime.dll" "$RUNTIME_SRC/DirectML.dll" "$DIST/"
+# 不再随包分发 DirectML.dll（9.3MB zip）：ONNX Runtime 会回退到系统自带的 C:\Windows\System32\DirectML.dll（Win10 1903+）
+cp -f "$RUNTIME_SRC/onnxruntime.dll" "$DIST/"
 [ -f "$RUNTIME_SRC/onnxruntime_providers_shared.dll" ] && cp -f "$RUNTIME_SRC/onnxruntime_providers_shared.dll" "$DIST/"
 
 # 只放 catalog 里 verified 的模型（按 file 相对路径）
@@ -53,15 +55,16 @@ missing = []
 for m in cat['models']:
     if m.get('status') != 'verified':
         continue
-    rel = m['file']
-    s = os.path.join(src, rel)
-    if not os.path.isfile(s):
-        missing.append(rel)
-        continue
-    d = os.path.join(dist, 'models', rel)
-    os.makedirs(os.path.dirname(d), exist_ok=True)
-    shutil.copyfile(s, d)
-    print('  模型', m['id'], '->', rel, os.path.getsize(d))
+    files = [m['file']] + [v['file'] for v in (m.get('variants') or {}).values()]
+    for rel in files:
+        s = os.path.join(src, rel)
+        if not os.path.isfile(s):
+            missing.append(rel)
+            continue
+        d = os.path.join(dist, 'models', rel)
+        os.makedirs(os.path.dirname(d), exist_ok=True)
+        shutil.copyfile(s, d)
+        print('  模型', m['id'], '->', rel, os.path.getsize(d))
 if missing:
     print('缺少模型文件：', missing, file=sys.stderr)
     sys.exit(1)

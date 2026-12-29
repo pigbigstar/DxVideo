@@ -3,13 +3,22 @@ use std::path::PathBuf;
 use dxvideo_core::AudioMode;
 use serde::{Deserialize, Serialize};
 
+fn default_variant_downscale() -> u32 {
+    1
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct UpscaleModelConfig {
     pub id: String,
+    /// 实际使用的模型文件（可能是内置降采样的变体）。
     pub path: PathBuf,
+    /// 模型文件的原生放大倍率。
     pub scale: u32,
     pub tile: u32,
     pub tile_pad: u32,
+    /// 模型文件已内置的降采样倍率（1 = 未内置；2 = 输出为模型倍率的 1/2）。
+    #[serde(default = "default_variant_downscale")]
+    pub variant_downscale: u32,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -91,6 +100,15 @@ impl PipelineJob {
                     u.tile, u.tile_pad
                 ));
             }
+            if u.variant_downscale == 0
+                || u.variant_downscale > u.scale
+                || u.scale % u.variant_downscale != 0
+            {
+                return Err(format!(
+                    "模型变体参数不合法：模型 {}×、变体缩小 {}×",
+                    u.scale, u.variant_downscale
+                ));
+            }
         }
         if let Some(i) = &self.interp {
             if i.fps_multiplier != 2 {
@@ -160,6 +178,7 @@ mod tests {
                 scale: 4,
                 tile: 512,
                 tile_pad: 16,
+                variant_downscale: 1,
             }),
             interp: None,
             crf: 18,
