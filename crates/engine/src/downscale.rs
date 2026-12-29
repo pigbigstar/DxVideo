@@ -85,7 +85,7 @@ fn to_u8(v: f32) -> u8 {
 /// 将 `w×h` 的 RGB24 图像按整数 `factor` 缩小为 `(w/factor)×(h/factor)`。
 ///
 /// `factor == 1` 返回副本；要求 `w`、`h` 都能被 `factor` 整除。
-pub(crate) fn downscale_rgb(src: &[u8], w: usize, h: usize, factor: usize) -> Vec<u8> {
+pub fn downscale_rgb(src: &[u8], w: usize, h: usize, factor: usize) -> Vec<u8> {
     assert!(factor >= 1);
     assert_eq!(src.len(), w * h * 3);
     if factor == 1 {

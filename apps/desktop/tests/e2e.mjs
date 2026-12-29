@@ -1,17 +1,19 @@
 // 桌面应用端到端自测（可选，开发用）
 //
+// v0.5：一页工作台 —— 首帧自动高清化 → 拖时间轴选帧 → 滑块对比 → 换模型/倍率自动重算
+//       → 整段处理 → 结果对比播放器；外加 720p 超采样与 4:3 画幅回归。
 // 做法：启动真实的 DxVideo.exe（带一个命令行视频），打开 WebView2 远程调试端口，
-// 用 CDP 驱动界面点击并断言界面状态、生成的文件。跑一遍约 1 分钟。
+// 用 CDP 驱动界面点击并断言界面状态、生成的文件。跑一遍约几分钟。
 //
 // 用法：node apps/desktop/tests/e2e.mjs
 // 可用环境变量：
 //   DXVIDEO_E2E_APP          桌面 exe 路径（默认 apps/desktop/target/release/DxVideo.exe）
-//   DXVIDEO_E2E_DIR      测试工作目录（默认 <系统临时目录>/dxvideo-e2e）
+//   DXVIDEO_E2E_DIR          测试工作目录（默认 <系统临时目录>/dxvideo-e2e）
 //   DXVIDEO_E2E_MODELS_SRC   模型来源目录（默认 docs/poc/cache；也可以指 %LOCALAPPDATA%\DxVideo\models）
 //   DXVIDEO_E2E_RUNTIME_SRC  运行库目录（默认 docs/poc/cache/ort-runtime；或 %LOCALAPPDATA%\DxVideo\runtime）
-//   FFMPEG             ffmpeg 可执行文件（默认 docs/poc/cache/ffmpeg/bin 里的缓存，其次 PATH）
+//   FFMPEG                   ffmpeg 可执行文件（默认 docs/poc/cache/ffmpeg/bin 里的缓存，其次 PATH）
 //   DXVIDEO_E2E_WV2_ARGS     附加的 WebView2 浏览器参数（默认 --no-sandbox，见下方说明）
-//   DXVIDEO_E2E_BUNDLED  设为 1 时模拟“绿色版”：不往数据目录拷模型/运行库，验证应用能从 exe 同目录找到它们
+//   DXVIDEO_E2E_BUNDLED      设为 1 时模拟“绿色版”：不往数据目录拷模型/运行库，验证应用能从 exe 同目录找到它们
 import { spawn, execFileSync } from 'node:child_process';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
@@ -38,8 +40,15 @@ const PORT = Number(process.env.DXVIDEO_E2E_PORT || 9224);
 const WV2_ARGS = process.env.DXVIDEO_E2E_WV2_ARGS || '--no-sandbox';
 const BUNDLED = process.env.DXVIDEO_E2E_BUNDLED === '1';
 
-const VIDEO = path.join(E, 'tiny.mp4');
-const VIDEO720 = path.join(E, 'tiny720.mp4');
+const VIDEO = path.join(E, 'tiny.mp4');           // 160×90 · 16fps · 8 帧 · 0.5 秒
+const VIDEO720 = path.join(E, 'tiny720.mp4');     // 1280×720 · 8fps · 4 帧
+const VIDEO43 = path.join(E, 'tiny43.mp4');       // 320×240 · 8fps · 4 帧（4:3 画幅）
+const OUT_SMOOTH = path.join(E, 'tiny_smooth.mp4');
+const OUT_CLEAR = path.join(E, 'tiny_clear.mp4');
+const OUT_ENHANCED = path.join(E, 'tiny_enhanced.mp4');
+const OUT_720 = path.join(E, 'tiny720_clear.mp4');
+const OUT_43 = path.join(E, 'tiny43_clear.mp4');
+const SHOTS = path.join(E, 'shots');
 const taskCount = () => {
   try {
     const store = JSON.parse(fs.readFileSync(path.join(E, 'data/tasks.json'), 'utf8'));
@@ -48,11 +57,6 @@ const taskCount = () => {
     return 0;
   }
 };
-const OUT_SMOOTH = path.join(E, 'tiny_smooth.mp4');
-const OUT_CLEAR = path.join(E, 'tiny_clear.mp4');
-const OUT_ENHANCED = path.join(E, 'tiny_enhanced.mp4');
-const OUT_720 = path.join(E, 'tiny720_clear.mp4');
-const SHOTS = path.join(E, 'shots');
 
 let passed = 0;
 let failed = 0;
@@ -65,7 +69,14 @@ function prepare() {
   fs.mkdirSync(path.join(E, 'data/models/rife'), { recursive: true });
   fs.mkdirSync(path.join(E, 'data/runtime'), { recursive: true });
   fs.mkdirSync(SHOTS, { recursive: true });
-  for (const f of [OUT_SMOOTH, OUT_CLEAR, OUT_ENHANCED, OUT_720]) { try { fs.unlinkSync(f); } catch (_) {} }
+  try { fs.unlinkSync(path.join(E, 'data/tasks.json')); } catch (_) {}
+  try { fs.rmSync(path.join(E, 'data/preview'), { recursive: true, force: true }); } catch (_) {}
+  for (const base of [OUT_SMOOTH, OUT_CLEAR, OUT_ENHANCED, OUT_720, OUT_43]) {
+    try { fs.unlinkSync(base); } catch (_) {}
+    for (let i = 1; i <= 3; i++) {
+      try { fs.unlinkSync(base.replace(/\.mp4$/, `_${i}.mp4`)); } catch (_) {}
+    }
+  }
 
   if (!fs.existsSync(APP)) throw new Error(`找不到桌面 exe：${APP}（先运行 bash scripts/build-desktop.sh）`);
   if (!BUNDLED) for (const [src, dst] of [
@@ -101,6 +112,11 @@ function prepare() {
       '-f', 'lavfi', '-i', 'testsrc2=size=1280x720:rate=8:duration=0.5',
       '-c:v', 'libx264', '-pix_fmt', 'yuv420p', VIDEO720]);
   }
+  if (!fs.existsSync(VIDEO43)) {
+    execFileSync(FFMPEG, ['-y', '-v', 'error',
+      '-f', 'lavfi', '-i', 'testsrc2=size=320x240:rate=8:duration=0.5',
+      '-c:v', 'libx264', '-pix_fmt', 'yuv420p', VIDEO43]);
+  }
 }
 
 let ws;
@@ -134,11 +150,50 @@ async function waitFor(expr, timeoutMs = 20000, label = expr) {
   throw new Error('timeout waiting for: ' + label);
 }
 
+const VIEW_IS = (v) => `(() => {
+  if (!document.querySelector('.screen.workspace.is-active')) return false;
+  const w = document.querySelector('#viewer');
+  if (!w || w.dataset.view !== '${v}') return false;
+  if ('${v}' === 'frame') return !document.querySelector('#framePane').hidden;
+  if ('${v}' === 'proc') return !document.querySelector('#procPane').hidden;
+  return !document.querySelector('#resultPane').hidden;
+})()`;
+
+const FRAME_READY = `(() => {
+  if (!document.querySelector('.screen.workspace.is-active')) return false;
+  if (document.querySelector('#viewer').dataset.view !== 'frame') return false;
+  const box = document.querySelector('#frameBox');
+  const a = document.querySelector('#frameAfter');
+  const b = document.querySelector('#frameBefore');
+  const chip = document.querySelector('#enhanceChip');
+  return box.classList.contains('is-compare')
+    && document.querySelector('#frameLoading').classList.contains('is-hidden')
+    && !chip.classList.contains('is-busy')
+    && b.complete && b.naturalWidth > 0 && a.complete && a.naturalWidth > 0;
+})()`;
+
+const FRAME_PLAIN = (w, h) => `(() => {
+  if (!document.querySelector('.screen.workspace.is-active')) return false;
+  if (document.querySelector('#viewer').dataset.view !== 'frame') return false;
+  const box = document.querySelector('#frameBox');
+  if (box.classList.contains('is-compare')) return false;
+  if (!document.querySelector('#frameLoading').classList.contains('is-hidden')) return false;
+  const chip = document.querySelector('#enhanceChip');
+  if (chip.classList.contains('is-busy')) return false;
+  const b = document.querySelector('#frameBefore');
+  const a = document.querySelector('#frameAfter');
+  const src = b.getAttribute('src') || '';
+  return chip.textContent === '原片 ${w}×${h}' && a.hidden
+    && b.complete && b.naturalWidth === ${w} && b.naturalHeight === ${h}
+    && /[?&]v=\\d+/.test(src);
+})()`;
+
 const READY_VIDEO = `(() => {
+  if (!document.querySelector('.screen.workspace.is-active')) return false;
+  if (document.querySelector('#viewer').dataset.view !== 'result') return false;
   const c = document.querySelector('#compare');
   const v = document.querySelector('#cmpAfterVideo');
   const b = document.querySelector('#cmpBeforeVideo');
-  if (!document.querySelector('.screen.done.is-active')) return false;
   return !c.classList.contains('is-frames') && v.readyState >= 2 && b.readyState >= 2
     && !document.querySelector('#cmpBar').hidden
     && document.querySelector('#compareLoading').classList.contains('is-hidden');
@@ -148,6 +203,66 @@ async function shot(name) {
   const r = await send('Page.captureScreenshot', { format: 'png' });
   fs.writeFileSync(path.join(SHOTS, `${name}.png`), Buffer.from(r.data, 'base64'));
 }
+
+const frameSeq = () => ev(`(() => {
+  const a = document.querySelector('#frameAfter');
+  const src = a ? (a.getAttribute('src') || '') : '';
+  return Number(src.split('v=')[1]) || 0;
+})()`);
+
+async function waitFrameSize(w, h, timeoutMs = 60000, afterSeq = 0) {
+  await waitFor(`(() => {
+    if (!document.querySelector('.screen.workspace.is-active')) return false;
+    if (document.querySelector('#viewer').dataset.view !== 'frame') return false;
+    if (!document.querySelector('#frameBox').classList.contains('is-compare')) return false;
+    if (!document.querySelector('#frameLoading').classList.contains('is-hidden')) return false;
+    if (document.querySelector('#enhanceChip').classList.contains('is-busy')) return false;
+    const a = document.querySelector('#frameAfter');
+    const b = document.querySelector('#frameBefore');
+    const src = a.getAttribute('src') || '';
+    const seq = Number(src.split('v=')[1]) || 0;
+    return seq > ${afterSeq} && b.complete && b.naturalWidth > 0
+      && a.complete && a.naturalWidth === ${w} && a.naturalHeight === ${h};
+  })()`, timeoutMs, `frame ${w}x${h} (seq > ${afterSeq})`);
+  return ev(`document.querySelector('#enhanceChip').textContent`);
+}
+
+const selectModel = async (sel, value) => {
+  await ev(`(() => {
+    const s = document.querySelector('${sel}');
+    s.value = ${JSON.stringify(value)};
+    s.dispatchEvent(new Event('change', { bubbles: true }));
+  })()`);
+};
+
+const selectCard = async (card) => {
+  await ev(`document.querySelector('.card[data-card="${card}"]').click()`);
+};
+
+const selectOutScale = async (value) => {
+  await ev(`(() => {
+    const s = document.querySelector('#outScaleSelect');
+    s.value = ${JSON.stringify(value)};
+    s.dispatchEvent(new Event('change', { bubbles: true }));
+  })()`);
+};
+
+const selectFrame = async (idx) => {
+  await ev(`(() => {
+    const s = document.querySelector('#scrubSeek');
+    s.value = '${idx}';
+    s.dispatchEvent(new Event('input', { bubbles: true }));
+    s.dispatchEvent(new Event('change', { bubbles: true }));
+  })()`);
+};
+
+const dropFile = async (file) => {
+  const p = file.replace(/\\/g, '/');
+  await ev(`window.__TAURI__.event.emit('tauri://drag-drop', { type: 'drop', paths: [${JSON.stringify(p)}], position: { x: 10, y: 10 } })`);
+};
+
+const probeOut = (file) => execFileSync(FFPROBE, ['-v', 'error', '-select_streams', 'v:0',
+  '-show_entries', 'stream=width,height,r_frame_rate,nb_frames', '-of', 'csv=p=0', file]).toString().trim();
 
 async function main() {
   prepare();
@@ -212,35 +327,106 @@ async function main() {
     await send('Page.enable');
     await send('Emulation.setDeviceMetricsOverride', { width: 1080, height: 760, deviceScaleFactor: 1, mobile: false });
 
-    // ---------- A. 启动即载入命令行视频 ----------
-    await waitFor(`!!(window.__TAURI__ && document.querySelector('.screen.loaded.is-active'))`, 15000, 'loaded screen');
+    // ---------- A. 启动即载入命令行视频：一页工作台 + 首帧自动高清化 ----------
+    await waitFor(`!!(window.__TAURI__ && document.querySelector('.screen.workspace.is-active') && document.querySelector('#fileName').textContent === 'tiny.mp4')`, 15000, 'workspace with tiny.mp4');
+    await waitFor(FRAME_READY, 90000, 'first frame enhanced (tiny.mp4)');
+    await waitFor(`(() => { const a = document.querySelector('#frameAfter'); return a.complete && a.naturalWidth === 320 && a.naturalHeight === 180; })()`, 30000, 'auto frame 320x180');
     const boot = await ev(`(() => {
       const r = {};
       r.name = document.querySelector('#fileName').textContent;
       r.meta = document.querySelector('#fileMeta').textContent;
+      r.thumb = (document.querySelector('#fileThumb').src || '').slice(0, 23);
       r.hw = document.querySelector('#hwInfo span').textContent;
       r.upOpts = [...document.querySelector('#clarityModel').options].map(o => o.value);
       r.ipOpts = [...document.querySelector('#interpModel').options].map(o => o.value);
       r.upLabels = [...document.querySelector('#clarityModel').options].map(o => o.textContent);
       r.ipLabels = [...document.querySelector('#interpModel').options].map(o => o.textContent);
-      r.cards = [...document.querySelectorAll('.card')].map(c => ({card:c.dataset.card, badge:!c.querySelector('.badge').hidden}));
+      r.cards = [...document.querySelectorAll('.card')].map(c => ({
+        card: c.dataset.card,
+        badge: !c.querySelector('.badge').hidden,
+        selected: c.classList.contains('is-selected'),
+        checked: c.getAttribute('aria-checked') === 'true',
+      }));
+      r.recNote = document.querySelector('#recNote').textContent;
+      r.cardNote = document.querySelector('#cardNote').textContent;
       r.summary = document.querySelector('#outSummary').textContent;
-      r.thumb = (document.querySelector('#fileThumb').src || '').slice(0, 23);
+      r.view = document.querySelector('#viewer').dataset.view;
+      r.timelineHidden = document.querySelector('#timeline').hidden;
+      r.cmpBarHidden = document.querySelector('#cmpBar').hidden;
+      r.procBarHidden = document.querySelector('#procBar').hidden;
+      r.resultBarHidden = document.querySelector('#resultBar').hidden;
+      r.startText = document.querySelector('#startBtn').textContent;
+      r.startDisabled = document.querySelector('#startBtn').disabled;
+      r.badge = document.querySelector('#frameBadge').textContent;
+      r.scrubTime = document.querySelector('#scrubTime').textContent;
+      r.scrub = {
+        min: document.querySelector('#scrubSeek').min,
+        max: document.querySelector('#scrubSeek').max,
+        step: document.querySelector('#scrubSeek').step,
+        value: document.querySelector('#scrubSeek').value,
+      };
       return r;
     })()`);
     ok(boot.name === 'tiny.mp4', '文件名', boot.name);
     ok(/160×90/.test(boot.meta), '视频信息含 160×90', boot.meta);
     ok(boot.thumb.startsWith('data:image/jpeg'), '缩略图已生成', boot.thumb);
     ok(/显卡编码/.test(boot.hw) && /DirectML/.test(boot.hw), '硬件加速信息', boot.hw);
-    ok(boot.upOpts.length === 6 && boot.upOpts[1] === 'nomosuni-2x', '放大模型列表（6 项）', JSON.stringify(boot.upOpts));
-    ok(boot.ipOpts.length === 2 && boot.ipOpts[1] === 'rife-4.26', '补帧方案列表（2 项）', JSON.stringify(boot.ipOpts));
+    ok(boot.upOpts.length === 6 && boot.upOpts[0] === 'auto'
+      && ['nomosuni-2x', 'span-4x-nomos8k', 'modernspanimation-2x', 'esrgan-x4plus-anime', 'deh264'].every(id => boot.upOpts.includes(id)),
+      '放大模型列表（自动 + 5 个）', JSON.stringify(boot.upOpts));
+    ok(boot.ipOpts.length === 2 && boot.ipOpts[0] === 'auto' && boot.ipOpts[1] === 'rife-4.26', '补帧方案列表（自动 + RIFE 4.26）', JSON.stringify(boot.ipOpts));
     ok(boot.upLabels.some(t => t.includes('（2x-NomosUni_span_multijpg）'))
       && boot.upLabels.some(t => t.includes('（2x-ModernSpanimationV1）'))
       && boot.ipLabels.some(t => t.includes('（RIFE 4.26）')), '选项附原模型名', JSON.stringify(boot.upLabels));
-    ok(boot.cards.some(c => c.badge), '有推荐角标');
-    ok(/MP4/.test(boot.summary), '输出摘要含 MP4', boot.summary);
+    ok(boot.cards.length === 3, '三张处理方式卡片', JSON.stringify(boot.cards));
+    ok(boot.cards.find(c => c.card === 'both').badge === true, '推荐角标按视频信息落在「一起做」上', JSON.stringify(boot.cards));
+    ok(boot.cards.find(c => c.card === 'both').selected && boot.cards.find(c => c.card === 'both').checked, '初始选中推荐的处理方式', JSON.stringify(boot.cards));
+    ok(/一起做/.test(boot.recNote), '推荐说明', boot.recNote);
+    ok(/320×180/.test(boot.cardNote) && /32 帧/.test(boot.cardNote), '卡片说明显示输出画面与帧率', boot.cardNote);
+    ok(/320×180/.test(boot.summary) && /32 帧/.test(boot.summary) && /MP4/.test(boot.summary), '输出摘要含 320×180 / 32 帧 / MP4', boot.summary);
+    ok(boot.view === 'frame' && !boot.timelineHidden && boot.cmpBarHidden && boot.procBarHidden && boot.resultBarHidden,
+      '一页工作台：帧视图与时间轴可见，其它工具条隐藏', JSON.stringify({ view: boot.view, timeline: boot.timelineHidden, cmp: boot.cmpBarHidden, proc: boot.procBarHidden, result: boot.resultBarHidden }));
+    ok(boot.startText === '开始处理整段' && !boot.startDisabled, '开始按钮文案与可用状态', JSON.stringify({ text: boot.startText, disabled: boot.startDisabled }));
+    ok(/第 2 \/ 8 帧/.test(boot.badge) && /^00:00\.0 \/ 00:00\.5$/.test(boot.scrubTime), '默认停在 10% 处的一帧并显示帧号/时间', JSON.stringify({ badge: boot.badge, time: boot.scrubTime }));
+    ok(boot.scrub.min === '0' && boot.scrub.max === '7' && boot.scrub.step === '1' && boot.scrub.value === '1', '时间轴按帧步进（8 帧）', JSON.stringify(boot.scrub));
+
+    const f1 = await ev(`(() => {
+      const b = document.querySelector('#frameBefore');
+      const a = document.querySelector('#frameAfter');
+      const bs = getComputedStyle(b);
+      const as = getComputedStyle(a);
+      const box = document.querySelector('#frameBox');
+      const r = box.getBoundingClientRect();
+      return {
+        beforeW: b.naturalWidth, beforeH: b.naturalHeight,
+        afterW: a.naturalWidth, afterH: a.naturalHeight,
+        beforeSrc: (b.getAttribute('src') || '').slice(0, 8),
+        afterSrc: (a.getAttribute('src') || '').slice(0, 8),
+        beforeFilter: bs.filter, afterFilter: as.filter,
+        beforeTransform: bs.transform,
+        beforeFit: bs.objectFit, afterFit: as.objectFit,
+        compare: box.classList.contains('is-compare'),
+        dividerHidden: document.querySelector('#frameDivider').hidden,
+        handleHidden: document.querySelector('#frameHandle').hidden,
+        tagAfterHidden: document.querySelector('#frameTagAfter').hidden,
+        chip: document.querySelector('#enhanceChip').textContent,
+        pos: box.style.getPropertyValue('--pos'),
+        ratio: r.width / r.height,
+        loadingHidden: document.querySelector('#frameLoading').classList.contains('is-hidden'),
+      };
+    })()`);
+    ok(f1.beforeW === 160 && f1.beforeH === 90, '原片是原始分辨率 160×90', JSON.stringify(f1));
+    ok(f1.afterW === 320 && f1.afterH === 180, '自动模型处理后 320×180', JSON.stringify({ w: f1.afterW, h: f1.afterH }));
+    ok(!f1.beforeSrc.startsWith('data:') && !f1.afterSrc.startsWith('data:'), '原片/处理后走本地无损文件（不是 base64 预览）', JSON.stringify({ before: f1.beforeSrc, after: f1.afterSrc }));
+    ok(f1.beforeFilter === 'none' && f1.afterFilter === 'none' && f1.beforeTransform === 'none', '原片没有任何滤镜/变换', JSON.stringify({ bf: f1.beforeFilter, af: f1.afterFilter, bt: f1.beforeTransform }));
+    ok(f1.beforeFit === 'fill' && f1.afterFit === 'fill', '画面按真实像素铺满舞台（不裁切）', JSON.stringify({ bf: f1.beforeFit, af: f1.afterFit }));
+    ok(f1.compare && !f1.dividerHidden && !f1.handleHidden && !f1.tagAfterHidden && f1.pos === '50%',
+      '滑块对比默认出现在 50%', JSON.stringify(f1));
+    ok(/^320×180 · .+ 秒$/.test(f1.chip), '单帧标签显示输出尺寸与耗时', f1.chip);
+    ok(Math.abs(f1.ratio - 16 / 9) < 0.03, '舞台画幅 16:9', String(f1.ratio));
+    ok(f1.loadingHidden, '加载遮罩已隐藏', String(f1.loadingHidden));
     await sleep(300);
-    await shot('01-loaded');
+    await shot('01-workspace');
 
     // ---------- B. 更多设置 ----------
     await ev(`document.querySelector('#gearBtn').click()`);
@@ -251,11 +437,13 @@ async function main() {
       dir: document.querySelector('#outDir').textContent,
       hw: document.querySelector('#hwInfo span').textContent,
       modelsDir: document.querySelector('#modelsDir').textContent,
+      note: document.querySelector('.sheet-note').textContent,
     })`);
     ok(sheet.open && sheet.aria === 'false', '设置面板打开', JSON.stringify(sheet));
     ok(/一起|原视频/.test(sheet.dir), '保存位置文案', sheet.dir);
     ok(/推理：显卡（DirectML）/.test(sheet.hw) && /编码：/.test(sheet.hw), '硬件加速两行说明', sheet.hw);
     ok(/models/i.test(sheet.modelsDir), '模型文件夹路径显示', sheet.modelsDir);
+    ok(/方案栏/.test(sheet.note), '设置面板说明指向右侧方案栏', sheet.note);
     const diag = await ev(`window.__TAURI__.core.invoke('diagnostics')`);
     ok(/视频编码：/.test(diag) && /模型：/.test(diag) && /导出格式：MP4/.test(diag), '诊断信息内容', diag);
     ok(/ffmpeg：ffmpeg version n8/.test(diag), '诊断信息含 FFmpeg 版本', diag.split('\n').find(l => l.startsWith('ffmpeg：')) || diag);
@@ -264,18 +452,32 @@ async function main() {
     await ev(`document.querySelector('#sheetClose').click()`);
     await sleep(250);
 
-    // ---------- C. 选「补帧」 ----------
-    await ev(`document.querySelector('.card[data-card="smoothness"]').click()`);
-    await sleep(200);
+    // ---------- C. 选「补帧」：单帧下只显示原片 ----------
+    await selectCard('smoothness');
+    await waitFor(FRAME_PLAIN(160, 90), 30000, 'plain frame after selecting smoothness');
     const c1 = await ev(`({
       upHidden: document.querySelector('#upscaleRow').hidden,
       ipHidden: document.querySelector('#interpRow').hidden,
+      outHidden: document.querySelector('#outScaleRow').hidden,
       summary: document.querySelector('#outSummary').textContent,
+      cardNote: document.querySelector('#cardNote').textContent,
       preset: document.querySelector('#presetSelect').value,
+      tip: document.querySelector('#frameTip').hidden,
+      chip: document.querySelector('#enhanceChip').textContent,
+      afterHidden: document.querySelector('#frameAfter').hidden,
+      timelineHidden: document.querySelector('#timeline').hidden,
+      startText: document.querySelector('#startBtn').textContent,
     })`);
-    ok(c1.upHidden && !c1.ipHidden, '补帧时隐藏放大模型行', JSON.stringify(c1));
-    ok(/160×90/.test(c1.summary) && /32 帧/.test(c1.summary), '补帧摘要 32 帧', c1.summary);
+    ok(c1.upHidden && !c1.ipHidden && c1.outHidden, '补帧时隐藏放大模型行', JSON.stringify(c1));
+    ok(/160×90/.test(c1.summary) && /32 帧/.test(c1.summary), '补帧摘要 160×90 / 32 帧', c1.summary);
+    ok(/帧率 16 帧 → 32 帧/.test(c1.cardNote), '补帧卡片说明', c1.cardNote);
     ok(c1.preset === 'builtin-smoothness', '预设跟随内置补帧', c1.preset);
+    ok(c1.tip === false, '补帧时显示单帧说明', String(c1.tip));
+    ok(c1.chip === '原片 160×90' && c1.afterHidden, '补帧单帧只显示原片', JSON.stringify({ chip: c1.chip, afterHidden: c1.afterHidden }));
+    ok(!c1.timelineHidden && c1.startText === '开始处理整段', '仍可拖时间轴，开始按钮可用', JSON.stringify(c1));
+    ok(await ev(`!document.querySelector('#previewBtn')`), '已移除「先看 2 秒」按钮');
+    await sleep(200);
+    await shot('03-frame-smooth');
 
     // ---------- D. 另存为预设 / 删除 ----------
     await ev(`document.querySelector('#savePresetBtn').click()`);
@@ -285,51 +487,71 @@ async function main() {
     await ev(`document.querySelector('#presetSaveConfirm').click()`);
     await waitFor(`[...document.querySelector('#presetSelect').options].some(o => o.textContent.includes('我的补帧'))`, 5000, 'user preset option');
     ok(true, '用户预设已加入列表');
+    ok(await ev(`!document.querySelector('#deletePresetBtn').hidden`), '选中用户预设可删除');
     await ev(`document.querySelector('#deletePresetBtn').click()`);
-    await sleep(250);
+    await waitFor(`![...document.querySelector('#presetSelect').options].some(o => o.textContent.includes('我的补帧'))`, 5000, 'user preset removed');
     const afterDel = await ev(`[...document.querySelector('#presetSelect').options].map(o=>o.textContent)`);
-    ok(!afterDel.some(t => t.includes('我的补帧')), '用户预设可删除', JSON.stringify(afterDel));
-    await ev(`document.querySelector('.card[data-card="smoothness"]').click()`);
-    await sleep(150);
+    ok(!afterDel.some(t => t.includes('我的补帧')) && await ev(`document.querySelector('#presetSelect').value === 'builtin-smoothness'`),
+      '用户预设可删除且预设回到内置补帧', JSON.stringify(afterDel));
 
-    // ---------- E. 开始补帧 ----------
+    // ---------- E. 整段补帧：同一页切到处理中 → 结果对比 ----------
     await ev(`document.querySelector('#startBtn').click()`);
-    await waitFor(`document.querySelector('.screen.processing.is-active') !== null`, 8000, 'processing screen');
-    const stage1 = await ev(`document.querySelector('#procStage').textContent`);
-    ok(/补帧|准备|保存/.test(stage1), '处理中阶段文案', stage1);
-    await waitFor(`parseInt(document.querySelector('#procPct').textContent, 10) > 0`, 15000, 'progress > 0');
-    const preview = await ev(`window.__TAURI__.core.invoke('preview_frame', { path: ${JSON.stringify(VIDEO.replace(/\\/g, '/'))}, time: 0.1, maxWidth: 480 })`);
-    ok(/^data:image\/jpeg;base64,/.test(preview), '按时间抽帧可用（画面预览）', preview.slice(0, 30));
-    await sleep(1600);
-    await shot('03-processing');
-    await waitFor(`document.querySelector('.screen.done.is-active') !== null`, 90000, 'done screen (smooth)');
-    await waitFor(READY_VIDEO, 15000, 'compare player (smooth)');
-    await sleep(300);
-    const done1 = await ev(`({
-      sub: document.querySelector('#doneSub').textContent,
-      title: document.querySelector('#doneSub').title,
-      titleText: document.querySelector('#doneTitle').textContent,
-      loading: document.querySelector('#compareLoading').classList.contains('is-hidden'),
-      mode: document.querySelector('#compare').classList.contains('is-frames') ? 'frames' : 'video',
-      barHidden: document.querySelector('#cmpBar').hidden,
-      time: document.querySelector('#cmpTime').textContent,
-      afterDur: document.querySelector('#cmpAfterVideo').duration,
-      beforeDur: document.querySelector('#cmpBeforeVideo').duration,
-      recent: document.querySelectorAll('#recentList .recent-item').length,
-      recentThumb: (document.querySelector('#recentList .recent-thumb img')?.src || '').slice(0, 23),
-      recentHidden: document.querySelector('#recentSection').hidden,
+    await waitFor(VIEW_IS('proc'), 8000, 'proc view (smooth)');
+    const proc1 = await ev(`({
+      stage: document.querySelector('#procStage').textContent,
+      barHidden: document.querySelector('#procBar').hidden,
+      timelineHidden: document.querySelector('#timeline').hidden,
+      cmpHidden: document.querySelector('#cmpBar').hidden,
+      resultHidden: document.querySelector('#resultBar').hidden,
+      panelDisabled: document.querySelector('#panel').classList.contains('is-disabled'),
+      startDisabled: document.querySelector('#startBtn').disabled,
+      startText: document.querySelector('#startBtn').textContent,
+      changeDisabled: document.querySelector('#changeFileBtn').disabled,
     })`);
-    ok(/tiny_smooth\.mp4/.test(done1.sub) && /32 帧/.test(done1.sub), '完成页输出信息', done1.sub);
-    ok(/显卡加速/.test(done1.sub), '完成页标注显卡加速', done1.sub);
-    ok(done1.titleText === '处理好了', '完成页标题', done1.titleText);
-    ok(done1.loading && done1.mode === 'video' && !done1.barHidden, '整段视频对比播放器就绪', JSON.stringify(done1));
-    ok(done1.time === '00:00.0 / 00:00.5' && done1.afterDur > 0 && done1.beforeDur > 0, '对比时间码与时长', JSON.stringify({time:done1.time, afterDur:done1.afterDur, beforeDur:done1.beforeDur}));
-    ok(!done1.recentHidden && done1.recent >= 1, '最近处理有记录', JSON.stringify(done1));
-    ok(done1.recentThumb.startsWith('data:image/jpeg'), '最近处理带真实缩略图', done1.recentThumb);
-    await shot('04-done');
+    ok(/补帧|准备|保存/.test(proc1.stage), '处理中阶段文案', proc1.stage);
+    ok(!proc1.barHidden && proc1.timelineHidden && proc1.cmpHidden && proc1.resultHidden, '处理中在同一页显示进度条', JSON.stringify(proc1));
+    ok(proc1.panelDisabled && proc1.startDisabled && proc1.startText === '正在处理…' && proc1.changeDisabled,
+      '处理中锁定方案栏与换视频按钮', JSON.stringify(proc1));
+    await waitFor(`parseInt(document.querySelector('#procPct').textContent, 10) > 0`, 15000, 'progress > 0');
+    await shot('04-processing');
+    const preview = await ev(`window.__TAURI__.core.invoke('preview_frame', { path: ${JSON.stringify(VIDEO.replace(/\\/g, '/'))}, time: 0.1, maxWidth: 480 })`);
+    ok(/^data:image\/jpeg;base64,/.test(preview), '按时间抽帧可用（处理中画面预览）', preview.slice(0, 30));
+    await waitFor(VIEW_IS('result'), 90000, 'result view (smooth)');
+    await waitFor(READY_VIDEO, 20000, 'compare player (smooth)');
+    await sleep(300);
+    const done1 = await ev(`(() => {
+      const sub = document.querySelector('#resultSub').textContent;
+      return {
+        sub,
+        loadingHidden: document.querySelector('#compareLoading').classList.contains('is-hidden'),
+        framesMode: document.querySelector('#compare').classList.contains('is-frames'),
+        barHidden: document.querySelector('#cmpBar').hidden,
+        resultHidden: document.querySelector('#resultBar').hidden,
+        timelineHidden: document.querySelector('#timeline').hidden,
+        frameHidden: document.querySelector('#framePane').hidden,
+        time: document.querySelector('#cmpTime').textContent,
+        afterDur: document.querySelector('#cmpAfterVideo').duration,
+        beforeDur: document.querySelector('#cmpBeforeVideo').duration,
+        beforeWrapFilter: getComputedStyle(document.querySelector('.compare-before-wrap')).filter,
+        beforeImgFilter: getComputedStyle(document.querySelector('.compare-before')).filter,
+        afterWrapFilter: getComputedStyle(document.querySelector('.compare-after-wrap')).filter,
+        startEnabled: !document.querySelector('#startBtn').disabled,
+        panelDisabled: document.querySelector('#panel').classList.contains('is-disabled'),
+        panelTitle: document.querySelector('#resultSub').title,
+      };
+    })()`);
+    ok(/tiny_smooth\.mp4/.test(done1.sub) && /32 帧/.test(done1.sub), '结果信息显示输出文件与帧率', done1.sub);
+    ok(/160×90/.test(done1.sub) && /显卡加速/.test(done1.sub), '结果信息标注分辨率与显卡加速', done1.sub);
+    ok(done1.loadingHidden && !done1.framesMode && !done1.barHidden, '整段结果可直接播放对比', JSON.stringify(done1));
+    ok(!done1.resultHidden && done1.timelineHidden && done1.frameHidden, '同一页切到结果视图', JSON.stringify(done1));
+    ok(done1.time === '00:00.0 / 00:00.5' && done1.afterDur > 0 && done1.beforeDur > 0, '对比时间码与时长', JSON.stringify({ time: done1.time, after: done1.afterDur, before: done1.beforeDur }));
+    ok(done1.beforeWrapFilter === 'none' && done1.beforeImgFilter === 'none' && done1.afterWrapFilter === 'none',
+      '整段对比的原片层没有滤镜', JSON.stringify({ wrap: done1.beforeWrapFilter, img: done1.beforeImgFilter, after: done1.afterWrapFilter }));
+    ok(done1.startEnabled && !done1.panelDisabled, '结果出来后方案栏解锁', JSON.stringify({ startEnabled: done1.startEnabled, panelDisabled: done1.panelDisabled }));
+    await shot('05-result-smooth');
     ok(fs.existsSync(OUT_SMOOTH), '补帧输出文件存在', OUT_SMOOTH);
 
-    // 对比播放器：拖动时间轴 / 逐帧 / 播放 / 左右拖动分界线
+    // 播放器：拖动时间轴 / 逐帧 / 播放 / 左右拖动分界线
     const seekRes = await ev(`(() => {
       const s = document.querySelector('#cmpSeek');
       s.value = '500';
@@ -380,215 +602,403 @@ async function main() {
       c.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }));
       return { before, after: c.getAttribute('aria-valuenow'), pos: c.style.getPropertyValue('--pos') };
     })()`);
-    ok(dragRes.before !== dragRes.after && /%$/.test(dragRes.pos), '分界线可左右拖动', JSON.stringify(dragRes));
+    ok(dragRes.before !== dragRes.after && /%$/.test(dragRes.pos), '整段对比分界线可左右调整', JSON.stringify(dragRes));
 
-    // 最近处理：点开即可整段对比，并能返回
-    await ev(`document.querySelector('#recentList .recent-item').click()`);
-    await waitFor(`document.querySelector('#doneTitle').textContent === '上次处理的结果'`, 5000, 'recent detail title');
-    await waitFor(READY_VIDEO, 15000, 'recent compare player');
-    const recentView = await ev(`({
-      sub: document.querySelector('#doneSub').textContent,
-      againHidden: document.querySelector('#againBtn').hidden,
-      switchHidden: document.querySelector('#switchPlanBtn').hidden,
-      backHidden: document.querySelector('#recentBackBtn').hidden,
-      dur: document.querySelector('#cmpAfterVideo').duration,
+    // 返回预览：回到同一页的帧视图
+    await ev(`document.querySelector('#backToFrameBtn').click()`);
+    await waitFor(FRAME_PLAIN(160, 90), 15000, 'back to plain frame');
+    const back1 = await ev(`({
+      timelineHidden: document.querySelector('#timeline').hidden,
+      cmpHidden: document.querySelector('#cmpBar').hidden,
+      resultHidden: document.querySelector('#resultBar').hidden,
+      startDisabled: document.querySelector('#startBtn').disabled,
     })`);
-    ok(/tiny_smooth\.mp4/.test(recentView.sub) && recentView.againHidden && recentView.switchHidden && !recentView.backHidden,
-      '最近处理条目可点开查看对比', JSON.stringify(recentView));
-    ok(recentView.dur > 0, '最近处理对比播放器有时长', String(recentView.dur));
-    await sleep(200);
-    await shot('05-recent-compare');
-    await ev(`document.querySelector('#recentBackBtn').click()`);
-    await waitFor(`document.querySelector('.screen.loaded.is-active') !== null`, 5000, 'back to loaded from recent');
+    ok(!back1.timelineHidden && back1.cmpHidden && back1.resultHidden && !back1.startDisabled,
+      '「返回预览」回到帧视图且可继续调整方案', JSON.stringify(back1));
 
-    // ---------- F. 换个方案 → 高清放大 ----------
-    await ev(`document.querySelector('#switchPlanBtn').click()`);
-    await waitFor(`document.querySelector('.screen.loaded.is-active') !== null`, 5000, 'back to loaded');
-    await ev(`document.querySelector('.card[data-card="clarity"]').click()`);
-    await sleep(200);
-    const c2 = await ev(`({summary:document.querySelector('#outSummary').textContent, upHidden:document.querySelector('#upscaleRow').hidden, ipHidden:document.querySelector('#interpRow').hidden})`);
-    ok(!c2.upHidden && c2.ipHidden, '放大时隐藏补帧方案行', JSON.stringify(c2));
-    ok(/320×180/.test(c2.summary), '放大摘要 320×180（自动=实拍通用 2×）', c2.summary);
-    await shot('05-clarity');
-    await ev(`document.querySelector('#startBtn').click()`);
-    await waitFor(`document.querySelector('.screen.processing.is-active') !== null`, 8000, 'processing screen 2');
-    await waitFor(`document.querySelector('.screen.done.is-active') !== null`, 120000, 'done screen (clarity)');
-    await waitFor(READY_VIDEO, 15000, 'compare player (clarity)');
-    const done2 = await ev(`document.querySelector('#doneSub').textContent`);
-    ok(/tiny_clear\.mp4/.test(done2) && /320×180/.test(done2), '放大完成页信息', done2);
-    ok(/显卡加速/.test(done2), '放大也走显卡编码', done2);
-    await sleep(300);
-    await shot('06-done-clarity');
-    ok(fs.existsSync(OUT_CLEAR), '放大输出文件存在', OUT_CLEAR);
+    // ---------- F. 单帧交互：选帧、换模型/输出倍率自动重算、1:1 查看 ----------
+    let s0 = await frameSeq();
+    await selectCard('clarity');
+    await waitFrameSize(320, 180, 60000, s0);
+    ok(true, '切到「高清放大」后自动重算当前帧');
 
-    // 用 ffprobe 核对产物规格
-    const probeOut = execFileSync(FFPROBE, ['-v', 'error', '-select_streams', 'v:0',
-      '-show_entries', 'stream=width,height,r_frame_rate,nb_frames', '-of', 'csv=p=0', OUT_CLEAR]).toString().trim();
-    ok(/^320,180,16\/1,8$/.test(probeOut), '放大产物 320×180 · 16fps · 8 帧', probeOut);
+    s0 = await frameSeq();
+    await selectFrame(3);
+    await waitFrameSize(320, 180, 60000, s0);
+    const f3 = await ev(`(() => {
+      const b = document.querySelector('#frameBefore');
+      const a = document.querySelector('#frameAfter');
+      return {
+        badge: document.querySelector('#frameBadge').textContent,
+        time: document.querySelector('#scrubTime').textContent,
+        beforeW: b.naturalWidth, beforeH: b.naturalHeight,
+        afterW: a.naturalWidth, afterH: a.naturalHeight,
+        chip: document.querySelector('#enhanceChip').textContent,
+        pos: document.querySelector('#frameBox').style.getPropertyValue('--pos'),
+        scrubValue: document.querySelector('#scrubSeek').value,
+      };
+    })()`);
+    ok(/第 4 \/ 8 帧/.test(f3.badge) && f3.time === '00:00.1 / 00:00.5' && f3.scrubValue === '3',
+      '拖动时间轴选到第 4 帧', JSON.stringify(f3));
+    ok(f3.beforeW === 160 && f3.beforeH === 90 && f3.afterW === 320 && f3.afterH === 180,
+      '选帧后原片仍是 160×90、处理后 320×180', JSON.stringify(f3));
+    ok(/^320×180 · .+ 秒$/.test(f3.chip) && /^50(\.0+)?%$/.test(f3.pos), '换帧后对比滑块回到 50%', JSON.stringify({ chip: f3.chip, pos: f3.pos }));
 
-    // ---------- G. 其余模型逐个跑通（放大 5 个：nomosuni-2x 已在 F 用自动跑过；补帧仅 rife-4.26，已在 E 跑过） ----------
-    const smokeModel = async (card, selectSel, model, outFile, expectRe) => {
-      try { fs.unlinkSync(outFile); } catch (_) {}
-      await ev(`document.querySelector('#switchPlanBtn').click()`);
-      await waitFor(`document.querySelector('.screen.loaded.is-active') !== null`, 5000, `back to loaded (${model})`);
-      await ev(`document.querySelector('.card[data-card="${card}"]').click()`);
-      await sleep(150);
-      await ev(`(() => { const s = document.querySelector('${selectSel}'); s.value = ${JSON.stringify(model)}; s.dispatchEvent(new Event('change', { bubbles: true })); })()`);
-      await sleep(200);
-      const disabled = await ev(`document.querySelector('#startBtn').disabled`);
-      if (disabled) {
-        const hint = await ev(`(document.querySelector('#${card === 'clarity' ? 'upscale' : 'interp'}Hint').textContent || '')`);
-        ok(false, `模型 ${model} 可开始`, hint);
-        return;
-      }
-      const t0 = Date.now();
-      await ev(`document.querySelector('#startBtn').click()`);
-      await waitFor(`document.querySelector('.screen.done.is-active') !== null`, 180000, `done (${model})`);
-      const sub = await ev(`document.querySelector('#doneSub').textContent`);
-      const ms = Date.now() - t0;
-      ok(fs.existsSync(outFile) && expectRe.test(sub), `模型 ${model} 跑通`, `${ms}ms sub=${sub}`);
-    };
-    await smokeModel('clarity', '#clarityModel', 'span-4x-nomos8k', OUT_CLEAR, /640×360/);
-    await smokeModel('clarity', '#clarityModel', 'modernspanimation-2x', OUT_CLEAR, /320×180/);
-    await smokeModel('clarity', '#clarityModel', 'esrgan-x4plus-anime', OUT_CLEAR, /640×360/);
-    await smokeModel('clarity', '#clarityModel', 'deh264', OUT_CLEAR, /160×90/);
-
-    // ---------- H. 一起做（放大 + 补帧同一次跑完） ----------
-    await ev(`document.querySelector('#switchPlanBtn').click()`);
-    await waitFor(`document.querySelector('.screen.loaded.is-active') !== null`, 5000, 'back to loaded (both)');
-    await ev(`document.querySelector('.card[data-card="both"]').click()`);
-    await sleep(200);
-    await ev(`(() => { const s = document.querySelector('#clarityModel'); s.value = 'span-4x-nomos8k'; s.dispatchEvent(new Event('change', { bubbles: true })); })()`);
-    await sleep(150);
-    await ev(`(() => { const s = document.querySelector('#interpModel'); s.value = 'rife-4.26'; s.dispatchEvent(new Event('change', { bubbles: true })); })()`);
-    await sleep(200);
-    const bothSummary = await ev(`document.querySelector('#outSummary').textContent`);
-    ok(/640×360/.test(bothSummary) && /32 帧/.test(bothSummary), '一起做摘要 640×360 / 32 帧', bothSummary);
-    await ev(`document.querySelector('#startBtn').click()`);
-    await waitFor(`document.querySelector('.screen.done.is-active') !== null`, 180000, 'done (both)');
-    await sleep(300);
-    const bothSub = await ev(`document.querySelector('#doneSub').textContent`);
-    ok(fs.existsSync(OUT_ENHANCED) && /640×360/.test(bothSub) && /32 帧/.test(bothSub) && /显卡加速/.test(bothSub), '一起做跑通', bothSub);
-    const probeBoth = execFileSync(FFPROBE, ['-v', 'error', '-select_streams', 'v:0',
-      '-show_entries', 'stream=width,height,r_frame_rate,nb_frames', '-of', 'csv=p=0', OUT_ENHANCED]).toString().trim();
-    ok(/^640,360,32\/1,16$/.test(probeBoth), '一起做产物 640×360 · 32fps · 16 帧（8 源帧 ×2）', probeBoth);
-
-    // ---------- I. 转换前先看 2 秒效果（预览） ----------
-    await ev(`document.querySelector('#switchPlanBtn').click()`);
-    await waitFor(`document.querySelector('.screen.loaded.is-active') !== null`, 5000, 'back to loaded (preview)');
-    await ev(`document.querySelector('.card[data-card="clarity"]').click()`);
-    await sleep(150);
-    await ev(`(() => { const s = document.querySelector('#clarityModel'); s.value = 'deh264'; s.dispatchEvent(new Event('change', { bubbles: true })); })()`);
-    await sleep(200);
-    const beforeTasks = taskCount();
-    const beforeRecent = await ev(`window.__TAURI__.core.invoke('recent').then((a) => a.length)`);
-    await ev(`document.querySelector('#previewBtn').click()`);
-    await waitFor(`document.querySelector('.screen.processing.is-active') !== null`, 8000, 'processing screen (preview)');
-    const pvStage = await ev(`document.querySelector('#procStage').textContent`);
-    ok(/预览/.test(pvStage), '预览处理的阶段文案', pvStage);
-    await waitFor(`document.querySelector('.screen.done.is-active') !== null`, 90000, 'done screen (preview)');
-    await waitFor(READY_VIDEO, 15000, 'compare player (preview)');
-    await sleep(250);
-    const prev = await ev(`({
-      title: document.querySelector('#doneTitle').textContent,
-      sub: document.querySelector('#doneSub').textContent,
-      previewHidden: document.querySelector('#previewActions').hidden,
-      doneHidden: document.querySelector('#doneActions').hidden,
-      recentHidden: document.querySelector('#recentSection').hidden,
-      acceptText: document.querySelector('#previewAcceptBtn').textContent,
+    s0 = await frameSeq();
+    await selectModel('#clarityModel', 'deh264');
+    const chipDeh = await waitFrameSize(160, 90, 90000, s0);
+    const deh = await ev(`({
+      chip: document.querySelector('#enhanceChip').textContent,
+      outHidden: document.querySelector('#outScaleRow').hidden,
+      hint: document.querySelector('#upscaleHint').textContent,
+      summary: document.querySelector('#outSummary').textContent,
+      note: document.querySelector('#cardNote').textContent,
     })`);
-    ok(prev.title === '预览效果' && /前 2 秒/.test(prev.sub) && /160×90/.test(prev.sub) && /预览不会保存/.test(prev.sub),
-      '预览完成页文案', JSON.stringify(prev));
-    ok(!prev.previewHidden && prev.doneHidden && prev.recentHidden && /处理整段/.test(prev.acceptText),
-      '预览页显示“满意，处理整段视频”', JSON.stringify(prev));
-    const previewPath = path.join(E, 'data/preview/preview.mp4');
-    ok(fs.existsSync(previewPath), '预览文件已生成', previewPath);
-    const previewDur = Number(execFileSync(FFPROBE, ['-v', 'error', '-show_entries', 'format=duration', '-of', 'csv=p=0', previewPath]).toString().trim());
-    ok(previewDur > 0 && previewDur <= 2.1, '预览时长不超过 2 秒', String(previewDur));
-    const afterPreviewRecent = await ev(`window.__TAURI__.core.invoke('recent').then((a) => a.length)`);
-    ok(taskCount() === beforeTasks && afterPreviewRecent === beforeRecent, '预览不写入最近处理/任务记录', `tasks ${beforeTasks} -> ${taskCount()}, recent ${beforeRecent} -> ${afterPreviewRecent}`);
-    await shot('09-preview-done');
+    ok((await frameSeq()) > s0, '换模型后重新计算了这一帧（seq 增加）');
+    ok(deh.chip === chipDeh && /^160×90 · .+ 秒$/.test(deh.chip), 'deh264 单帧输出 160×90', deh.chip);
+    ok(deh.outHidden && /保持 160×90/.test(deh.hint), '1× 模型不显示输出倍率，提示保持原大小', JSON.stringify(deh));
+    ok(/160×90/.test(deh.summary) && /160×90（保持原大小）/.test(deh.note), '1× 模型摘要与卡片说明', JSON.stringify({ s: deh.summary, n: deh.note }));
 
-    await ev(`document.querySelector('#previewAcceptBtn').click()`);
-    await waitFor(`document.querySelector('.screen.processing.is-active') !== null`, 8000, 'processing screen (accept)');
-    await waitFor(`document.querySelector('.screen.done.is-active') !== null`, 90000, 'done screen (accept)');
-    await waitFor(READY_VIDEO, 15000, 'compare player (accept)');
-    const accepted = await ev(`({
-      title: document.querySelector('#doneTitle').textContent,
-      sub: document.querySelector('#doneSub').textContent,
-      previewHidden: document.querySelector('#previewActions').hidden,
-      doneHidden: document.querySelector('#doneActions').hidden,
-      backHidden: document.querySelector('#recentBackBtn').hidden,
-    })`);
-    ok(accepted.title === '处理好了' && /tiny_clear(_\d+)?\.mp4/.test(accepted.sub) && /160×90/.test(accepted.sub)
-      && accepted.previewHidden && !accepted.doneHidden && accepted.backHidden, '预览满意后处理整段并进入完成页', JSON.stringify(accepted));
-    const afterAcceptRecent = await ev(`window.__TAURI__.core.invoke('recent').then((a) => a.length)`);
-    ok(taskCount() === beforeTasks + 1 && afterAcceptRecent >= 1, '整段处理写入任务记录', `tasks ${beforeTasks} -> ${taskCount()}, recent ${afterAcceptRecent}`);
-    const acceptName = accepted.sub.split(' · ')[0];
-    const acceptPath = path.join(E, acceptName);
-    ok(fs.existsSync(acceptPath), '整段处理输出文件存在', acceptPath);
-    const acceptProbe = execFileSync(FFPROBE, ['-v', 'error', '-select_streams', 'v:0',
-      '-show_entries', 'stream=nb_frames', '-of', 'csv=p=0', acceptPath]).toString().trim();
-    ok(/^8$/.test(acceptProbe), '整段处理输出了完整视频（8 帧）', acceptProbe);
-    await sleep(200);
-    await shot('10-accepted');
-
-    // ---------- J. 超采样：720p + 4× 模型 自动缩到 2×（输出 2560×1440） ----------
-    // 通过拖放事件提交 720p 视频（模拟用户把视频拖进窗口）
-    await ev(`window.__TAURI__.event.emit('tauri://drag-drop', { type: 'drop', paths: [${JSON.stringify(VIDEO720.replace(/\\/g, '/'))}], position: { x: 10, y: 10 } })`);
-    await waitFor(`document.querySelector('.screen.loaded.is-active') !== null && document.querySelector('#fileName').textContent === 'tiny720.mp4'`, 10000, 'open 720p video');
-    await ev(`document.querySelector('.card[data-card="clarity"]').click()`);
-    await sleep(150);
-    await ev(`(() => { const s = document.querySelector('#clarityModel'); s.value = 'span-4x-nomos8k'; s.dispatchEvent(new Event('change', { bubbles: true })); })()`);
-    await sleep(200);
-    const ss = await ev(`({
+    s0 = await frameSeq();
+    await selectModel('#clarityModel', 'span-4x-nomos8k');
+    await waitFrameSize(640, 360, 120000, s0);
+    const sp = await ev(`({
       outHidden: document.querySelector('#outScaleRow').hidden,
       scale: document.querySelector('#outScaleSelect').value,
       opts: [...document.querySelector('#outScaleSelect').options].map(o => o.value),
+      chip: document.querySelector('#enhanceChip').textContent,
       hint: document.querySelector('#outScaleHint').textContent,
       summary: document.querySelector('#outSummary').textContent,
-      clarity: document.querySelector('#resultClarity').textContent,
+    })`);
+    ok(!sp.outHidden && sp.scale === 'auto' && sp.opts.join(',') === 'auto,4,2,1', '4× 模型出现输出倍率选项（默认自动）', JSON.stringify(sp));
+    ok(/^640×360 · .+ 秒$/.test(sp.chip) && /输出 640×360/.test(sp.hint), '4× 模型自动输出 640×360', JSON.stringify({ chip: sp.chip, hint: sp.hint }));
+
+    s0 = await frameSeq();
+    await selectOutScale('2');
+    const chipSs = await waitFrameSize(320, 180, 120000, s0);
+    const ssFrame = await ev(`({
+      chip: document.querySelector('#enhanceChip').textContent,
+      hint: document.querySelector('#outScaleHint').textContent,
+      summary: document.querySelector('#outSummary').textContent,
+      note: document.querySelector('#cardNote').textContent,
+      scale: document.querySelector('#outScaleSelect').value,
+    })`);
+    ok(ssFrame.scale === '2' && /^320×180 · 4× 超采样到 2× · .+ 秒$/.test(chipSs), '手动选 2× 超采样：单帧标签显示 4×→2×', chipSs);
+    ok(/输出 320×180/.test(ssFrame.hint) && /4× 超采样到 2×/.test(ssFrame.hint), '超采样单帧提示', ssFrame.hint);
+    ok(/320×180/.test(ssFrame.summary) && /4× 超采样到 2×/.test(ssFrame.summary), '超采样摘要', ssFrame.summary);
+    ok(/160×90 → 320×180/.test(ssFrame.note) && /4× 超采样/.test(ssFrame.note), '超采样卡片说明', ssFrame.note);
+
+    s0 = await frameSeq();
+    await selectOutScale('auto');
+    await waitFrameSize(640, 360, 120000, s0);
+    ok(true, '输出倍率改回自动 → 640×360');
+
+    s0 = await frameSeq();
+    await selectModel('#clarityModel', 'nomosuni-2x');
+    await waitFrameSize(320, 180, 90000, s0);
+    ok(true, '换回 2× 模型 → 320×180（自动输出倍率复位）');
+
+    // 1:1 缩放查看
+    const zoom = await ev(`(async () => {
+      const pane = document.querySelector('#framePane');
+      const box = document.querySelector('#frameBox');
+      const scroll = document.querySelector('#frameScroll');
+      document.querySelector('#zoom1Btn').click();
+      await new Promise(r => setTimeout(r, 120));
+      const s1 = {
+        actual: pane.classList.contains('is-actual'),
+        w: box.getBoundingClientRect().width,
+        h: box.getBoundingClientRect().height,
+        overflowX: getComputedStyle(scroll).overflowX,
+        fitOn: document.querySelector('#zoomFitBtn').classList.contains('is-on'),
+        oneOn: document.querySelector('#zoom1Btn').classList.contains('is-on'),
+      };
+      document.querySelector('#zoomFitBtn').click();
+      await new Promise(r => setTimeout(r, 120));
+      return {
+        s1,
+        actualAfter: pane.classList.contains('is-actual'),
+        w2: box.getBoundingClientRect().width,
+        fitOn2: document.querySelector('#zoomFitBtn').classList.contains('is-on'),
+      };
+    })()`);
+    ok(zoom.s1.actual && Math.abs(zoom.s1.w - 320) < 1.5 && Math.abs(zoom.s1.h - 180) < 1.5,
+      '1:1 按输出像素显示（320×180）', JSON.stringify(zoom.s1));
+    ok(zoom.s1.overflowX === 'auto' && zoom.s1.oneOn && !zoom.s1.fitOn, '1:1 时可滚动查看', JSON.stringify(zoom.s1));
+    ok(!zoom.actualAfter && Math.abs(zoom.w2 - 320) > 1.5 && zoom.fitOn2, '「适应」恢复为等比缩放', JSON.stringify({ w2: zoom.w2, actualAfter: zoom.actualAfter }));
+
+    // 单帧对比滑块键盘调整
+    const fk = await ev(`(() => {
+      const box = document.querySelector('#frameBox');
+      const before = box.getAttribute('aria-valuenow');
+      box.focus();
+      box.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }));
+      return { before, after: box.getAttribute('aria-valuenow'), pos: box.style.getPropertyValue('--pos') };
+    })()`);
+    ok(fk.before !== fk.after && /%$/.test(fk.pos), '单帧对比分界线可键盘调整', JSON.stringify(fk));
+
+    // ---------- G. 5 个放大模型逐帧跑通 ----------
+    for (const [id, w, h] of [
+      ['nomosuni-2x', 320, 180],
+      ['span-4x-nomos8k', 640, 360],
+      ['modernspanimation-2x', 320, 180],
+      ['esrgan-x4plus-anime', 640, 360],
+      ['deh264', 160, 90],
+      ['nomosuni-2x', 320, 180],
+    ]) {
+      s0 = await frameSeq();
+      await selectModel('#clarityModel', id);
+      const chip = await waitFrameSize(w, h, 120000, s0);
+      ok(new RegExp('^' + w + '×' + h + ' · ').test(chip), `单帧模型 ${id} 跑通（${w}×${h}）`, chip);
+    }
+
+    // ---------- H. 整段高清放大 → 最近处理 ----------
+    const beforeRunTasks = taskCount();
+    await ev(`document.querySelector('#startBtn').click()`);
+    await waitFor(VIEW_IS('proc'), 8000, 'proc view (clarity)');
+    await waitFor(VIEW_IS('result'), 180000, 'result view (clarity)');
+    await waitFor(READY_VIDEO, 20000, 'compare player (clarity)');
+    await sleep(300);
+    const done2 = await ev(`(() => {
+      const sub = document.querySelector('#resultSub').textContent;
+      return {
+        sub,
+        barHidden: document.querySelector('#cmpBar').hidden,
+        resultHidden: document.querySelector('#resultBar').hidden,
+        framesMode: document.querySelector('#compare').classList.contains('is-frames'),
+        beforeWrapFilter: getComputedStyle(document.querySelector('.compare-before-wrap')).filter,
+        beforeImgFilter: getComputedStyle(document.querySelector('.compare-before')).filter,
+      };
+    })()`);
+    ok(/tiny_clear\.mp4/.test(done2.sub) && /320×180/.test(done2.sub), '放大结果信息', done2.sub);
+    ok(/显卡加速/.test(done2.sub), '放大也走显卡编码', done2.sub);
+    ok(!done2.barHidden && !done2.resultHidden && !done2.framesMode, '放大结果可直接播放对比', JSON.stringify(done2));
+    ok(done2.beforeWrapFilter === 'none' && done2.beforeImgFilter === 'none', '整段对比的原片层没有滤镜（放大）', JSON.stringify(done2));
+    await shot('06-result-clarity');
+    ok(fs.existsSync(OUT_CLEAR), '放大输出文件存在', OUT_CLEAR);
+    const probeClear = probeOut(OUT_CLEAR);
+    ok(/^320,180,16\/1,8$/.test(probeClear), '放大产物 320×180 · 16fps · 8 帧', probeClear);
+
+    const taskCountAfterClarity = taskCount();
+    ok(taskCountAfterClarity === beforeRunTasks + 1, '整段处理写入任务记录', `${beforeRunTasks} -> ${taskCountAfterClarity}`);
+
+    // 空状态：最近处理
+    await ev(`document.querySelector('#changeFileBtn').click()`);
+    await waitFor(`document.querySelector('.screen.empty.is-active') !== null`, 5000, 'empty screen');
+    await waitFor(`document.querySelectorAll('#recentList .recent-item').length >= 1`, 8000, 'recent items');
+    const recent = await ev(`(() => {
+      const it = document.querySelector('#recentList .recent-item');
+      const img = it.querySelector('.recent-thumb img');
+      return {
+        sectionHidden: document.querySelector('#recentSection').hidden,
+        count: document.querySelectorAll('#recentList .recent-item').length,
+        name: it.querySelector('.recent-name').textContent,
+        meta: it.querySelector('.recent-meta').textContent,
+        thumb: img ? img.src.slice(0, 23) : '',
+      };
+    })()`);
+    ok(!recent.sectionHidden && recent.count >= 1, '最近处理有记录', JSON.stringify(recent));
+    ok(/tiny_clear\.mp4/.test(recent.name) && /来自 tiny\.mp4/.test(recent.meta), '最近处理条目信息', JSON.stringify(recent));
+    ok(recent.thumb === 'data:image/jpeg;base64,', '最近处理带真实缩略图', recent.thumb);
+    await sleep(250);
+    await shot('07-empty-recent');
+
+    // 点最近处理：直接在这页看整段对比
+    await ev(`document.querySelector('#recentList .recent-item').click()`);
+    await waitFor(`document.querySelector('.screen.workspace.is-active') !== null`, 8000, 'workspace from recent');
+    await waitFor(VIEW_IS('result'), 15000, 'result view from recent');
+    await waitFor(READY_VIDEO, 20000, 'compare player (recent)');
+    await sleep(250);
+    const recentView = await ev(`({
+      sub: document.querySelector('#resultSub').textContent,
+      dur: document.querySelector('#cmpAfterVideo').duration,
+      barHidden: document.querySelector('#cmpBar').hidden,
+      resultHidden: document.querySelector('#resultBar').hidden,
+      name: document.querySelector('#fileName').textContent,
+    })`);
+    ok(/tiny_clear\.mp4/.test(recentView.sub) && /来自 tiny\.mp4/.test(recentView.sub), '最近处理可点开查看对比', recentView.sub);
+    ok(!recentView.resultHidden && !recentView.barHidden && recentView.dur > 0, '最近处理对比播放器就绪', JSON.stringify(recentView));
+    ok(recentView.name === 'tiny.mp4', '最近处理恢复原视频信息', recentView.name);
+    await shot('08-recent-result');
+
+    // 返回预览：后台已把这一帧准备好
+    await ev(`document.querySelector('#backToFrameBtn').click()`);
+    await waitFrameSize(320, 180, 90000, 0);
+    ok(true, '最近处理返回预览 → 当前帧可对比');
+
+    // ---------- I. 一起做（放大 + 补帧） ----------
+    await selectCard('both');
+    s0 = await frameSeq();
+    await selectModel('#clarityModel', 'span-4x-nomos8k');
+    await waitFrameSize(640, 360, 120000, s0);
+    s0 = await frameSeq();
+    await selectModel('#interpModel', 'rife-4.26');
+    await waitFrameSize(640, 360, 120000, s0);
+    const bothCfg = await ev(`({
+      summary: document.querySelector('#outSummary').textContent,
+      cardNote: document.querySelector('#cardNote').textContent,
+      tipHidden: document.querySelector('#frameTip').hidden,
+      upHidden: document.querySelector('#upscaleRow').hidden,
+      ipHidden: document.querySelector('#interpRow').hidden,
+      outHidden: document.querySelector('#outScaleRow').hidden,
+      preset: document.querySelector('#presetSelect').value,
       disabled: document.querySelector('#startBtn').disabled,
     })`);
+    ok(/640×360/.test(bothCfg.summary) && /32 帧/.test(bothCfg.summary), '一起做摘要 640×360 / 32 帧', bothCfg.summary);
+    ok(/640×360/.test(bothCfg.cardNote) && /32 帧/.test(bothCfg.cardNote), '一起做卡片说明', bothCfg.cardNote);
+    ok(bothCfg.tipHidden && !bothCfg.upHidden && !bothCfg.ipHidden && !bothCfg.outHidden, '一起做显示放大与补帧两行、隐藏单帧说明', JSON.stringify(bothCfg));
+    ok(bothCfg.preset === 'custom', '改了模型后预设显示为自定义', bothCfg.preset);
+    ok(!bothCfg.disabled, '一起做可开始', JSON.stringify(bothCfg));
+
+    await ev(`document.querySelector('#startBtn').click()`);
+    await waitFor(VIEW_IS('proc'), 8000, 'proc view (both)');
+    await waitFor(VIEW_IS('result'), 240000, 'result view (both)');
+    await waitFor(READY_VIDEO, 20000, 'compare player (both)');
+    await sleep(300);
+    const bothSub = await ev(`document.querySelector('#resultSub').textContent`);
+    ok(fs.existsSync(OUT_ENHANCED) && /tiny_enhanced\.mp4/.test(bothSub) && /640×360/.test(bothSub) && /32 帧/.test(bothSub) && /显卡加速/.test(bothSub),
+      '一起做跑通', bothSub);
+    const probeBoth = probeOut(OUT_ENHANCED);
+    ok(/^640,360,32\/1,16$/.test(probeBoth), '一起做产物 640×360 · 32fps · 16 帧（8 源帧 ×2）', probeBoth);
+    await shot('09-result-both');
+
+    // ---------- J. 超采样：720p + 4× 模型 自动缩到 2×（输出 2560×1440） ----------
+    await dropFile(VIDEO720);
+    await waitFor(`document.querySelector('.screen.workspace.is-active') !== null && document.querySelector('#fileName').textContent === 'tiny720.mp4'`, 15000, 'open 720p video');
+    await waitFrameSize(2560, 1440, 180000, 0);
+    ok(true, '720p 首帧按推荐方案自动高清化（2560×1440）');
+
+    s0 = await frameSeq();
+    await selectCard('clarity');
+    await selectModel('#clarityModel', 'span-4x-nomos8k');
+    const ssChip = await waitFor(`(() => {
+      if (document.querySelector('#viewer').dataset.view !== 'frame') return false;
+      if (!document.querySelector('#frameBox').classList.contains('is-compare')) return false;
+      if (!document.querySelector('#frameLoading').classList.contains('is-hidden')) return false;
+      const chip = document.querySelector('#enhanceChip');
+      if (chip.classList.contains('is-busy')) return false;
+      const a = document.querySelector('#frameAfter');
+      const seq = Number((a.getAttribute('src') || '').split('v=')[1]) || 0;
+      if (seq <= ${s0} || !a.complete || a.naturalWidth !== 2560 || a.naturalHeight !== 1440) return false;
+      return /超采样到 2×/.test(chip.textContent) ? chip.textContent : false;
+    })()`, 240000, '720p supersample frame 2560x1440');
+    ok(/2560×1440 · 4× 超采样到 2×/.test(ssChip), '720p + 4× 单帧自动超采样到 2×（2560×1440）', ssChip);
+
+    const ss = await ev(`(() => {
+      const sel = document.querySelector('#outScaleSelect');
+      const a = document.querySelector('#frameAfter');
+      const b = document.querySelector('#frameBefore');
+      return {
+        outHidden: document.querySelector('#outScaleRow').hidden,
+        scale: sel.value,
+        opts: [...sel.options].map(o => o.value),
+        hint: document.querySelector('#outScaleHint').textContent,
+        summary: document.querySelector('#outSummary').textContent,
+        note: document.querySelector('#cardNote').textContent,
+        beforeW: b.naturalWidth, beforeH: b.naturalHeight,
+        afterW: a.naturalWidth, afterH: a.naturalHeight,
+        disabled: document.querySelector('#startBtn').disabled,
+      };
+    })()`);
     ok(!ss.outHidden && ss.scale === 'auto' && ss.opts.join(',') === 'auto,4,2,1', '4× 模型出现输出倍率选项', JSON.stringify(ss));
-    ok(/输出 2560×1440/.test(ss.hint) && /超采样/.test(ss.hint), '720p + 4× 自动超采样到 2×', JSON.stringify(ss));
-    ok(/2560×1440/.test(ss.clarity) && /超采样/.test(ss.clarity) && /4× 超采样到 2×/.test(ss.summary), '卡片与摘要显示超采样', JSON.stringify({ clarity: ss.clarity, summary: ss.summary }));
-    ok(!ss.disabled, '超采样方案可开始', JSON.stringify(ss));
-    await shot('11-supersample-auto');
+    ok(ss.beforeW === 1280 && ss.beforeH === 720 && ss.afterW === 2560 && ss.afterH === 1440, '720p 原片与单帧输出尺寸', `${ss.beforeW}x${ss.beforeH} -> ${ss.afterW}x${ss.afterH}`);
+    ok(/输出 2560×1440/.test(ss.hint) && /超采样/.test(ss.hint), '720p + 4× 自动超采样提示', ss.hint);
+    ok(/2560×1440/.test(ss.note) && /超采样/.test(ss.note), '卡片说明显示超采样', ss.note);
+    ok(/2560×1440/.test(ss.summary) && /4× 超采样到 2×/.test(ss.summary), '摘要显示 4× 超采样到 2×', ss.summary);
+    ok(!ss.disabled, '超采样方案可开始', JSON.stringify({ disabled: ss.disabled }));
+    await sleep(250);
+    await shot('10-supersample-frame');
 
     // 强制 4× 直出：5120×2880 超出编码上限，应拦住并提示
-    await ev(`(() => { const s = document.querySelector('#outScaleSelect'); s.value = '4'; s.dispatchEvent(new Event('change', { bubbles: true })); })()`);
-    await sleep(150);
-    const over = await ev(`({
-      hint: document.querySelector('#outScaleHint').textContent,
-      summary: document.querySelector('#outSummary').textContent,
-      disabled: document.querySelector('#startBtn').disabled,
-      previewDisabled: document.querySelector('#previewBtn').disabled,
-    })`);
-    ok(over.disabled && over.previewDisabled && /5120×2880/.test(over.hint) && /超出编码上限/.test(over.hint),
+    await selectOutScale('4');
+    const over = await waitFor(`(() => {
+      const fl = document.querySelector('#frameLoading');
+      if (fl.classList.contains('is-hidden')) return false;
+      if (!/超出编码上限/.test(fl.textContent)) return false;
+      return {
+        overlay: fl.textContent,
+        isError: fl.classList.contains('is-error'),
+        hint: document.querySelector('#outScaleHint').textContent,
+        disabled: document.querySelector('#startBtn').disabled,
+        compare: document.querySelector('#frameBox').classList.contains('is-compare'),
+      };
+    })()`, 10000, 'over-limit overlay');
+    ok(over.isError && /5120×2880/.test(over.hint) && /超出编码上限/.test(over.hint) && over.disabled,
       '4× 直出 5120×2880 被拦住并给出中文提示', JSON.stringify(over));
 
     // 手动选 2× 超采样（「先放大 4 倍再缩小 2 倍」）
-    await ev(`(() => { const s = document.querySelector('#outScaleSelect'); s.value = '2'; s.dispatchEvent(new Event('change', { bubbles: true })); })()`);
-    await sleep(150);
-    const forced = await ev(`({
-      hint: document.querySelector('#outScaleHint').textContent,
-      summary: document.querySelector('#outSummary').textContent,
-      disabled: document.querySelector('#startBtn').disabled,
-    })`);
-    ok(!forced.disabled && /2560×1440/.test(forced.hint) && /4× 超采样到 2×/.test(forced.summary), '手动选择 2× 超采样', JSON.stringify(forced));
+    await selectOutScale('2');
+    const forced = await (async () => {
+      await waitFrameSize(2560, 1440, 240000, 0);
+      return ev(`({
+        hint: document.querySelector('#outScaleHint').textContent,
+        summary: document.querySelector('#outSummary').textContent,
+        chip: document.querySelector('#enhanceChip').textContent,
+        disabled: document.querySelector('#startBtn').disabled,
+      })`);
+    })();
+    ok(!forced.disabled && /2560×1440/.test(forced.hint) && /4× 超采样到 2×/.test(forced.hint), '手动选择 2× 超采样提示', JSON.stringify(forced));
+    ok(/4× 超采样到 2×/.test(forced.summary) && /4× 超采样到 2×/.test(forced.chip), '手动选择 2× 超采样（摘要与标签）', JSON.stringify(forced));
     await ev(`document.querySelector('#startBtn').click()`);
-    await waitFor(`document.querySelector('.screen.processing.is-active') !== null`, 8000, 'processing 720p');
-    await waitFor(`document.querySelector('.screen.done.is-active') !== null`, 180000, 'done 720p');
-    await waitFor(READY_VIDEO, 15000, 'compare player 720p');
-    const done720 = await ev(`document.querySelector('#doneSub').textContent`);
-    ok(/tiny720_clear\.mp4/.test(done720) && /2560×1440/.test(done720), '超采样完成页 2560×1440', done720);
+    await waitFor(VIEW_IS('proc'), 8000, 'proc view 720p');
+    await waitFor(VIEW_IS('result'), 300000, 'result view 720p');
+    await waitFor(READY_VIDEO, 25000, 'compare player 720p');
+    await sleep(300);
+    const done720 = await ev(`document.querySelector('#resultSub').textContent`);
+    ok(/tiny720_clear\.mp4/.test(done720) && /2560×1440/.test(done720), '超采样结果信息 2560×1440', done720);
     ok(fs.existsSync(OUT_720), '超采样输出文件存在', OUT_720);
-    const probe720 = execFileSync(FFPROBE, ['-v', 'error', '-select_streams', 'v:0',
-      '-show_entries', 'stream=width,height,nb_frames', '-of', 'csv=p=0', OUT_720]).toString().trim();
-    ok(/^2560,1440,4$/.test(probe720), '超采样产物 2560×1440 · 4 帧（720p 4× 缩到 2×）', probe720);
-    await sleep(200);
-    await shot('12-supersample-done');
+    const probe720 = probeOut(OUT_720);
+    ok(/^2560,1440,8\/1,4$/.test(probe720), '超采样产物 2560×1440 · 8fps · 4 帧（720p 4× 缩到 2×）', probe720);
+    await shot('11-supersample-result');
+
+    // ---------- K. 非 16:9 画幅（4:3）：舞台与结果都不裁切 ----------
+    await dropFile(VIDEO43);
+    await waitFor(`document.querySelector('.screen.workspace.is-active') !== null && document.querySelector('#fileName').textContent === 'tiny43.mp4'`, 15000, 'open 4:3 video');
+    s0 = await frameSeq();
+    await selectCard('clarity');
+    await selectModel('#clarityModel', 'deh264');
+    await waitFrameSize(320, 240, 120000, s0);
+    const a43 = await ev(`(() => {
+      const box = document.querySelector('#frameBox');
+      const r = box.getBoundingClientRect();
+      const b = document.querySelector('#frameBefore');
+      const a = document.querySelector('#frameAfter');
+      return {
+        ratio: r.width / r.height,
+        beforeW: b.naturalWidth, beforeH: b.naturalHeight,
+        afterW: a.naturalWidth, afterH: a.naturalHeight,
+        chip: document.querySelector('#enhanceChip').textContent,
+      };
+    })()`);
+    ok(Math.abs(a43.ratio - 4 / 3) < 0.03, '4:3 单帧舞台按真实画幅显示', String(a43.ratio));
+    ok(a43.beforeW === 320 && a43.beforeH === 240 && a43.afterW === 320 && a43.afterH === 240, '4:3 单帧原片/处理后尺寸正确', JSON.stringify(a43));
+    ok(/^320×240 · .+ 秒$/.test(a43.chip), '4:3 单帧标签', a43.chip);
+    await sleep(250);
+    await shot('12-aspect43-frame');
+
+    await ev(`document.querySelector('#startBtn').click()`);
+    await waitFor(VIEW_IS('proc'), 8000, 'proc view 4:3');
+    await waitFor(VIEW_IS('result'), 120000, 'result view 4:3');
+    await waitFor(READY_VIDEO, 20000, 'compare player 4:3');
+    await sleep(300);
+    const r43 = await ev(`(() => {
+      const c = document.querySelector('#compare');
+      const r = c.getBoundingClientRect();
+      const v = document.querySelector('#cmpAfterVideo');
+      return {
+        ratio: r.width / r.height,
+        vw: v.videoWidth, vh: v.videoHeight,
+        sub: document.querySelector('#resultSub').textContent,
+      };
+    })()`);
+    ok(Math.abs(r43.ratio - 4 / 3) < 0.03, '4:3 结果舞台按真实画幅显示（不裁切）', String(r43.ratio));
+    ok(r43.vw === 320 && r43.vh === 240, '4:3 结果视频尺寸 320×240', `${r43.vw}x${r43.vh}`);
+    ok(/tiny43_clear\.mp4/.test(r43.sub) && /320×240/.test(r43.sub), '4:3 结果信息', r43.sub);
+    await shot('13-aspect43-result');
+    ok(fs.existsSync(OUT_43), '4:3 结果文件存在', OUT_43);
+    const probe43 = probeOut(OUT_43);
+    ok(/^320,240,8\/1,4$/.test(probe43), '4:3 产物 320×240 · 8fps · 4 帧', probe43);
+    ok(taskCount() > taskCountAfterClarity, '后续整段处理继续写入任务记录', `${taskCountAfterClarity} -> ${taskCount()}`);
 
     console.log('console:', consoleMsgs.slice(-10));
   } finally {

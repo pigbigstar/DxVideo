@@ -47,7 +47,8 @@
 ## P3 · 打磨（进行中）
 
 - [x] 前后对比滑块（完成页真实前后帧对比，拖动/键盘可调）
-- [x] v0.3：完成页升级为**整段视频对比**（两个 `<video>` 同步播放 + 时间轴 + 逐帧 + 空格播放；解码失败回退抽帧）；最近处理可点开对比；“先看 2 秒效果”预览（满意再处理整段）
+- [x] v0.3：完成页升级为**整段视频对比**（两个 `<video>` 同步播放 + 时间轴 + 逐帧 + 空格播放；解码失败回退抽帧）；最近处理可点开对比
+- [x] v0.5：**一页工作台**（空状态 + 工作台两屏；帧对比 / 处理中 / 结果在同一页切换）；**拖时间轴选帧 + 无损单帧滑块对比**（`enhance_frame`：原始分辨率 PNG、无滤镜、按真实画幅、适应 / 1:1；换模型/倍率自动重算）；移除“先看 2 秒效果”；`compare_images` 改无损 PNG 并按 fps 对齐
 - [x] 最近处理、打开文件夹：真实缩略图 + 打开所在文件夹
 - [x] 处理中显示当前进度的画面（约每秒抽帧刷新）
 - [~] 模型缺失提示已做（界面提示 + 禁用开始 + 模型文件夹入口）；“首次下载引导”随 P4 模型下载地址一起做
@@ -60,7 +61,8 @@
 - [x] 绿色版：`scripts/package.sh` → `dist/DxVideo-0.2.0-win-x64/`（274MB）与 zip（225.5MB），内置全部 9 个已验证模型 + ORT/DirectML + WebView2Loader + worker + CLI
 - [x] v0.3 绿色版：改名为 `DxVideo-0.3.0-win-x64/`，**内置 FFmpeg**（BtbN n8.1.4 GPLv3 构建，`ffmpeg/ffmpeg.exe` + `ffmpeg/ffprobe.exe` + `ffmpeg/COPYING.GPLv3.txt`），用户无需再安装 FFmpeg
 - [x] v0.4 绿色版：`DxVideo-0.4.0-win-x64/`，模型精简为 6 个全开源可商用模型（zip 体积明显减小）；新增 4×→2× 超采样，解决 720p×4 超出编码上限报错
-- [x] 绿色版验证：`DXVIDEO_E2E_BUNDLED=1` 模式 e2e 43/43 通过（空数据目录下从 exe 同目录找到模型/运行库/worker）
+- [x] v0.5 绿色版：`DxVideo-0.5.0-win-x64/`，一页工作台 + 单帧对比；绿色版布局 e2e 通过
+- [x] 绿色版验证：`DXVIDEO_E2E_BUNDLED=1` 模式 e2e 通过（空数据目录下从 exe 同目录找到模型/运行库/worker；v0.4 72/72，v0.5 135/135）
 - [ ] 安装包（MSI/NSIS）：GNU 工具链 + 无 MSVC，暂缓；首版以绿色版分发
 - [~] 干净环境验证：用空数据目录 + 绿色版模拟通过；尚未在另一台/重装系统上验证
 - [x] 体积核算：解压 274MB（其中模型 237.4MB、ORT+DirectML 39.6MB），zip 225.5MB；大头是 DRUNet fp32 130.6MB（fp16 转换失败）
@@ -74,3 +76,4 @@
 - [ ] 上传 GitHub 并打 Release（等用户提供仓库地址/代为执行）
 - [x] v0.4 模型清单最终确认并落地（6 个）：`nomosuni-2x`（CC BY 4.0）、`span-4x-nomos8k`（CC BY 4.0）、`modernspanimation-2x`（MIT）、`esrgan-x4plus-anime`（BSD-3）、`deh264`（CC BY 4.0）、`rife-4.26`（MIT，官方源）；移除 `realesrgan-x4plus`、`openproteus-2x`、`animejanai-v3-sharp-2x`、`drunet`、`rife-4.22-lite`
 - [x] v0.4 超采样：引擎 `out_scale` + Lanczos3 下采样 + 4096 上限守卫；界面「输出倍率」自动/直出/2× 超采样；CLI `--out-scale`
+- [x] v0.5 一页工作台与单帧对比：`enhance_frame` 常驻预览 worker + 无损 PNG 原片/结果 + 去滤镜 + 真实画幅 + 1:1 缩放；选帧自动重算；移除“先看 2 秒效果”

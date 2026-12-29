@@ -104,3 +104,17 @@ dist/DxVideo-0.2.0-win-x64/
 | e2e | 开发布局 **72/72**、绿色版 **72/72**（新增：输出倍率选项 auto,4,2,1、720p 自动超采样提示与摘要、4× 直出被拦、手动 2× 超采样、产物 2560×1440 · 4 帧；模型列表 6/2 项、原模型名断言、5 个放大模型逐个跑通） |
 | 绿色版 | `dist/DxVideo-0.4.0-win-x64/`（418MB，模型 52MB + 内置 FFmpeg 等）与 zip（**187.0MB**，v0.3 为 349.8MB）；绿色版不设 FFmpeg 环境变量仍显示 `ffmpeg version n8` |
 | 测试 | 工作区单测 64 通过 / 1 ignored（core 24、engine 27、inference 11、worker 2）；`cargo fmt`、clippy（workspace + desktop）零告警 |
+
+## 8. v0.5（一页工作台 / 单帧对比 / 去滤镜与真实画幅）· 2026-12-29
+
+| 项目 | 结果 |
+|---|---|
+| 一页工作台 | 界面收敛为「空状态 + 工作台」两屏；`#viewer[data-view]` 三视图：`frame`（帧对比 + 时间轴）/ `proc`（进度条 + 画面预览 + 暂停/取消）/ `result`（整段播放对比 + 结果条）；右侧方案栏（处理方式 / 放大模型 / 输出倍率 / 补帧方案 / 预设 / 摘要 / 开始处理整段）常驻同页；最近处理移到空状态 |
+| 原片“像加了滤镜”根因与修复 | ① `app.css` 对 `.compare-before` 与 `.compare-before-wrap` 写了 `filter: blur(1.5px) saturate(.78) contrast(.9) brightness(.96)`，已删除；② 旧 `compare_images` 把两侧缩到 ≤960 宽并存 JPEG base64，现改为无损 PNG 原尺寸 + 资源协议本地读取；③ 旧对比按“秒”各自抽帧未按 fps 对齐、舞台写死 16:9 + `object-fit: cover` 裁切，现按 `frame_index` 抽帧、舞台 `--ar` 跟随视频真实画幅、`object-fit: fill` 不裁切；新增「适应 / 1:1」缩放（1:1 = 1 输出像素对 1 屏幕像素，可滚动） |
+| 单帧管线 | 新增 `enhance_frame` 命令：`extract_frame_rgb`（ffmpeg rawvideo rgb24）→ 常驻预览 worker（按 模型/倍率/tile 复用，换模型先停旧 worker；整段开始前释放显存）→ 可选 `downscale_rgb` 超采样 → `write_png_from_rgb` 写 `preview/frame_<seq>_{before,after}.png`；同帧缓存复用解码；`seq` 单调递增破缓存；`upscaleModel: null`（补帧）只返回原片；输出倍率非法/超 4096 返回中文错误 |
+| 单帧交互 | 时间轴 `min=0 max=总帧数-1 step=1`：拖动时低清速览并收起对比，松手自动高清化当前帧；`‹ ›` 逐帧；换模型 / 输出倍率 / 处理方式自动重算（token 作废旧请求，高清化开始时作废在途低清速览）；滑块默认 50%，指针拖动 + 键盘 ←/→（4%，Shift 10%）/ Home / End；补帧只显示原片 + 一句说明 |
+| 整段链路 | 移除「先看 2 秒效果」：界面按钮、预览完成页、`StartRequest.preview/start_secs/duration_secs`、`start_run` 预览分支与 `preview/preview.mp4` 产物全部删除；整段处理开始即在同一页显示进度，完成切到结果视图；`compare_images` 改签名（`inFps/outFps`）返回两张 PNG 路径，WebView2 无法解码时按帧对齐抽帧回退；「返回预览」回到帧视图，结果视图里改过方案则返回时重算 |
+| 画幅/缩放验证 | 4:3 源（320×240）：单帧舞台与结果舞台宽高比均 ≈ 4/3（±0.03），原片/结果尺寸正确，输出 `320,240,8/1,4`；720p：单帧 4× 自动超采样 2560×1440（标签 `2560×1440 · 4× 超采样到 2×`），强制 4× 直出被拦并提示 `输出尺寸 5120×2880 超出编码上限 4096…`，整段输出 `2560,1440,8/1,4` |
+| e2e | 重写为 135 项断言：开发布局 **135/135**（约 50 秒）、绿色版 `DXVIDEO_E2E_BUNDLED=1` **135/135**；覆盖一页工作台与三视图、原片无滤镜/原始分辨率/非 base64、拖动选帧与自动重算、1:1 缩放、5 个放大模型逐帧跑通、整段补帧/放大/一起做、播放器同步/逐帧/播放/分界线、最近处理、720p 超采样、4:3 画幅 |
+| 测试 | 工作区单测 64 通过 / 1 ignored（core 24、engine 27、inference 11、worker 2）；`cargo fmt`、`cargo clippy --workspace --all-targets` 与 desktop clippy 零告警 |
+| 绿色版 | `dist/DxVideo-0.5.0-win-x64/`（419MB）与 zip（**187.1MB**）；`packaging/README.txt`、`README.md`、`docs/DESIGN.md`、`docs/DEV.md`、`docs/images/` 同步为 v0.5 |

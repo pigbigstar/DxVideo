@@ -1,6 +1,6 @@
 [package]
 name = "dxvideo-desktop"
-version = "0.4.0"
+version = "0.5.0"
 edition = "2021"
 description = "DxVideo — 本地视频高清放大 / 补帧"
 
@@ -22,6 +22,7 @@ rfd = "0.15"
 dxvideo-core = { path = "../../crates/core" }
 dxvideo-engine = { path = "../../crates/engine" }
 dxvideo-inference = { path = "../../crates/inference" }
+dxvideo-worker = { path = "../../crates/worker" }
 
 [profile.release]
 opt-level = 3

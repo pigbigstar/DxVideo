@@ -24,8 +24,6 @@
     <symbol id="i-check" viewBox="0 0 24 24"><path d="m5 12.5 4.5 4.5L19 7.5"/></symbol>
     <symbol id="i-chevron" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
     <symbol id="i-folder" viewBox="0 0 24 24"><path d="M3 7.5A2.5 2.5 0 0 1 5.5 5h3.2a2 2 0 0 1 1.6.8l.9 1.2h7.3A2.5 2.5 0 0 1 21 9.5v7A2.5 2.5 0 0 1 18.5 19h-13A2.5 2.5 0 0 1 3 16.5v-9Z"/></symbol>
-    <symbol id="i-again" viewBox="0 0 24 24"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/></symbol>
-    <symbol id="i-swap" viewBox="0 0 24 24"><path d="M8 3.5 4.5 7 8 10.5"/><path d="M4.5 7h15"/><path d="m16 13.5 3.5 3.5-3.5 3.5"/><path d="M19.5 17h-15"/></symbol>
     <symbol id="i-compare" viewBox="0 0 24 24"><path d="m9.5 7-5 5 5 5"/><path d="m14.5 7 5 5-5 5"/></symbol>
     <symbol id="i-zap" viewBox="0 0 24 24"><path d="M13 2 4 14h6l-1 8 9-12h-6l1-8Z"/></symbol>
   </svg>
@@ -42,7 +40,7 @@
 
     <main class="content">
 
-      <!-- A · 空状态 -->
+      <!-- A · 空状态：拖入视频 + 最近处理 -->
       <section class="screen empty" data-screen="empty" aria-label="选择视频">
         <button class="dropzone" id="dropzone" type="button">
           <span class="drop-icon"><svg class="icon" aria-hidden="true"><use href="#i-film"/></svg></span>
@@ -50,10 +48,15 @@
           <span class="drop-sub">或 <span class="drop-link">点击选择</span></span>
         </button>
         <p class="privacy"><svg class="icon" aria-hidden="true"><use href="#i-lock"/></svg>视频只在这台电脑上处理，不会上传 · 支持常见视频格式</p>
+
+        <div class="recent" id="recentSection" hidden>
+          <div class="recent-head"><span>最近处理</span></div>
+          <div class="recent-list" id="recentList"></div>
+        </div>
       </section>
 
-      <!-- B · 已载入 -->
-      <section class="screen loaded" data-screen="loaded" aria-label="选择怎么处理">
+      <!-- B · 工作台：一页完成 选帧对比 → 处理整段 → 结果对比 -->
+      <section class="screen workspace" data-screen="workspace" aria-label="视频处理工作台">
         <div class="file-head">
           <div class="file-thumb-wrap"><img class="file-thumb" id="fileThumb" alt=""></div>
           <div class="file-text">
@@ -65,207 +68,205 @@
           </button>
         </div>
 
-        <div class="loaded-main">
-          <div class="modes">
-            <div class="modes-head">
-              <span class="modes-title" id="modesLabel">选择怎么处理</span>
-              <span class="modes-rec"><svg class="icon" aria-hidden="true"><use href="#i-sparkle"/></svg><span id="recNote">按视频信息推荐「一起做」</span></span>
+        <div class="work-main">
+          <div class="work-left">
+
+            <div class="viewer" id="viewer" data-view="frame">
+
+              <!-- 帧视图：真实原片 / 单帧对比滑块 -->
+              <div class="viewer-pane" id="framePane">
+                <div class="frame-scroll" id="frameScroll">
+                  <div class="frame-box" id="frameBox" role="slider" tabindex="0"
+                       aria-label="原片与处理后对比" aria-valuemin="0" aria-valuemax="100" aria-valuenow="50">
+                    <img class="frame-img frame-after" id="frameAfter" alt="处理后" hidden>
+                    <img class="frame-img frame-before" id="frameBefore" alt="原片">
+                    <span class="compare-divider" id="frameDivider" aria-hidden="true" hidden></span>
+                    <span class="compare-handle" id="frameHandle" aria-hidden="true" hidden><svg class="icon"><use href="#i-compare"/></svg></span>
+                    <span class="compare-tag left" id="frameTagBefore">原片</span>
+                    <span class="compare-tag right" id="frameTagAfter" hidden>处理后</span>
+                    <div class="stage-loading" id="frameLoading">正在读取画面…</div>
+                  </div>
+                </div>
+                <div class="frame-meta">
+                  <span class="frame-chip" id="frameBadge">第 1 帧 · 00:00.0</span>
+                  <span class="frame-chip frame-chip-ghost" id="enhanceChip" hidden></span>
+                  <span class="zoom-group" role="group" aria-label="缩放查看">
+                    <button class="zoom-btn is-on" id="zoomFitBtn" type="button">适应</button>
+                    <button class="zoom-btn" id="zoom1Btn" type="button" title="按真实像素 1:1 查看">1:1</button>
+                  </span>
+                </div>
+              </div>
+
+              <!-- 处理中视图：画面预览 -->
+              <div class="viewer-pane" id="procPane" hidden>
+                <div class="frame-scroll">
+                  <div class="frame-box proc-box" id="procBox">
+                    <img class="frame-img" id="previewImg" alt="正在处理的画面">
+                    <span class="compare-tag left">画面预览</span>
+                  </div>
+                </div>
+              </div>
+
+              <!-- 结果视图：整段视频对比播放器 -->
+              <div class="viewer-pane" id="resultPane" hidden>
+                <div class="frame-scroll">
+                  <div class="frame-box compare" id="compare" role="slider" tabindex="0" aria-label="原片与处理后对比"
+                       aria-valuemin="0" aria-valuemax="100" aria-valuenow="50">
+                    <div class="compare-after-wrap">
+                      <video class="compare-video" id="cmpAfterVideo" playsinline muted preload="auto"></video>
+                      <img id="compareAfter" alt="处理后">
+                    </div>
+                    <div class="compare-before-wrap">
+                      <video class="compare-video" id="cmpBeforeVideo" playsinline muted preload="auto"></video>
+                      <img class="compare-before" id="compareBefore" alt="原片">
+                    </div>
+                    <div class="compare-loading" id="compareLoading">正在生成对比画面…</div>
+                    <span class="compare-divider" aria-hidden="true"></span>
+                    <span class="compare-tag left" id="tagBefore">原片</span>
+                    <span class="compare-tag right" id="tagAfter">处理后</span>
+                    <span class="compare-handle" aria-hidden="true"><svg class="icon"><use href="#i-compare"/></svg></span>
+                  </div>
+                </div>
+              </div>
             </div>
-            <div class="cards" role="radiogroup" aria-labelledby="modesLabel">
-              <button class="card" type="button" role="radio" aria-checked="false" data-card="clarity">
-                <span class="badge" hidden><svg class="icon" aria-hidden="true"><use href="#i-sparkle"/></svg>推荐</span>
-                <span class="card-icon"><svg class="icon" aria-hidden="true"><use href="#i-clarity"/></svg></span>
-                <span class="card-body">
+
+            <!-- 帧视图：时间轴 -->
+            <div class="tool-row" id="timeline">
+              <button class="tool-btn" id="scrubPrevBtn" type="button" title="上一帧" aria-label="上一帧">‹</button>
+              <input class="tool-seek" id="scrubSeek" type="range" min="0" max="7" step="1" value="0" aria-label="选择要对比的帧">
+              <button class="tool-btn" id="scrubNextBtn" type="button" title="下一帧" aria-label="下一帧">›</button>
+              <span class="tool-time" id="scrubTime">00:00.0 / 00:00.0</span>
+            </div>
+
+            <!-- 结果视图：播放条 -->
+            <div class="tool-row cmp-bar" id="cmpBar" hidden>
+              <button class="cmp-btn" id="cmpPrevBtn" type="button" title="上一帧" aria-label="上一帧">‹</button>
+              <button class="cmp-btn cmp-play" id="cmpPlayBtn" type="button" title="播放" aria-label="播放">
+                <svg class="icon" aria-hidden="true"><use href="#i-play"/></svg>
+              </button>
+              <button class="cmp-btn" id="cmpNextBtn" type="button" title="下一帧" aria-label="下一帧">›</button>
+              <input class="tool-seek" id="cmpSeek" type="range" min="0" max="1000" step="1" value="0" aria-label="视频时间轴">
+              <span class="tool-time" id="cmpTime">00:00 / 00:00</span>
+            </div>
+
+            <!-- 结果视图：完成信息与操作 -->
+            <div class="result-bar" id="resultBar" hidden>
+              <span class="result-check"><svg class="icon" aria-hidden="true"><use href="#i-check"/></svg></span>
+              <span class="result-sub" id="resultSub">—</span>
+              <span class="result-actions">
+                <button class="btn btn-primary btn-sm" id="openFolderBtn" type="button">打开所在文件夹</button>
+                <button class="btn btn-secondary btn-sm" id="backToFrameBtn" type="button">返回预览</button>
+              </span>
+            </div>
+
+            <!-- 处理中：进度与暂停/取消 -->
+            <div class="proc-bar" id="procBar" hidden>
+              <div class="proc-head">
+                <span class="proc-status">
+                  <span class="pulse-dot" aria-hidden="true"></span>
+                  <span id="procStage" aria-live="polite">正在准备…</span>
+                </span>
+                <span class="proc-eta" id="procEta">—</span>
+                <span class="proc-pct" id="procPct">0%</span>
+              </div>
+              <div class="progress-track" id="progressTrack" role="progressbar" aria-label="处理进度" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
+                <div class="progress-fill" id="progressFill"></div>
+              </div>
+              <div class="proc-actions">
+                <button class="btn btn-secondary pause-btn" id="pauseBtn" type="button" data-mode="pause">
+                  <svg class="icon" aria-hidden="true"><use href="#i-pause"/></svg><span>暂停</span>
+                </button>
+                <button class="btn-cancel" id="cancelBtn" type="button">取消</button>
+              </div>
+            </div>
+          </div>
+
+          <!-- 右侧：方案栏 -->
+          <aside class="panel" id="panel" aria-label="处理方案">
+            <div class="modes">
+              <div class="modes-head">
+                <span class="modes-title" id="modesLabel">处理方式</span>
+                <span class="modes-rec"><svg class="icon" aria-hidden="true"><use href="#i-sparkle"/></svg><span id="recNote">按视频信息推荐</span></span>
+              </div>
+              <div class="cards" role="radiogroup" aria-labelledby="modesLabel">
+                <button class="card" type="button" role="radio" aria-checked="false" data-card="clarity" title="画面更大，细节更清楚">
+                  <span class="card-icon"><svg class="icon" aria-hidden="true"><use href="#i-clarity"/></svg></span>
                   <span class="card-title">高清放大</span>
-                  <span class="card-desc">画面更大，细节更清楚</span>
-                  <span class="card-result" id="resultClarity">—</span>
-                </span>
-              </button>
-              <button class="card" type="button" role="radio" aria-checked="false" data-card="smoothness">
-                <span class="badge" hidden><svg class="icon" aria-hidden="true"><use href="#i-sparkle"/></svg>推荐</span>
-                <span class="card-icon"><svg class="icon" aria-hidden="true"><use href="#i-smooth"/></svg></span>
-                <span class="card-body">
+                  <span class="badge" hidden>推荐</span>
+                </button>
+                <button class="card" type="button" role="radio" aria-checked="false" data-card="smoothness" title="帧率翻倍，动作更顺滑">
+                  <span class="card-icon"><svg class="icon" aria-hidden="true"><use href="#i-smooth"/></svg></span>
                   <span class="card-title">补帧</span>
-                  <span class="card-desc">帧率翻倍，动作更顺滑</span>
-                  <span class="card-result" id="resultSmooth">—</span>
-                </span>
-              </button>
-              <button class="card" type="button" role="radio" aria-checked="true" data-card="both">
-                <span class="badge" hidden><svg class="icon" aria-hidden="true"><use href="#i-sparkle"/></svg>推荐</span>
-                <span class="card-icon"><svg class="icon" aria-hidden="true"><use href="#i-both"/></svg></span>
-                <span class="card-body">
+                  <span class="badge" hidden>推荐</span>
+                </button>
+                <button class="card" type="button" role="radio" aria-checked="true" data-card="both" title="放大画面，同时补帧；慢一些">
+                  <span class="card-icon"><svg class="icon" aria-hidden="true"><use href="#i-both"/></svg></span>
                   <span class="card-title">一起做</span>
-                  <span class="card-desc">放大画面，同时补帧；慢一些</span>
-                  <span class="card-result" id="resultBoth">—</span>
-                </span>
-              </button>
-            </div>
-          </div>
-
-          <div class="config" role="group" aria-label="处理选项">
-            <div class="config-row" id="upscaleRow">
-              <label class="config-label" for="clarityModel">放大模型</label>
-              <div class="select-wrap config-select">
-                <select id="clarityModel"></select>
-                <svg class="icon chevron" aria-hidden="true"><use href="#i-chevron"/></svg>
+                  <span class="badge" hidden>推荐</span>
+                </button>
               </div>
-              <span class="config-hint" id="upscaleHint"></span>
+              <div class="card-note" id="cardNote">—</div>
             </div>
 
-            <div class="config-row" id="outScaleRow" hidden>
-              <label class="config-label" for="outScaleSelect">输出倍率</label>
-              <div class="select-wrap config-select">
-                <select id="outScaleSelect"></select>
-                <svg class="icon chevron" aria-hidden="true"><use href="#i-chevron"/></svg>
+            <div class="config" role="group" aria-label="处理选项">
+              <div class="config-row" id="upscaleRow">
+                <label class="config-label" for="clarityModel">放大模型</label>
+                <div class="select-wrap config-select">
+                  <select id="clarityModel"></select>
+                  <svg class="icon chevron" aria-hidden="true"><use href="#i-chevron"/></svg>
+                </div>
+                <span class="config-hint" id="upscaleHint"></span>
               </div>
-              <span class="config-hint" id="outScaleHint"></span>
-            </div>
 
-            <div class="config-row" id="interpRow">
-              <label class="config-label" for="interpModel">补帧方案</label>
-              <div class="select-wrap config-select">
-                <select id="interpModel"></select>
-                <svg class="icon chevron" aria-hidden="true"><use href="#i-chevron"/></svg>
+              <div class="config-row" id="outScaleRow" hidden>
+                <label class="config-label" for="outScaleSelect">输出倍率</label>
+                <div class="select-wrap config-select">
+                  <select id="outScaleSelect"></select>
+                  <svg class="icon chevron" aria-hidden="true"><use href="#i-chevron"/></svg>
+                </div>
+                <span class="config-hint" id="outScaleHint"></span>
               </div>
-              <span class="config-hint" id="interpHint"></span>
-            </div>
 
-            <div class="config-row" id="presetRow">
-              <label class="config-label" for="presetSelect">预设</label>
-              <div class="select-wrap config-select">
-                <select id="presetSelect"></select>
-                <svg class="icon chevron" aria-hidden="true"><use href="#i-chevron"/></svg>
+              <div class="config-row" id="interpRow">
+                <label class="config-label" for="interpModel">补帧方案</label>
+                <div class="select-wrap config-select">
+                  <select id="interpModel"></select>
+                  <svg class="icon chevron" aria-hidden="true"><use href="#i-chevron"/></svg>
+                </div>
+                <span class="config-hint" id="interpHint"></span>
               </div>
-              <span class="config-hint"></span>
-              <div class="config-actions">
-                <button class="btn btn-secondary btn-sm" id="savePresetBtn" type="button" title="把当前这一整套选择存成预设，下次点一下就用">另存为…</button>
-                <button class="btn btn-ghost btn-sm btn-danger-text" id="deletePresetBtn" type="button" hidden>删除</button>
+
+              <div class="config-row" id="presetRow">
+                <label class="config-label" for="presetSelect">预设</label>
+                <div class="select-wrap config-select">
+                  <select id="presetSelect"></select>
+                  <svg class="icon chevron" aria-hidden="true"><use href="#i-chevron"/></svg>
+                </div>
+                <span class="config-hint"></span>
+                <div class="config-actions">
+                  <button class="btn btn-secondary btn-sm" id="savePresetBtn" type="button" title="把当前这一整套选择存成预设，下次点一下就用">另存为…</button>
+                  <button class="btn btn-ghost btn-sm btn-danger-text" id="deletePresetBtn" type="button" hidden>删除</button>
+                </div>
               </div>
-            </div>
 
-            <div class="config-row config-save" id="presetSaveRow" hidden>
-              <label class="config-label" for="presetNameInput">名称</label>
-              <input class="input" id="presetNameInput" type="text" maxlength="12" placeholder="给预设起个名字" aria-label="预设名称">
-              <span class="config-hint"></span>
-              <div class="config-actions">
-                <button class="btn btn-primary btn-sm" id="presetSaveConfirm" type="button">保存</button>
-                <button class="btn btn-ghost btn-sm" id="presetSaveCancel" type="button">取消</button>
+              <div class="config-row config-save" id="presetSaveRow" hidden>
+                <label class="config-label" for="presetNameInput">名称</label>
+                <input class="input" id="presetNameInput" type="text" maxlength="12" placeholder="给预设起个名字" aria-label="预设名称">
+                <span class="config-hint"></span>
+                <div class="config-actions">
+                  <button class="btn btn-primary btn-sm" id="presetSaveConfirm" type="button">保存</button>
+                  <button class="btn btn-ghost btn-sm" id="presetSaveCancel" type="button">取消</button>
+                </div>
               </div>
+
+              <p class="config-tip" id="frameTip" hidden>单帧对比只展示放大效果；补帧改善的是运动流畅度，整段处理后在结果里播放对比。</p>
             </div>
-          </div>
 
-          <div class="start-wrap">
-            <div class="start-row">
-              <button class="btn btn-secondary btn-preview" id="previewBtn" type="button" title="用当前模型先处理前 2 秒，满意了再处理整段">先看 2 秒效果</button>
-              <button class="btn btn-primary btn-start" id="startBtn" type="button">开始</button>
+            <div class="start-wrap">
+              <span class="out-summary" id="outSummary">—</span>
+              <button class="btn btn-primary btn-start" id="startBtn" type="button">开始处理整段</button>
             </div>
-            <span class="out-summary" id="outSummary">—</span>
-          </div>
-        </div>
-      </section>
-
-      <!-- C · 处理中 -->
-      <section class="screen processing" data-screen="processing" aria-label="正在处理">
-        <div class="proc-head">
-          <span class="proc-status">
-            <span class="pulse-dot" aria-hidden="true"></span>
-            <span id="procStage" aria-live="polite">正在准备…</span>
-          </span>
-          <button class="btn-cancel" id="cancelBtn" type="button">取消</button>
-        </div>
-
-        <div class="preview">
-          <img id="previewImg" alt="正在处理的画面">
-          <span class="preview-chip">画面预览</span>
-          <div class="paused-overlay" aria-hidden="true">
-            <span class="paused-badge"><svg class="icon"><use href="#i-pause"/></svg></span>
-          </div>
-        </div>
-
-        <div class="progress-zone">
-          <div class="progress-track" id="progressTrack" role="progressbar" aria-label="处理进度" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
-            <div class="progress-fill" id="progressFill"></div>
-          </div>
-          <div class="progress-info">
-            <span id="procEta">正在读取视频信息…</span>
-            <span class="progress-pct" id="procPct">0%</span>
-          </div>
-        </div>
-
-        <div class="proc-actions">
-          <button class="btn btn-secondary pause-btn" id="pauseBtn" type="button" data-mode="pause">
-            <svg class="icon" aria-hidden="true"><use href="#i-pause"/></svg><span>暂停</span>
-          </button>
-        </div>
-      </section>
-
-      <!-- D · 完成 -->
-      <section class="screen done" data-screen="done" aria-label="处理完成">
-        <div class="done-head">
-          <span class="done-check"><svg class="icon" aria-hidden="true"><use href="#i-check"/></svg></span>
-          <div class="done-titles">
-            <h1 class="done-title" id="doneTitle">处理好了</h1>
-            <div class="done-sub" id="doneSub">—</div>
-          </div>
-          <button class="btn-change" id="doneChangeFileBtn" type="button">
-            <svg class="icon" aria-hidden="true"><use href="#i-arrow-left"/></svg>换一个
-          </button>
-        </div>
-
-        <div class="compare" id="compare" role="slider" tabindex="0" aria-label="原片与处理后对比"
-             aria-valuemin="0" aria-valuemax="100" aria-valuenow="50">
-          <div class="compare-after-wrap">
-            <video class="compare-video" id="cmpAfterVideo" playsinline muted preload="auto"></video>
-            <img id="compareAfter" alt="处理后">
-          </div>
-          <div class="compare-before-wrap">
-            <video class="compare-video" id="cmpBeforeVideo" playsinline muted preload="auto"></video>
-            <img class="compare-before" id="compareBefore" alt="原片">
-          </div>
-          <div class="compare-loading" id="compareLoading">正在生成对比画面…</div>
-          <span class="compare-divider" aria-hidden="true"></span>
-          <span class="compare-tag left" id="tagBefore">原片</span>
-          <span class="compare-tag right" id="tagAfter">处理后</span>
-          <span class="compare-handle" aria-hidden="true"><svg class="icon"><use href="#i-compare"/></svg></span>
-        </div>
-
-        <div class="cmp-bar" id="cmpBar" hidden>
-          <button class="cmp-btn" id="cmpPrevBtn" type="button" title="上一帧" aria-label="上一帧">‹</button>
-          <button class="cmp-btn cmp-play" id="cmpPlayBtn" type="button" title="播放" aria-label="播放">
-            <svg class="icon" aria-hidden="true"><use href="#i-play"/></svg>
-          </button>
-          <button class="cmp-btn" id="cmpNextBtn" type="button" title="下一帧" aria-label="下一帧">›</button>
-          <input class="cmp-seek" id="cmpSeek" type="range" min="0" max="1000" step="1" value="0" aria-label="视频时间轴">
-          <span class="cmp-time" id="cmpTime">00:00 / 00:00</span>
-        </div>
-
-        <div class="done-preview-actions" id="previewActions" hidden>
-          <button class="btn btn-primary btn-compact" id="previewAcceptBtn" type="button">
-            <svg class="icon" aria-hidden="true"><use href="#i-sparkle"/></svg>满意，处理整段视频
-          </button>
-          <button class="btn btn-secondary" id="previewBackBtn" type="button">
-            <svg class="icon" aria-hidden="true"><use href="#i-arrow-left"/></svg>返回调整
-          </button>
-        </div>
-
-        <div class="done-actions" id="doneActions">
-          <button class="btn btn-primary btn-compact" id="openFolderBtn" type="button">
-            <svg class="icon" aria-hidden="true"><use href="#i-folder"/></svg>打开所在文件夹
-          </button>
-          <button class="btn btn-secondary" id="againBtn" type="button">
-            <svg class="icon" aria-hidden="true"><use href="#i-again"/></svg>再做一次
-          </button>
-          <button class="btn btn-secondary" id="switchPlanBtn" type="button">
-            <svg class="icon" aria-hidden="true"><use href="#i-swap"/></svg>换个方案
-          </button>
-          <button class="btn btn-secondary" id="recentBackBtn" type="button" hidden>
-            <svg class="icon" aria-hidden="true"><use href="#i-arrow-left"/></svg>返回
-          </button>
-        </div>
-
-        <div class="recent" id="recentSection" hidden>
-          <div class="recent-head"><span>最近处理</span></div>
-          <div class="recent-list" id="recentList"></div>
+          </aside>
         </div>
       </section>
 
@@ -290,7 +291,7 @@
       </header>
 
       <div class="sheet-body">
-        <p class="sheet-note">放大模型、补帧方案和预设在载入视频后的页面里选择。</p>
+        <p class="sheet-note">处理方式、放大模型、补帧方案和预设在右侧方案栏里选择。</p>
 
         <div class="field-grid">
           <div class="field">

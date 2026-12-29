@@ -1,9 +1,11 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+use std::io::Write as _;
 use std::path::{Path, PathBuf};
-use std::process::Command;
+use std::process::{Command, Stdio};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Mutex;
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use base64::Engine as _;
 use serde::{Deserialize, Serialize};
@@ -15,11 +17,12 @@ use dxvideo_core::{
     TaskStore,
 };
 use dxvideo_engine::{
-    encoder_display_zh, probe, resolve_output_path, resolve_video_encoder, run_pipeline, Control,
-    EngineError, InterpModelConfig, PipelineJob, Progress, RunPaths, RunSummary,
-    UpscaleModelConfig,
+    downscale_rgb, encoder_display_zh, probe, resolve_output_path, resolve_video_encoder,
+    run_pipeline, Control, EngineError, InterpModelConfig, PipelineJob, Progress, RunPaths,
+    RunSummary, UpscaleModelConfig, MAX_OUTPUT_EDGE,
 };
 use dxvideo_inference::{ensure_model, model_status, ModelFileState};
+use dxvideo_worker::{InitRequest, UpscaleInit, WorkerClient, WorkerConfig};
 
 /* ============================================================
 状态
@@ -29,12 +32,33 @@ struct RunHandle {
     control: Control,
 }
 
+/// 单帧预览用的常驻推理 worker（按模型配置复用；整段处理开始前会主动释放显存）。
+struct PreviewWorker {
+    key: String,
+    client: WorkerClient,
+}
+
+/// 最近一次抽出的原片帧（同一帧换模型/改输出倍率时不必重新解码）。
+struct PreviewCache {
+    input: String,
+    time_bits: u64,
+    rgb: Vec<u8>,
+}
+
+#[derive(Default)]
+struct PreviewState {
+    worker: Option<PreviewWorker>,
+    cache: Option<PreviewCache>,
+    seq: u64,
+}
+
 struct AppState {
     catalog: Catalog,
     settings: Mutex<Settings>,
     presets: Mutex<PresetStore>,
     tasks: Mutex<TaskStore>,
     running: Mutex<Option<RunHandle>>,
+    preview: Mutex<PreviewState>,
 }
 
 impl AppState {
@@ -51,9 +75,33 @@ impl AppState {
             presets: Mutex::new(presets),
             tasks: Mutex::new(tasks),
             running: Mutex::new(None),
+            preview: Mutex::new(PreviewState::default()),
         })
     }
 }
+
+/// 单帧预览任务的运行环境（从 Ctx 摘出来的路径，便于移进阻塞线程）。
+#[derive(Clone)]
+struct PreviewCtx {
+    ffmpeg: PathBuf,
+    ffprobe: PathBuf,
+    runtime_dll: PathBuf,
+    worker_exe: PathBuf,
+    device_id: i32,
+}
+
+/// 单帧预览要用的放大模型。
+#[derive(Clone)]
+struct FrameModel {
+    id: String,
+    path: String,
+    scale: usize,
+    tile: u32,
+    tile_pad: u32,
+}
+
+/// compare_images 临时文件序号（避免同毫秒覆盖）。
+static CMP_SEQ: AtomicU64 = AtomicU64::new(1);
 
 /// 每次请求按当前设置解析运行环境（路径），开发时可用环境变量覆盖。
 struct Ctx {
@@ -315,8 +363,39 @@ struct VideoView {
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 struct CompareView {
-    before: String,
-    after: String,
+    before_path: String,
+    after_path: String,
+}
+
+/// 单帧预览请求：`upscale_model` 为 None 表示只取原片（补帧方案没有单帧增强）。
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct EnhanceFrameRequest {
+    input: String,
+    time: f64,
+    #[serde(default)]
+    upscale_model: Option<String>,
+    #[serde(default)]
+    out_scale: Option<u32>,
+}
+
+/// 单帧预览结果：原片 PNG、可选的高清化 PNG（都写到数据目录 preview/，通过资源协议显示）。
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct FrameView {
+    before_path: String,
+    after_path: Option<String>,
+    in_width: u32,
+    in_height: u32,
+    out_width: u32,
+    out_height: u32,
+    frame_index: u64,
+    time: f64,
+    model: Option<String>,
+    model_scale: u32,
+    out_scale: u32,
+    elapsed_ms: u64,
+    seq: u64,
 }
 
 #[derive(Deserialize)]
@@ -336,15 +415,6 @@ struct StartRequest {
     output_dir: Option<String>,
     #[serde(default)]
     preset_id: Option<String>,
-    /// true = 只处理一小段用于“先看效果”，不保存到最近处理。
-    #[serde(default)]
-    preview: bool,
-    /// 预览起点（秒），默认 0。
-    #[serde(default)]
-    start_secs: Option<f64>,
-    /// 预览时长（秒），默认 2。
-    #[serde(default)]
-    duration_secs: Option<f64>,
     /// 超采样输出倍率：最终输出相对输入的倍率（如 4× 模型传 2 = 先 4× 再缩到 2×）；
     /// None = 与模型倍率相同。必须能整除模型倍率。
     #[serde(default)]
@@ -367,7 +437,6 @@ struct StartResponse {
     task_id: String,
     output_path: String,
     output_name: String,
-    preview: bool,
 }
 
 #[derive(Serialize, Clone)]
@@ -609,6 +678,177 @@ fn extract_frame_data_url(
     ))
 }
 
+/// 用 ffmpeg 抽出指定时间的一帧原始 RGB24 像素（不经 JPEG，供单帧推理使用）。
+fn extract_frame_rgb(
+    ffmpeg: &Path,
+    input: &str,
+    time_secs: f64,
+    width: usize,
+    height: usize,
+) -> Result<Vec<u8>, String> {
+    let mut cmd = Command::new(ffmpeg);
+    cmd.args(["-hide_banner", "-loglevel", "error", "-nostdin"]);
+    if time_secs > 0.0 {
+        cmd.arg("-ss").arg(format!("{time_secs:.6}"));
+    }
+    cmd.arg("-i")
+        .arg(input)
+        .args([
+            "-map",
+            "0:v:0",
+            "-an",
+            "-sn",
+            "-dn",
+            "-frames:v",
+            "1",
+            "-f",
+            "rawvideo",
+            "-pix_fmt",
+            "rgb24",
+            "pipe:1",
+        ])
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    hide_console(&mut cmd);
+    let out = cmd
+        .output()
+        .map_err(|e| format!("无法调用 ffmpeg 读取画面：{e}"))?;
+    if !out.status.success() || out.stdout.is_empty() {
+        return Err(format!(
+            "读取画面失败：{}",
+            String::from_utf8_lossy(&out.stderr).trim()
+        ));
+    }
+    let expect = width
+        .checked_mul(height)
+        .and_then(|n| n.checked_mul(3))
+        .ok_or_else(|| "画面尺寸过大。".to_string())?;
+    if out.stdout.len() != expect {
+        return Err(format!(
+            "读取画面尺寸异常：期望 {width}×{height}（{expect} 字节），实际 {} 字节",
+            out.stdout.len()
+        ));
+    }
+    Ok(out.stdout)
+}
+
+/// 把 RGB24 像素无损写成 PNG（jpg 会再压一次，对比就不真实了）。
+fn write_png_from_rgb(
+    ffmpeg: &Path,
+    rgb: &[u8],
+    width: usize,
+    height: usize,
+    out: &Path,
+) -> Result<(), String> {
+    let mut cmd = Command::new(ffmpeg);
+    cmd.args([
+        "-hide_banner",
+        "-loglevel",
+        "error",
+        "-nostdin",
+        "-y",
+        "-f",
+        "rawvideo",
+        "-pix_fmt",
+        "rgb24",
+        "-s",
+    ])
+    .arg(format!("{width}x{height}"))
+    .args([
+        "-i",
+        "pipe:0",
+        "-frames:v",
+        "1",
+        "-c:v",
+        "png",
+        "-compression_level",
+        "3",
+        "-update",
+        "1",
+    ])
+    .arg(out)
+    .stdin(Stdio::piped())
+    .stdout(Stdio::null())
+    .stderr(Stdio::piped());
+    hide_console(&mut cmd);
+    let mut child = cmd
+        .spawn()
+        .map_err(|e| format!("无法调用 ffmpeg 写出画面：{e}"))?;
+    if let Some(mut stdin) = child.stdin.take() {
+        if let Err(e) = stdin.write_all(rgb) {
+            let _ = child.kill();
+            return Err(format!("写出画面失败：{e}"));
+        }
+    }
+    let out = child
+        .wait_with_output()
+        .map_err(|e| format!("写出画面失败：{e}"))?;
+    if !out.status.success() {
+        return Err(format!(
+            "写出画面失败：{}",
+            String::from_utf8_lossy(&out.stderr).trim()
+        ));
+    }
+    Ok(())
+}
+
+/// 把视频指定时间的一帧直接写成 PNG 文件（整个视频对比的回退模式使用）。
+fn extract_frame_png_file(
+    ffmpeg: &Path,
+    input: &str,
+    time_secs: f64,
+    out: &Path,
+) -> Result<(), String> {
+    let mut cmd = Command::new(ffmpeg);
+    cmd.args(["-hide_banner", "-loglevel", "error", "-nostdin", "-y"]);
+    if time_secs > 0.0 {
+        cmd.arg("-ss").arg(format!("{time_secs:.6}"));
+    }
+    cmd.arg("-i")
+        .arg(input)
+        .args([
+            "-map",
+            "0:v:0",
+            "-frames:v",
+            "1",
+            "-c:v",
+            "png",
+            "-compression_level",
+            "3",
+            "-update",
+            "1",
+        ])
+        .arg(out)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::piped());
+    hide_console(&mut cmd);
+    let o = cmd
+        .output()
+        .map_err(|e| format!("无法调用 ffmpeg 读取画面：{e}"))?;
+    if !o.status.success() || !out.is_file() {
+        return Err(format!(
+            "读取画面失败：{}",
+            String::from_utf8_lossy(&o.stderr).trim()
+        ));
+    }
+    Ok(())
+}
+
+/// 清掉 preview 目录下某个前缀的旧 PNG（只保留本次生成的）。
+fn clear_preview_pngs(dir: &Path, prefix: &str) {
+    if let Ok(rd) = std::fs::read_dir(dir) {
+        for entry in rd.flatten() {
+            let name = entry.file_name();
+            let Some(name) = name.to_str() else { continue };
+            if name.starts_with(prefix) && name.ends_with(".png") {
+                let _ = std::fs::remove_file(entry.path());
+            }
+        }
+    }
+}
+
 /// 取出最近完成的 3 条任务（拷出来，避免后面做 ffmpeg 时还拿着锁）。
 fn recent_done_tasks(tasks: &TaskStore) -> Vec<dxvideo_core::Task> {
     tasks
@@ -794,21 +1034,66 @@ async fn probe_video(
 
 #[tauri::command]
 async fn compare_images(
+    app: AppHandle,
     input: String,
     output: String,
     time: f64,
+    in_fps: Option<f64>,
+    out_fps: Option<f64>,
     state: State<'_, AppState>,
 ) -> Result<CompareView, String> {
     let settings = state.settings.lock().unwrap().clone();
     let ctx = Ctx::resolve(&settings);
+    let pctx = PreviewCtx {
+        ffmpeg: ctx.ffmpeg.clone(),
+        ffprobe: ctx.ffprobe.clone(),
+        runtime_dll: ctx.runtime_dll.clone(),
+        worker_exe: ctx.worker_exe.clone(),
+        device_id: ctx.device_id,
+    };
+    tauri::async_runtime::spawn_blocking(move || {
+        compare_images_blocking(&app, &pctx, &input, &output, time, in_fps, out_fps)
+    })
+    .await
+    .map_err(|e| format!("读取对比画面失败：{e}"))?
+}
+
+/// 整段视频对比的回退模式（界面放不了视频时用）：两侧都出无损 PNG，并按帧号对齐，
+/// 避免补帧后“同一时刻”取到的其实是插值帧。
+fn compare_images_blocking(
+    app: &AppHandle,
+    ctx: &PreviewCtx,
+    input: &str,
+    output: &str,
+    time: f64,
+    in_fps: Option<f64>,
+    out_fps: Option<f64>,
+) -> Result<CompareView, String> {
     let t = if time.is_finite() && time > 0.0 {
         time
     } else {
         0.0
     };
-    let before = extract_frame_data_url(&ctx.ffmpeg, &input, t, 960)?;
-    let after = extract_frame_data_url(&ctx.ffmpeg, &output, t, 960)?;
-    Ok(CompareView { before, after })
+    let snap = |fps: Option<f64>| -> f64 {
+        match fps {
+            Some(f) if f.is_finite() && f > 0.0 => t.mul_add(f, 0.0).round() / f,
+            _ => t,
+        }
+    };
+    let dir = paths::data_dir().join("preview");
+    std::fs::create_dir_all(&dir).map_err(|e| format!("无法创建预览目录：{e}"))?;
+    clear_preview_pngs(&dir, "cmp_");
+    let seq = CMP_SEQ.fetch_add(1, Ordering::Relaxed);
+    let before = dir.join(format!("cmp_{seq}_before.png"));
+    let after = dir.join(format!("cmp_{seq}_after.png"));
+    extract_frame_png_file(&ctx.ffmpeg, input, snap(in_fps), &before)?;
+    extract_frame_png_file(&ctx.ffmpeg, output, snap(out_fps), &after)?;
+    allow_asset(app, &before.display().to_string());
+    allow_asset(app, &after.display().to_string());
+    Ok(CompareView {
+        before_path: before.display().to_string(),
+        after_path: after.display().to_string(),
+    })
 }
 
 #[tauri::command]
@@ -827,6 +1112,224 @@ async fn preview_frame(
     };
     let width = max_width.unwrap_or(960).clamp(64, 1920);
     extract_frame_data_url(&ctx.ffmpeg, &path, t, width)
+}
+
+/// 单帧预览：抽一帧原片（无损 PNG），可选按当前放大模型/输出倍率只高清化这一帧。
+#[tauri::command]
+async fn enhance_frame(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    req: EnhanceFrameRequest,
+) -> Result<FrameView, String> {
+    let settings = state.settings.lock().unwrap().clone();
+    let ctx = Ctx::resolve(&settings);
+    if !Path::new(&req.input).is_file() {
+        return Err("这个文件找不到了，可能被移动或删除了。".into());
+    }
+    let model = if let Some(wanted) = req.upscale_model.as_deref() {
+        let id = if wanted.trim().is_empty() || wanted == "auto" {
+            suggest_upscale_model(&state.catalog, ContentHint::Auto)
+                .ok_or_else(|| "没有可用的放大模型，请先在设置里检查模型文件。".to_string())?
+        } else {
+            wanted.to_string()
+        };
+        let spec = state
+            .catalog
+            .get(&id)
+            .map_err(|e| format!("找不到放大模型：{e}"))?;
+        let path = ensure_model(&ctx.models_dir, spec).map_err(|e| {
+            format!(
+                "模型「{}」还没准备好（{}）。请确认模型文件在 {}。",
+                spec.name,
+                e,
+                ctx.models_dir.display()
+            )
+        })?;
+        Some(FrameModel {
+            id: spec.id.clone(),
+            path: path.to_string_lossy().into_owned(),
+            scale: spec.upscale_scale().map_err(|e| e.to_string())? as usize,
+            tile: spec.tile.unwrap_or(512),
+            tile_pad: spec.tile_pad.unwrap_or(16),
+        })
+    } else {
+        None
+    };
+    let pctx = PreviewCtx {
+        ffmpeg: ctx.ffmpeg.clone(),
+        ffprobe: ctx.ffprobe.clone(),
+        runtime_dll: ctx.runtime_dll.clone(),
+        worker_exe: ctx.worker_exe.clone(),
+        device_id: ctx.device_id,
+    };
+    tauri::async_runtime::spawn_blocking(move || enhance_frame_blocking(&app, &pctx, &req, model))
+        .await
+        .map_err(|e| format!("单帧处理失败：{e}"))?
+}
+
+fn enhance_frame_blocking(
+    app: &AppHandle,
+    ctx: &PreviewCtx,
+    req: &EnhanceFrameRequest,
+    model: Option<FrameModel>,
+) -> Result<FrameView, String> {
+    let started = Instant::now();
+    let media = probe(&ctx.ffprobe, Path::new(&req.input)).map_err(|e| e.user_message_zh())?;
+    let w = media.width as usize;
+    let h = media.height as usize;
+    if w == 0 || h == 0 {
+        return Err("读不到画面尺寸。".into());
+    }
+    let mut t = if req.time.is_finite() && req.time > 0.0 {
+        req.time
+    } else {
+        0.0
+    };
+    if media.duration_secs > 0.0 {
+        t = t.min((media.duration_secs - 1e-3).max(0.0));
+    }
+    let frame_index = (t * media.fps).round().max(0.0) as u64;
+
+    // 先校验输出倍率与尺寸上限，避免白算一帧
+    let out_scale = match &model {
+        Some(m) => {
+            let ms = m.scale.max(1);
+            let os = match req.out_scale {
+                Some(s) if s >= 1 && (s as usize) <= ms && ms % (s as usize) == 0 => s as usize,
+                Some(_) => return Err("输出倍率不合法：必须能整除模型倍率。".into()),
+                None => ms,
+            };
+            let (ow, oh) = (w * os, h * os);
+            if ow > MAX_OUTPUT_EDGE || oh > MAX_OUTPUT_EDGE {
+                return Err(format!(
+                    "输出尺寸 {ow}×{oh} 超过硬件编码上限（最长边 {MAX_OUTPUT_EDGE} 像素）；请改用「超采样到 2×」或更小倍率的模型"
+                ));
+            }
+            os
+        }
+        None => 1,
+    };
+
+    let dir = paths::data_dir().join("preview");
+    std::fs::create_dir_all(&dir).map_err(|e| format!("无法创建预览目录：{e}"))?;
+
+    let st = app.state::<AppState>();
+    let mut guard = st
+        .preview
+        .lock()
+        .map_err(|_| "预览状态异常，请重试。".to_string())?;
+    let PreviewState { worker, cache, seq } = &mut *guard;
+
+    // 同一帧复用解码结果；帧变了才重新抽原始像素
+    let hit = matches!(
+        cache.as_ref(),
+        Some(c) if c.input == req.input && c.time_bits == t.to_bits()
+    );
+    if !hit {
+        let rgb = extract_frame_rgb(&ctx.ffmpeg, &req.input, t, w, h)?;
+        *cache = Some(PreviewCache {
+            input: req.input.clone(),
+            time_bits: t.to_bits(),
+            rgb,
+        });
+    }
+    let rgb = &cache.as_ref().expect("刚填过缓存").rgb;
+
+    *seq += 1;
+    let cur = *seq;
+    clear_preview_pngs(&dir, "frame_");
+    let before = dir.join(format!("frame_{cur}_before.png"));
+    write_png_from_rgb(&ctx.ffmpeg, rgb, w, h, &before)?;
+
+    let mut after_path: Option<String> = None;
+    let mut out_w = media.width;
+    let mut out_h = media.height;
+    let mut model_id: Option<String> = None;
+    let mut model_scale = 1u32;
+
+    if let Some(m) = &model {
+        let key = format!(
+            "{}|{}|{}|{}|{}|{}|{}",
+            ctx.worker_exe.display(),
+            ctx.runtime_dll.display(),
+            ctx.device_id,
+            m.path,
+            m.scale,
+            m.tile,
+            m.tile_pad
+        );
+        let need_new = worker.as_ref().is_none_or(|w| w.key != key);
+        if need_new {
+            // 先停旧 worker 再起新的，避免两个模型同时占显存
+            *worker = None;
+            let init = InitRequest {
+                runtime_dll: ctx.runtime_dll.to_string_lossy().into_owned(),
+                device_id: ctx.device_id,
+                upscale: Some(UpscaleInit {
+                    model_path: m.path.clone(),
+                    scale: m.scale as u32,
+                    tile: m.tile,
+                    tile_pad: m.tile_pad,
+                }),
+                interp: None,
+            };
+            let mut cfg = WorkerConfig::new(ctx.worker_exe.clone(), init);
+            cfg.request_timeout = Duration::from_secs(120);
+            cfg.max_restarts = 1;
+            let mut client = WorkerClient::new(cfg);
+            client
+                .start()
+                .map_err(|e| format!("这一帧高清化失败：{e}"))?;
+            *worker = Some(PreviewWorker { key, client });
+        }
+        let wc = &mut worker.as_mut().expect("上面刚确保有 worker").client;
+        let up = wc
+            .upscale(rgb, w, h)
+            .map_err(|e| format!("这一帧高清化失败：{e}"))?;
+        let (uw, uh) = (w * m.scale, h * m.scale);
+        if up.len() != uw * uh * 3 {
+            return Err("这一帧高清化失败：模型输出尺寸不对。".into());
+        }
+        let final_rgb = if out_scale < m.scale {
+            downscale_rgb(&up, uw, uh, m.scale / out_scale)
+        } else {
+            up
+        };
+        out_w = (w * out_scale) as u32;
+        out_h = (h * out_scale) as u32;
+        let after = dir.join(format!("frame_{cur}_after.png"));
+        write_png_from_rgb(
+            &ctx.ffmpeg,
+            &final_rgb,
+            out_w as usize,
+            out_h as usize,
+            &after,
+        )?;
+        after_path = Some(after.display().to_string());
+        model_id = Some(m.id.clone());
+        model_scale = m.scale as u32;
+    }
+
+    let before_str = before.display().to_string();
+    allow_asset(app, &before_str);
+    if let Some(p) = &after_path {
+        allow_asset(app, p);
+    }
+    Ok(FrameView {
+        before_path: before_str,
+        after_path,
+        in_width: media.width,
+        in_height: media.height,
+        out_width: out_w,
+        out_height: out_h,
+        frame_index,
+        time: t,
+        model: model_id,
+        model_scale,
+        out_scale: out_scale as u32,
+        elapsed_ms: started.elapsed().as_millis() as u64,
+        seq: cur,
+    })
 }
 
 #[tauri::command]
@@ -930,27 +1433,8 @@ fn start_run(
     if let Some(dir) = &out_dir {
         let _ = std::fs::create_dir_all(dir);
     }
-    let is_preview = req.preview;
-    let (output, trim_start, trim_duration) = if is_preview {
-        let dir = paths::data_dir().join("preview");
-        let _ = std::fs::create_dir_all(&dir);
-        let out = dir.join("preview.mp4");
-        let _ = std::fs::remove_file(&out);
-        let start = req
-            .start_secs
-            .filter(|v| v.is_finite() && *v >= 0.0)
-            .unwrap_or(0.0);
-        let dur = req
-            .duration_secs
-            .filter(|v| v.is_finite() && *v > 0.0)
-            .unwrap_or(2.0)
-            .clamp(0.5, 10.0);
-        (out, Some(start), Some(dur))
-    } else {
-        let out = resolve_output_path(&input, out_dir.as_deref(), card_suffix(card))
-            .map_err(|e| e.to_string())?;
-        (out, None, None)
-    };
+    let output = resolve_output_path(&input, out_dir.as_deref(), card_suffix(card))
+        .map_err(|e| e.to_string())?;
 
     let job = PipelineJob {
         input: input.clone(),
@@ -963,8 +1447,8 @@ fn start_run(
         audio_mode: settings.audio_mode,
         scene_cut_threshold: 20.0,
         max_frames: None,
-        trim_start,
-        trim_duration,
+        trim_start: None,
+        trim_duration: None,
         out_scale: req.out_scale,
     };
     job.validate().map_err(|e| format!("方案不合法：{e}"))?;
@@ -978,14 +1462,14 @@ fn start_run(
     }
 
     let task_id = format!("task-{}", now_millis());
-    if !is_preview {
-        let mut task = dxvideo_core::Task::new(
-            task_id.clone(),
-            input.display().to_string(),
-            output.display().to_string(),
-            req.preset_id.clone().unwrap_or_else(|| "custom".into()),
-        );
-        task.status = TaskStatus::Running;
+    let mut task = dxvideo_core::Task::new(
+        task_id.clone(),
+        input.display().to_string(),
+        output.display().to_string(),
+        req.preset_id.clone().unwrap_or_else(|| "custom".into()),
+    );
+    task.status = TaskStatus::Running;
+    {
         let mut tasks = state.tasks.lock().unwrap();
         tasks.upsert(task);
         let _ = tasks.save(&paths::tasks_path());
@@ -1014,6 +1498,11 @@ fn start_run(
     let task_id_for_thread = task_id.clone();
     let control_for_thread = control.clone();
     std::thread::spawn(move || {
+        // 整段处理开始前释放单帧预览 worker，把显存让给正式任务
+        let st0 = app_for_thread.state::<AppState>();
+        if let Ok(mut pv) = st0.preview.lock() {
+            pv.worker = None;
+        }
         let app_emit = app_for_thread.clone();
         let mut cb = |p: &Progress| {
             let _ = app_emit.emit("run-progress", p);
@@ -1029,32 +1518,26 @@ fn start_run(
 
         match result {
             Ok(summary) => {
-                if !is_preview {
-                    finish_task(&app_for_thread, &task_id_for_thread, TaskStatus::Done, None);
-                }
+                finish_task(&app_for_thread, &task_id_for_thread, TaskStatus::Done, None);
                 let _ = app_for_thread.emit("run-done", done_view(&summary));
             }
             Err(EngineError::Cancelled) => {
-                if !is_preview {
-                    finish_task(
-                        &app_for_thread,
-                        &task_id_for_thread,
-                        TaskStatus::Cancelled,
-                        None,
-                    );
-                }
+                finish_task(
+                    &app_for_thread,
+                    &task_id_for_thread,
+                    TaskStatus::Cancelled,
+                    None,
+                );
                 let _ = app_for_thread.emit("run-cancelled", ());
             }
             Err(e) => {
                 let msg = e.user_message_zh();
-                if !is_preview {
-                    finish_task(
-                        &app_for_thread,
-                        &task_id_for_thread,
-                        TaskStatus::Failed,
-                        Some(format!("{msg}（{e}）")),
-                    );
-                }
+                finish_task(
+                    &app_for_thread,
+                    &task_id_for_thread,
+                    TaskStatus::Failed,
+                    Some(format!("{msg}（{e}）")),
+                );
                 let _ = app_for_thread.emit("run-error", RunErrorView { message: msg });
             }
         }
@@ -1064,7 +1547,6 @@ fn start_run(
         task_id,
         output_path: output.display().to_string(),
         output_name: file_name_of(&output.display().to_string()),
-        preview: is_preview,
     })
 }
 
@@ -1395,6 +1877,7 @@ fn main() {
             probe_video,
             compare_images,
             preview_frame,
+            enhance_frame,
             diagnostics,
             recent,
             start_run,

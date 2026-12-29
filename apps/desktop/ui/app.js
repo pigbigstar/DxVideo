@@ -1,6 +1,6 @@
 /* ============================================================
    DxVideo · 桌面应用前端（Tauri 2，纯静态页，无打包步骤）
-   与 prototype/ 的界面稿一致，接真实引擎命令与事件。
+   v0.5：一页工作台 —— 拖动时间轴选帧 → 自动高清化这一帧 → 滑块对比 → 整段处理 → 结果对比
    ============================================================ */
 (() => {
   'use strict';
@@ -19,11 +19,6 @@
 
   /* ---------- 静态对照表（与 models/catalog.json / DESIGN.md 对齐） ---------- */
   const CARD_NAME = { clarity: '高清放大', smoothness: '补帧', both: '一起做' };
-  const CARD_STAGE = {
-    clarity: '正在高清放大',
-    smoothness: '正在补帧',
-    both: '正在高清放大、补帧',
-  };
   const UPSCALE_LABELS = {
     'nomosuni-2x': '实拍通用 2× 放大',
     'span-4x-nomos8k': '实拍精修 4× 放大',
@@ -50,6 +45,7 @@
     boot: null,
     ready: false,
     screen: 'empty',
+    view: 'frame',
     file: null,
     cfg: {
       card: 'both',
@@ -65,12 +61,9 @@
     running: false,
     paused: false,
     cancelling: false,
-    phase: 'preparing',
     lastProgress: null,
     lastRun: null,
     currentOutput: '',
-    previewing: false,
-    previewMode: false,
   };
 
   /* ---------- DOM ---------- */
@@ -82,20 +75,33 @@
   const fileMetaEl = $('#fileMeta');
   const cards = $$('.card');
   const recNote = $('#recNote');
+  const cardNote = $('#cardNote');
   const startBtn = $('#startBtn');
   const outSummary = $('#outSummary');
   const changeFileBtn = $('#changeFileBtn');
-  const doneChangeFileBtn = $('#doneChangeFileBtn');
-  const procScreen = $('.screen[data-screen="processing"]');
-  const procStage = $('#procStage');
+  const workspace = $('.workspace');
+  const panel = $('#panel');
+  const frameTip = $('#frameTip');
+
+  const viewer = $('#viewer');
+  const framePane = $('#framePane');
+  const frameScroll = $('#frameScroll');
+  const frameBox = $('#frameBox');
+  const frameBefore = $('#frameBefore');
+  const frameAfter = $('#frameAfter');
+  const frameDivider = $('#frameDivider');
+  const frameHandle = $('#frameHandle');
+  const frameTagBefore = $('#frameTagBefore');
+  const frameTagAfter = $('#frameTagAfter');
+  const frameLoading = $('#frameLoading');
+  const frameBadge = $('#frameBadge');
+  const enhanceChip = $('#enhanceChip');
+  const zoomFitBtn = $('#zoomFitBtn');
+  const zoom1Btn = $('#zoom1Btn');
+  const procPane = $('#procPane');
+  const procBox = $('#procBox');
   const previewImg = $('#previewImg');
-  const progressFill = $('#progressFill');
-  const progressTrack = $('#progressTrack');
-  const procEta = $('#procEta');
-  const procPct = $('#procPct');
-  const pauseBtn = $('#pauseBtn');
-  const cancelBtn = $('#cancelBtn');
-  const doneSub = $('#doneSub');
+  const resultPane = $('#resultPane');
   const compare = $('#compare');
   const compareBefore = $('#compareBefore');
   const compareAfter = $('#compareAfter');
@@ -110,16 +116,23 @@
   const cmpPlayBtn = $('#cmpPlayBtn');
   const cmpSeek = $('#cmpSeek');
   const cmpTime = $('#cmpTime');
-  const doneTitle = $('#doneTitle');
-  const previewActions = $('#previewActions');
-  const previewAcceptBtn = $('#previewAcceptBtn');
-  const previewBackBtn = $('#previewBackBtn');
-  const doneActions = $('#doneActions');
-  const previewBtn = $('#previewBtn');
+  const timeline = $('#timeline');
+  const scrubPrevBtn = $('#scrubPrevBtn');
+  const scrubNextBtn = $('#scrubNextBtn');
+  const scrubSeek = $('#scrubSeek');
+  const scrubTime = $('#scrubTime');
+  const resultBar = $('#resultBar');
+  const resultSub = $('#resultSub');
   const openFolderBtn = $('#openFolderBtn');
-  const againBtn = $('#againBtn');
-  const switchPlanBtn = $('#switchPlanBtn');
-  const recentBackBtn = $('#recentBackBtn');
+  const backToFrameBtn = $('#backToFrameBtn');
+  const procBar = $('#procBar');
+  const procStage = $('#procStage');
+  const procEta = $('#procEta');
+  const procPct = $('#procPct');
+  const progressFill = $('#progressFill');
+  const progressTrack = $('#progressTrack');
+  const pauseBtn = $('#pauseBtn');
+  const cancelBtn = $('#cancelBtn');
   const recentSection = $('#recentSection');
   const recentList = $('#recentList');
   const gearBtn = $('#gearBtn');
@@ -129,9 +142,6 @@
   const toastEl = $('#toast');
 
   const el = {
-    resultClarity: $('#resultClarity'),
-    resultSmooth: $('#resultSmooth'),
-    resultBoth: $('#resultBoth'),
     upscaleRow: $('#upscaleRow'),
     outScaleRow: $('#outScaleRow'),
     interpRow: $('#interpRow'),
@@ -159,6 +169,29 @@
     openModelsBtn: $('#openModelsBtn'),
     copyDiagBtn: $('#copyDiagBtn'),
   };
+
+  /* ---------- 单帧预览状态 ---------- */
+  const frame = {
+    idx: 0,
+    total: 1,
+    token: 0,
+    scrubToken: 0,
+    scrubTimer: 0,
+    enhanceTimer: 0,
+    scrubUrl: '',
+    beforePath: '',
+    afterPath: '',
+    seq: 0,
+    compare: false,
+    actual: false,
+    busy: false,
+    err: '',
+    dirty: false,
+    info: null,
+    inW: 0,
+    inH: 0,
+  };
+  let framePos = 0.5;
 
   /* ---------- 小工具 ---------- */
   function fmtFps(f) {
@@ -293,6 +326,28 @@
     }
   }
 
+  const convertFileSrc = (p) => {
+    const core = window.__TAURI__ && window.__TAURI__.core;
+    return core && core.convertFileSrc ? core.convertFileSrc(p) : p;
+  };
+  function assetUrl(p) { return convertFileSrc(p); }
+
+  function fmtClock(sec, totalSec) {
+    const v = Math.max(0, sec || 0);
+    const s = Math.floor(v);
+    const m = Math.floor(s / 60);
+    const r = s % 60;
+    const h = Math.floor(m / 60);
+    if (h > 0) return `${h}:${String(m % 60).padStart(2, '0')}:${String(r).padStart(2, '0')}`;
+    const mmss = `${String(m).padStart(2, '0')}:${String(r).padStart(2, '0')}`;
+    // 很短的片段（<10 秒）显示到十分之一秒，逐帧对比时才看得出位置
+    if (totalSec > 0 && totalSec < 10) {
+      const tenth = Math.min(9, Math.floor((v - s) * 10 + 1e-6));
+      return `${mmss}.${tenth}`;
+    }
+    return mmss;
+  }
+
   /* ---------- 主题 ---------- */
   function applyTheme(t) {
     const dark = t === 'dark';
@@ -321,31 +376,50 @@
   /* ---------- 屏幕切换 ---------- */
   function setScreen(name) {
     app.screen = name;
-    if (name !== 'loaded') showPresetSave(false);
-    if (name !== 'done') {
-      app.previewMode = false;
-      closeCompare();
-    }
+    if (name !== 'workspace') showPresetSave(false);
     screens.forEach((s) => s.classList.toggle('is-active', s.dataset.screen === name));
-    if (name === 'loaded') renderLoaded();
-    if (name === 'done' && app.lastRun) renderDone(app.lastRun);
+    if (name === 'workspace') {
+      renderWorkspaceHead();
+      renderAll();
+    }
+    if (name === 'empty') {
+      closeCompare();
+      resetFrameState();
+      refreshRecent();
+    }
   }
 
-  function renderLoaded() {
-    if (!app.file) return;
-    if (app.file.thumb) fileThumb.src = app.file.thumb;
+  function renderWorkspaceHead() {
+    const f = app.file;
+    if (!f) return;
+    if (f.thumb) fileThumb.src = f.thumb;
     else fileThumb.removeAttribute('src');
-    fileNameEl.textContent = app.file.name;
-    fileMetaEl.textContent = app.file.meta;
-    renderAll();
+    fileNameEl.textContent = f.name;
+    fileMetaEl.textContent = f.meta;
   }
 
-  /* ---------- 已载入页渲染 ---------- */
+  /* ---------- 方案栏渲染 ---------- */
   function renderAll() {
     renderCards();
     renderConfig();
     renderSheet();
     rebuildPresetOptions();
+  }
+
+  function cardNoteText() {
+    const f = app.file;
+    if (!f) return '—';
+    const info = outScaleInfo();
+    const eff = info.eff;
+    const o = outSize(eff);
+    if (app.cfg.card === 'clarity') {
+      const base = eff === 1
+        ? `${f.width}×${f.height}（保持原大小）`
+        : `${f.width}×${f.height} → ${o.w}×${o.h}`;
+      return base + (info.ms > eff ? `（${info.ms}× 超采样）` : '');
+    }
+    if (app.cfg.card === 'smoothness') return `帧率 ${fmtFps(f.fps)} 帧 → ${fmtFps(f.fps * 2)} 帧`;
+    return `${o.w}×${o.h} · ${fmtFps(f.fps * 2)} 帧`;
   }
 
   function renderCards() {
@@ -356,17 +430,6 @@
     });
     if (!app.file) return;
     const f = app.file;
-    const info = outScaleInfo();
-    const eff = info.eff;
-    const o = outSize(eff);
-    const fpsOut = fmtFps(f.fps * 2);
-
-    el.resultClarity.textContent = (eff === 1
-      ? `${f.width}×${f.height}（保持原大小）`
-      : `${f.width}×${f.height} → ${o.w}×${o.h}`)
-      + (info.ms > eff ? `（${info.ms}× 超采样）` : '');
-    el.resultSmooth.textContent = `${fmtFps(f.fps)} 帧 → ${fpsOut} 帧`;
-    el.resultBoth.textContent = `${o.w}×${o.h} · ${fpsOut} 帧`;
 
     // 推荐角标与推荐说明
     const recCard = f.recommendation ? f.recommendation.card : '';
@@ -378,6 +441,7 @@
       ? `按视频信息推荐「${CARD_NAME[recCard]}」`
       : '按视频信息推荐';
 
+    cardNote.textContent = cardNoteText();
     outSummary.textContent = outSummaryText();
   }
 
@@ -401,6 +465,7 @@
   function renderConfig() {
     el.upscaleRow.hidden = !hasUpscale();
     el.interpRow.hidden = !hasInterp();
+    frameTip.hidden = app.cfg.card !== 'smoothness';
 
     app.cfg.upscaleModel = ensureOption(el.clarityModel, app.cfg.upscaleModel);
     app.cfg.interpModel = ensureOption(el.interpModel, app.cfg.interpModel);
@@ -445,14 +510,14 @@
     const miss = missingModels();
     if (miss.includes('放大')) el.upscaleHint.textContent = '缺少放大模型文件';
     if (miss.includes('补帧')) el.interpHint.textContent = '缺少补帧模型文件';
-    startBtn.disabled = miss.length > 0 || overLimit;
-    previewBtn.disabled = miss.length > 0 || overLimit;
+    startBtn.disabled = app.running || miss.length > 0 || overLimit;
     const missTitle = miss.length ? '模型文件还没放好：点右下角齿轮 → 模型文件' : '';
     const overTitle = overLimit ? `输出尺寸超过 ${MAX_OUTPUT_EDGE}，请把输出倍率改成 2× 超采样或更低` : '';
-    startBtn.title = missTitle || overTitle;
-    previewBtn.title = miss.length || overLimit
-      ? (missTitle || overTitle)
-      : '用当前模型先处理前 2 秒，满意了再处理整段';
+    startBtn.title = app.running
+      ? '正在处理整段视频…'
+      : (missTitle || overTitle || '按当前方案处理整个视频');
+    startBtn.textContent = app.running ? '正在处理…' : '开始处理整段';
+    if (f) outSummary.textContent = outSummaryText();
   }
 
   function renderSheet() {
@@ -471,10 +536,6 @@
     el.resetDirBtn.hidden = !c.outDir;
     el.modelsDir.textContent = (app.boot && app.boot.modelsDir) || '—';
     el.modelsDir.title = (app.boot && app.boot.modelsDir) || '';
-  }
-
-  function renderHw() {
-    resolveHardwareInfo();
   }
 
   async function resolveHardwareInfo() {
@@ -517,11 +578,19 @@
     el.deletePresetBtn.hidden = !isUser;
   }
 
+  /** 方案变化后：在帧视图里自动重算这一帧；在结果视图里先记下，返回预览时再算 */
+  function onCfgAffectsPreview() {
+    if (app.running || app.screen !== 'workspace' || !app.file) return;
+    if (app.view === 'frame') scheduleEnhance(140);
+    else if (app.view === 'result') frame.dirty = true;
+  }
+
   function selectCard(card) {
     if (app.cfg.card === card) return;
     app.cfg.card = card;
     refreshPresetId();
     renderAll();
+    onCfgAffectsPreview();
   }
 
   function changeCfg(patch) {
@@ -607,12 +676,20 @@
     }
   }
 
+  function initialFrameIdx(v) {
+    const fps = v.fps > 0 ? v.fps : 30;
+    const total = Math.max(1, Math.round(v.durationSecs * fps));
+    const t = Math.min(1.0, v.durationSecs * 0.1);
+    return Math.max(0, Math.min(total - 1, Math.round(t * fps)));
+  }
+
   async function openFile(path) {
     if (!path) return;
     if (app.running) { toast('正在处理中，结束或取消后再换视频。'); return; }
-    setScreen('empty');
-    dropzone.disabled = true;
-    dropTitle.textContent = '正在读取视频…';
+    if (app.screen === 'empty') {
+      dropzone.disabled = true;
+      dropTitle.textContent = '正在读取视频…';
+    }
     try {
       const v = await invoke('probe_video', { path });
       app.file = v;
@@ -621,7 +698,15 @@
       app.cfg.outScale = 'auto';
       app.cfg.interpModel = 'auto';
       refreshPresetId();
-      setScreen('loaded');
+      resetFrameState();
+      frame.total = Math.max(1, Math.round(v.durationSecs * (v.fps > 0 ? v.fps : 30)));
+      setFrameIdx(initialFrameIdx(v));
+      setFrameAspect(v.width, v.height, v.width);
+      procBox.style.setProperty('--ar', String(v.width / Math.max(1, v.height)));
+      app.view = 'frame';
+      setScreen('workspace');
+      showFrameView();
+      scheduleScrubPreview(0);
     } catch (e) {
       toast(String(e), 3600);
     } finally {
@@ -630,14 +715,321 @@
     }
   }
 
-  /* ---------- 处理流程 ---------- */
+  /* ============================================================
+     单帧视图：选帧 → 自动高清化 → 滑块对比
+     ============================================================ */
+  function frameTime(idx = frame.idx) {
+    const f = app.file;
+    if (!f) return 0;
+    const fps = f.fps > 0 ? f.fps : 30;
+    return Math.max(0, idx) / fps;
+  }
+
+  function resetFrameState() {
+    frame.token++;
+    frame.scrubToken++;
+    clearTimeout(frame.scrubTimer);
+    clearTimeout(frame.enhanceTimer);
+    frame.idx = 0;
+    frame.total = 1;
+    frame.beforePath = '';
+    frame.afterPath = '';
+    frame.scrubUrl = '';
+    frame.seq = 0;
+    frame.compare = false;
+    frame.actual = false;
+    frame.busy = false;
+    frame.err = '';
+    frame.dirty = false;
+    frame.info = null;
+    frame.inW = 0;
+    frame.inH = 0;
+    framePos = 0.5;
+    enhanceChip.hidden = true;
+    enhanceChip.textContent = '';
+    enhanceChip.classList.remove('is-busy');
+    frameBox.classList.remove('is-compare');
+    frameBox.style.setProperty('--pos', '50%');
+    frameBox.setAttribute('aria-valuenow', '50');
+    frameDivider.hidden = true;
+    frameHandle.hidden = true;
+    frameTagAfter.hidden = true;
+    frameAfter.hidden = true;
+    frameAfter.removeAttribute('src');
+    frameBefore.removeAttribute('src');
+    frameLoading.textContent = '正在读取画面…';
+    frameLoading.classList.remove('is-error', 'is-hidden');
+    setZoom(false, { silent: true });
+  }
+
+  function setFrameIdx(idx) {
+    frame.idx = Math.max(0, Math.min(frame.total - 1, Math.round(idx)));
+    scrubSeek.max = String(Math.max(0, frame.total - 1));
+    scrubSeek.value = String(frame.idx);
+    renderFrameMeta();
+  }
+
+  function renderFrameMeta() {
+    const f = app.file;
+    if (!f) return;
+    const dur = f.durationSecs || 0;
+    const t = frameTime();
+    frameBadge.textContent = `第 ${frame.idx + 1} / ${frame.total} 帧 · ${fmtClock(t, dur)}`;
+    scrubTime.textContent = `${fmtClock(t, dur)} / ${fmtClock(dur, dur)}`;
+    let chip = '';
+    if (frame.busy) {
+      chip = '正在高清化这一帧…';
+    } else if (frame.compare && frame.info) {
+      const r = frame.info;
+      const ss = r.modelScale > r.outScale ? ` · ${r.modelScale}× 超采样到 ${r.outScale}×` : '';
+      const secs = r.elapsedMs < 1000 ? (r.elapsedMs / 1000).toFixed(2) : (r.elapsedMs / 1000).toFixed(1);
+      chip = `${r.outWidth}×${r.outHeight}${ss} · ${secs} 秒`;
+    } else if (frame.info) {
+      chip = `原片 ${frame.inW}×${frame.inH}`;
+    }
+    enhanceChip.textContent = chip;
+    enhanceChip.hidden = !chip;
+    enhanceChip.classList.toggle('is-busy', frame.busy);
+  }
+
+  function setFrameAspect(w, h, outW) {
+    if (!(w > 0 && h > 0)) return;
+    frameBox.style.setProperty('--ar', String(w / h));
+    frameBox.style.setProperty('--pxw', `${Math.max(1, Math.round(outW || w))}px`);
+  }
+
+  function setResultAspect(w, h) {
+    if (!(w > 0 && h > 0)) return;
+    compare.style.setProperty('--ar', String(w / h));
+    compare.style.setProperty('--pxw', `${Math.round(w)}px`);
+  }
+
+  function showFrameLoading(text, isError) {
+    frameLoading.textContent = text;
+    frameLoading.classList.toggle('is-error', !!isError);
+    frameLoading.classList.remove('is-hidden');
+  }
+
+  function hideFrameLoading() {
+    frameLoading.classList.add('is-hidden');
+    frameLoading.classList.remove('is-error');
+  }
+
+  function setFramePos(p) {
+    framePos = Math.max(0, Math.min(1, p));
+    frameBox.style.setProperty('--pos', (framePos * 100).toFixed(2) + '%');
+    frameBox.setAttribute('aria-valuenow', String(Math.round(framePos * 100)));
+  }
+
+  function setZoom(actual, opts = {}) {
+    frame.actual = !!actual;
+    framePane.classList.toggle('is-actual', frame.actual);
+    zoomFitBtn.classList.toggle('is-on', !frame.actual);
+    zoom1Btn.classList.toggle('is-on', frame.actual);
+    zoomFitBtn.setAttribute('aria-pressed', String(!frame.actual));
+    zoom1Btn.setAttribute('aria-pressed', String(frame.actual));
+    if (!opts.silent && frame.actual) {
+      requestAnimationFrame(() => {
+        const s = frameScroll;
+        s.scrollLeft = Math.max(0, (s.scrollWidth - s.clientWidth) / 2);
+        s.scrollTop = Math.max(0, (s.scrollHeight - s.clientHeight) / 2);
+      });
+    }
+  }
+
+  /** 把当前原片/结果路径同步到画面元素上（原片与处理后都不加任何滤镜） */
+  function applyFrameImages() {
+    const hasAfter = frame.compare && !!frame.afterPath && !!frame.beforePath;
+    const beforeUrl = frame.beforePath
+      ? `${assetUrl(frame.beforePath)}?v=${frame.seq}`
+      : frame.scrubUrl;
+    if (beforeUrl && frameBefore.getAttribute('src') !== beforeUrl) frameBefore.src = beforeUrl;
+    if (hasAfter) {
+      const afterUrl = `${assetUrl(frame.afterPath)}?v=${frame.seq}`;
+      if (frameAfter.getAttribute('src') !== afterUrl) frameAfter.src = afterUrl;
+      frameAfter.hidden = false;
+    } else {
+      frameAfter.hidden = true;
+      frameAfter.removeAttribute('src');
+    }
+    frameBox.classList.toggle('is-compare', hasAfter);
+    frameDivider.hidden = !hasAfter;
+    frameHandle.hidden = !hasAfter;
+    frameTagAfter.hidden = !hasAfter;
+  }
+
+  function scheduleScrubPreview(delay = 60) {
+    clearTimeout(frame.scrubTimer);
+    const token = ++frame.scrubToken;
+    frame.scrubTimer = setTimeout(async () => {
+      if (!app.file || app.running || app.view !== 'frame') return;
+      try {
+        const url = await invoke('preview_frame', { path: app.file.path, time: frameTime(), maxWidth: 960 });
+        if (token !== frame.scrubToken || app.view !== 'frame') return;
+        frame.scrubUrl = url;
+        frameBefore.src = url;
+      } catch (_) { /* 速览失败不影响高清化 */ }
+    }, delay);
+  }
+
+  function scheduleEnhance(delay = 80) {
+    clearTimeout(frame.enhanceTimer);
+    frame.enhanceTimer = setTimeout(doEnhance, Math.max(0, delay));
+  }
+
+  function waitImg(url) {
+    return new Promise((resolve) => {
+      if (!url) { resolve(); return; }
+      const im = new Image();
+      const timer = setTimeout(resolve, 4000);
+      im.onload = () => { clearTimeout(timer); resolve(); };
+      im.onerror = () => { clearTimeout(timer); resolve(); };
+      im.src = url;
+    });
+  }
+
+  async function doEnhance() {
+    if (!app.file || app.running || app.screen !== 'workspace') return;
+    const token = ++frame.token;
+    // 高清化开始后不再让低清速览覆盖画面（否则原片会被缩小的 JPEG 顶掉）
+    clearTimeout(frame.scrubTimer);
+    frame.scrubToken++;
+    const f = app.file;
+    const up = hasUpscale();
+    const info = outScaleInfo();
+    if (up && info.over) {
+      const o = outSize(info.eff);
+      frame.busy = false;
+      frame.err = `输出尺寸 ${o.w}×${o.h} 超出编码上限 ${MAX_OUTPUT_EDGE}，请选更低的输出倍率`;
+      frame.compare = false;
+      frame.afterPath = '';
+      applyFrameImages();
+      renderFrameMeta();
+      showFrameLoading(frame.err, true);
+      return;
+    }
+    frame.busy = true;
+    frame.err = '';
+    renderFrameMeta();
+    showFrameLoading(up ? '正在高清化这一帧…' : '正在读取这一帧…');
+    try {
+      const res = await invoke('enhance_frame', {
+        req: {
+          input: f.path,
+          time: frameTime(),
+          upscaleModel: up ? app.cfg.upscaleModel : null,
+          outScale: up && info.ms > 1 && info.eff !== info.ms ? info.eff : null,
+        },
+      });
+      if (token !== frame.token) return;
+      frame.busy = false;
+      frame.err = '';
+      frame.dirty = false;
+      frame.info = res;
+      frame.inW = res.inWidth;
+      frame.inH = res.inHeight;
+      frame.seq = res.seq;
+      frame.beforePath = res.beforePath;
+      frame.afterPath = res.afterPath || '';
+      frame.compare = !!res.afterPath;
+      frame.scrubUrl = '';
+      setFrameAspect(res.inWidth, res.inHeight, res.outWidth || res.inWidth);
+      applyFrameImages();
+      const urls = [frameBefore.getAttribute('src')];
+      if (frame.compare) urls.push(frameAfter.getAttribute('src'));
+      await Promise.all(urls.map(waitImg));
+      if (token !== frame.token) return;
+      hideFrameLoading();
+      renderFrameMeta();
+    } catch (e) {
+      if (token !== frame.token) return;
+      frame.busy = false;
+      frame.err = String(e || '这一帧处理失败');
+      frame.compare = false;
+      frame.afterPath = '';
+      applyFrameImages();
+      renderFrameMeta();
+      showFrameLoading(frame.err, true);
+    }
+  }
+
+  function showFrameView(opts = {}) {
+    if (app.view !== 'frame') closeCompare();
+    app.view = 'frame';
+    viewer.dataset.view = 'frame';
+    framePane.hidden = false;
+    procPane.hidden = true;
+    resultPane.hidden = true;
+    timeline.hidden = false;
+    cmpBar.hidden = true;
+    resultBar.hidden = true;
+    procBar.hidden = true;
+    renderFrameMeta();
+    if (!frame.beforePath && !frame.scrubUrl) {
+      if (!frame.err && !frame.busy) showFrameLoading('正在读取画面…');
+    } else if (!frame.busy && !frame.err) {
+      hideFrameLoading();
+    } else if (frame.busy) {
+      showFrameLoading('正在高清化这一帧…');
+    } else if (frame.err) {
+      showFrameLoading(frame.err, true);
+    }
+    if (frame.dirty || !frame.info) {
+      frame.dirty = false;
+      scheduleEnhance(40);
+    }
+  }
+
+  function onScrubInput() {
+    if (!app.file || app.running) return;
+    const idx = parseInt(scrubSeek.value, 10) || 0;
+    frame.idx = Math.max(0, Math.min(frame.total - 1, idx));
+    frame.compare = false;
+    frame.afterPath = '';
+    frame.err = '';
+    frame.dirty = true;
+    setFramePos(0.5);
+    applyFrameImages();
+    renderFrameMeta();
+    scheduleScrubPreview(70);
+  }
+
+  function onFrameCommit() {
+    if (!app.file || app.running) return;
+    const idx = parseInt(scrubSeek.value, 10) || 0;
+    frame.idx = Math.max(0, Math.min(frame.total - 1, idx));
+    frame.dirty = true;
+    renderFrameMeta();
+    scheduleEnhance(30);
+  }
+
+  function stepFrameBy(dir) {
+    if (!app.file || app.running || app.view !== 'frame') return;
+    setFrameIdx(frame.idx + dir);
+    frame.compare = false;
+    frame.afterPath = '';
+    frame.err = '';
+    frame.dirty = true;
+    setFramePos(0.5);
+    applyFrameImages();
+    renderFrameMeta();
+    scheduleScrubPreview(0);
+    scheduleEnhance(40);
+  }
+
+  /* ============================================================
+     处理中的画面预览与进度
+     ============================================================ */
+  let lastPreviewAt = 0;
+  let previewBusy = false;
+
   function resetProcUI() {
     progressFill.style.width = '0%';
     progressTrack.setAttribute('aria-valuenow', '0');
     procPct.textContent = '0%';
-    procStage.textContent = app.previewing ? '正在生成预览…' : '正在准备…';
+    procStage.textContent = '正在准备…';
     procEta.textContent = '正在读取视频信息…';
-    procScreen.classList.remove('is-paused');
+    procBar.classList.remove('is-paused');
     pauseBtn.disabled = false;
     pauseBtn.dataset.mode = 'pause';
     pauseBtn.innerHTML = '<svg class="icon" aria-hidden="true"><use href="#i-pause"/></svg><span>暂停</span>';
@@ -649,11 +1041,8 @@
     else previewImg.removeAttribute('src');
   }
 
-  let lastPreviewAt = 0;
-  let previewBusy = false;
-
   function refreshPreview(p) {
-    if (!app.file || previewBusy || app.paused || app.cancelling) return;
+    if (!app.file || previewBusy || app.paused || app.cancelling || app.view !== 'proc') return;
     if (typeof p.fraction !== 'number' || p.fraction <= 0 || p.fraction >= 1) return;
     const now = Date.now();
     if (now - lastPreviewAt < 1200) return;
@@ -661,7 +1050,7 @@
     previewBusy = true;
     const t = Math.max(0, p.fraction * (app.file.durationSecs || 0));
     invoke('preview_frame', { path: app.file.path, time: t, maxWidth: 960 })
-      .then((url) => { if (app.screen === 'processing' && url) previewImg.src = url; })
+      .then((url) => { if (app.view === 'proc' && url) previewImg.src = url; })
       .catch(() => { /* 预览失败不影响处理 */ })
       .finally(() => { previewBusy = false; });
   }
@@ -676,10 +1065,9 @@
     } else if (paused) {
       procStage.textContent = '已暂停';
     } else {
-      const baseStage = STAGE_LABEL[p.stage] || CARD_STAGE[app.cfg.card] || '正在处理…';
-      procStage.textContent = (app.previewing ? '预览 · ' : '') + baseStage;
+      procStage.textContent = STAGE_LABEL[p.stage] || '正在处理…';
     }
-    procScreen.classList.toggle('is-paused', paused);
+    procBar.classList.toggle('is-paused', paused);
 
     const pct = p.stage === 'done' ? 100 : Math.min(99, Math.floor((p.fraction || 0) * 100));
     progressFill.style.width = (p.stage === 'done' ? 100 : (p.fraction || 0) * 100).toFixed(2) + '%';
@@ -711,12 +1099,23 @@
     refreshPreview(p);
   }
 
-  async function startProcessing(preview) {
-    const isPreview = preview === true;
+  function setRunningUI(running) {
+    workspace.classList.toggle('is-running', running);
+    panel.classList.toggle('is-disabled', running);
+    changeFileBtn.disabled = running;
+    renderAll();
+  }
+
+  async function startProcessing() {
     if (!app.file || app.running) return;
     const miss = missingModels();
     if (miss.length) {
       toast(`缺少${miss.join('、')}模型文件：点右下角齿轮 → 模型文件，把文件放进去。`, 4200);
+      return;
+    }
+    const info = outScaleInfo();
+    if (info.over) {
+      toast(`输出尺寸超过 ${MAX_OUTPUT_EDGE}，请先选更低的输出倍率。`, 3600);
       return;
     }
     if (app.sheetOpen) openSheet(false, { silent: true });
@@ -724,36 +1123,46 @@
     app.running = true;
     app.paused = false;
     app.cancelling = false;
-    app.previewing = isPreview;
-    app.previewMode = false;
     app.lastProgress = null;
     app.lastRun = null;
+    setRunningUI(true);
     resetProcUI();
-    setScreen('processing');
+
+    clearTimeout(frame.enhanceTimer);
+    frame.token++;
+    closeCompare();
+
+    app.view = 'proc';
+    viewer.dataset.view = 'proc';
+    framePane.hidden = true;
+    procPane.hidden = false;
+    resultPane.hidden = true;
+    timeline.hidden = true;
+    cmpBar.hidden = true;
+    resultBar.hidden = true;
+    procBar.hidden = false;
+
+    const f = app.file;
     try {
       const res = await invoke('start_run', {
         req: {
-          input: app.file.path,
+          input: f.path,
           card: app.cfg.card,
           upscaleModel: app.cfg.upscaleModel,
           interpModel: app.cfg.interpModel,
-          outScale: (() => {
-            const info = outScaleInfo();
-            return info.ms > 1 && info.eff !== info.ms ? info.eff : null;
-          })(),
+          outScale: info.ms > 1 && info.eff !== info.ms ? info.eff : null,
           quality: app.cfg.quality,
           speed: app.cfg.speed,
           outputDir: app.cfg.outDir || null,
           presetId: app.cfg.presetId && app.cfg.presetId.startsWith('user-') ? app.cfg.presetId : null,
-          preview: isPreview,
-          durationSecs: isPreview ? PREVIEW_SECS : null,
         },
       });
       app.currentOutput = res.outputPath;
     } catch (e) {
       app.running = false;
-      app.previewing = false;
-      setScreen('loaded');
+      setRunningUI(false);
+      showFrameView();
+      frame.dirty = true;
       toast(String(e), 4200);
     }
   }
@@ -787,35 +1196,13 @@
     }
   }
 
-  /* ---------- 完成页：整段视频对比播放器 ---------- */
-  const PREVIEW_SECS = 2;
-  const convertFileSrc = (p) => {
-    const core = window.__TAURI__ && window.__TAURI__.core;
-    return core && core.convertFileSrc ? core.convertFileSrc(p) : p;
-  };
-
-  function fmtClock(sec, totalSec) {
-    const v = Math.max(0, sec || 0);
-    const s = Math.floor(v);
-    const m = Math.floor(s / 60);
-    const r = s % 60;
-    const h = Math.floor(m / 60);
-    if (h > 0) return `${h}:${String(m % 60).padStart(2, '0')}:${String(r).padStart(2, '0')}`;
-    const mmss = `${String(m).padStart(2, '0')}:${String(r).padStart(2, '0')}`;
-    // 很短的片段（<10 秒）显示到十分之一秒，逐帧对比时才看得出位置
-    if (totalSec > 0 && totalSec < 10) {
-      const tenth = Math.min(9, Math.floor((v - s) * 10 + 1e-6));
-      return `${mmss}.${tenth}`;
-    }
-    return mmss;
-  }
-
-  function renderDone(run) {
-    if (!run) return;
-    const meta = `${run.outputWidth}×${run.outputHeight} · ${fmtFps(run.outputFps)} 帧`;
-    doneSub.textContent = `${run.outputName} · ${meta} · 用时 ${fmtDuration(run.elapsedSecs)}${run.hardwareEncode ? ' · 显卡加速' : ''}`;
-    doneSub.title = run.videoEncoderLabel || '';
-    setComparePos(0.5);
+  /* ============================================================
+     结果视图：整段视频对比播放器
+     ============================================================ */
+  function renderResultAspectFromVideo() {
+    const vw = cmpAfterVideo.videoWidth || cmpBeforeVideo.videoWidth;
+    const vh = cmpAfterVideo.videoHeight || cmpBeforeVideo.videoHeight;
+    if (vw && vh) setResultAspect(vw, vh);
   }
 
   let comparePos = 0.5;
@@ -903,6 +1290,7 @@
       .filter((d) => Number.isFinite(d) && d > 0);
     if (!durs.length) throw new Error('no duration');
     player.duration = Math.min(...durs);
+    renderResultAspectFromVideo();
   }
 
   async function frameCompareAt(opts, t, token) {
@@ -911,11 +1299,23 @@
       compareLoading.textContent = '正在生成对比画面…';
     }
     try {
-      const imgs = await invoke('compare_images', { input: opts.input, output: opts.output, time: t });
+      const imgs = await invoke('compare_images', {
+        input: opts.input,
+        output: opts.output,
+        time: t,
+        inFps: opts.inputFps || null,
+        outFps: opts.fps || null,
+      });
       if (token !== player.token) return;
-      compareBefore.src = imgs.before;
-      compareAfter.src = imgs.after;
+      const stamp = Date.now();
+      compareBefore.src = `${assetUrl(imgs.beforePath)}?t=${stamp}`;
+      compareAfter.src = `${assetUrl(imgs.afterPath)}?t=${stamp}`;
       player.firstFrameDone = true;
+      await waitImg(compareAfter.src);
+      if (token !== player.token) return;
+      if (compareAfter.naturalWidth && compareAfter.naturalHeight) {
+        setResultAspect(compareAfter.naturalWidth, compareAfter.naturalHeight);
+      }
     } catch (e) {
       if (token === player.token) {
         compareLoading.textContent = '这个位置取不到画面';
@@ -945,7 +1345,7 @@
     if (player.mode === 'frames' && !silent) scheduleFrameCompare(tt);
   }
 
-  function stepFrame(dir) {
+  function stepPlayerFrame(dir) {
     if (player.mode !== 'video' && player.mode !== 'frames') return;
     if (player.playing) pausePlayback();
     const step = 1 / (player.fps || 30);
@@ -1051,56 +1451,67 @@
     updatePlayBtn();
   }
 
-  function showDone(run, isPreview) {
-    app.lastRun = run;
-    app.previewMode = !!isPreview;
-    setScreen('done');
-    if (isPreview) {
-      doneTitle.textContent = '预览效果';
-      doneSub.textContent = `前 ${PREVIEW_SECS} 秒 · ${run.outputWidth}×${run.outputHeight} · ${fmtFps(run.outputFps)} 帧 · 预览不会保存`;
-      doneSub.title = '';
-      previewActions.hidden = false;
-      doneActions.hidden = true;
-      recentSection.hidden = true;
-    } else {
-      doneTitle.textContent = '处理好了';
-      previewActions.hidden = true;
-      doneActions.hidden = false;
-      againBtn.hidden = false;
-      switchPlanBtn.hidden = false;
-      recentBackBtn.hidden = true;
-    }
+  function showResultView(run, subText, opts = {}) {
+    app.view = 'result';
+    viewer.dataset.view = 'result';
+    framePane.hidden = true;
+    procPane.hidden = true;
+    resultPane.hidden = false;
+    timeline.hidden = true;
+    procBar.hidden = true;
+    cmpBar.hidden = true;
+    resultBar.hidden = false;
+    resultSub.textContent = subText;
+    resultSub.title = (run && run.videoEncoderLabel) || '';
+    setComparePos(0.5);
+    if (run && run.outputWidth && run.outputHeight) setResultAspect(run.outputWidth, run.outputHeight);
     openCompare({
-      input: app.file.path,
-      output: run.outputPath,
-      fps: run.outputFps,
-      duration: app.file.durationSecs || 0,
-      inputFps: app.file.fps || 30,
+      input: opts.input || (app.file && app.file.path) || '',
+      output: opts.output || (run && run.outputPath) || '',
+      fps: opts.fps ?? (run ? run.outputFps : 0),
+      duration: opts.duration ?? (app.file ? app.file.durationSecs || 0 : 0),
+      inputFps: (app.file && app.file.fps) || 30,
       time: 0,
     });
   }
 
-  function showRecentDone(it) {
-    app.lastRun = null;
-    app.previewMode = false;
-    app.currentOutput = it.outputPath;
-    setScreen('done');
-    doneTitle.textContent = '上次处理的结果';
-    doneSub.textContent = `${it.outputName} · 来自 ${it.inputName} · ${formatRelative(it.updatedAt)}`;
-    doneSub.title = '';
-    previewActions.hidden = true;
-    doneActions.hidden = false;
-    againBtn.hidden = true;
-    switchPlanBtn.hidden = true;
-    recentBackBtn.hidden = false;
-    openCompare({
-      input: it.inputPath,
-      output: it.outputPath,
-      fps: 0,
-      duration: 0,
-      inputFps: 30,
-      time: 0,
-    });
+  function showRunDone(run) {
+    const meta = `${run.outputWidth}×${run.outputHeight} · ${fmtFps(run.outputFps)} 帧`;
+    const sub = `${run.outputName} · ${meta} · 用时 ${fmtDuration(run.elapsedSecs)}${run.hardwareEncode ? ' · 显卡加速' : ''}`;
+    showResultView(run, sub, { output: run.outputPath, fps: run.outputFps, duration: app.file ? app.file.durationSecs || 0 : 0 });
+  }
+
+  /* ---------- 最近处理（空状态里） ---------- */
+  async function showRecentResult(it) {
+    if (app.running) { toast('正在处理中，结束或取消后再换视频。'); return; }
+    try {
+      const v = await invoke('probe_video', { path: it.inputPath });
+      app.file = v;
+      app.cfg.card = v.recommendation && v.recommendation.card ? v.recommendation.card : 'both';
+      app.cfg.upscaleModel = 'auto';
+      app.cfg.outScale = 'auto';
+      app.cfg.interpModel = 'auto';
+      refreshPresetId();
+      resetFrameState();
+      frame.total = Math.max(1, Math.round(v.durationSecs * (v.fps > 0 ? v.fps : 30)));
+      setFrameIdx(initialFrameIdx(v));
+      setFrameAspect(v.width, v.height, v.width);
+      procBox.style.setProperty('--ar', String(v.width / Math.max(1, v.height)));
+      app.currentOutput = it.outputPath;
+      app.lastRun = null;
+      setScreen('workspace');
+      showResultView(null, `${it.outputName} · 来自 ${it.inputName} · ${formatRelative(it.updatedAt)}`, {
+        input: it.inputPath,
+        output: it.outputPath,
+        fps: 0,
+        duration: 0,
+      });
+      // 后台准备这一帧，点「返回预览」时就能直接看
+      scheduleScrubPreview(0);
+      scheduleEnhance(0);
+    } catch (e) {
+      toast(String(e), 3600);
+    }
   }
 
   async function refreshRecent() {
@@ -1118,7 +1529,7 @@
       recentSection.hidden = true;
       return;
     }
-    recentSection.hidden = app.previewMode;
+    recentSection.hidden = false;
     items.slice(0, 3).forEach((it) => {
       const btn = document.createElement('button');
       btn.type = 'button';
@@ -1139,7 +1550,7 @@
       btn.querySelector('.recent-name').textContent = it.outputName;
       btn.querySelector('.recent-meta').textContent = `来自 ${it.inputName} · ${formatRelative(it.updatedAt)}`;
       btn.title = '点开对比原片与处理后';
-      btn.addEventListener('click', () => showRecentDone(it));
+      btn.addEventListener('click', () => showRecentResult(it));
       const go = document.createElement('button');
       go.type = 'button';
       go.className = 'recent-go';
@@ -1163,31 +1574,33 @@
     });
     await listen('run-done', (e) => {
       const run = e.payload;
-      const wasPreview = app.previewing;
       app.running = false;
       app.paused = false;
       app.cancelling = false;
-      app.previewing = false;
+      setRunningUI(false);
       app.currentOutput = run.outputPath;
-      showDone(run, wasPreview);
-      if (!wasPreview) refreshRecent();
+      showRunDone(run);
+      refreshRecent();
     });
     await listen('run-error', (e) => {
       app.running = false;
       app.paused = false;
       app.cancelling = false;
-      app.previewing = false;
-      setScreen('loaded');
+      setRunningUI(false);
+      showFrameView();
+      frame.dirty = true;
+      scheduleEnhance(60);
       toast((e.payload && e.payload.message) || '这个视频处理失败了，换个方案试试。', 4200);
     });
     await listen('run-cancelled', () => {
-      const wasPreview = app.previewing;
       app.running = false;
       app.paused = false;
       app.cancelling = false;
-      app.previewing = false;
-      setScreen('loaded');
-      toast(wasPreview ? '已取消预览。' : '已取消，没有生成文件。');
+      setRunningUI(false);
+      showFrameView();
+      frame.dirty = true;
+      scheduleEnhance(60);
+      toast('已取消，没有生成文件。');
     });
   }
 
@@ -1236,18 +1649,40 @@
   function bindEvents() {
     dropzone.addEventListener('click', pickVideo);
     changeFileBtn.addEventListener('click', () => setScreen('empty'));
-    doneChangeFileBtn.addEventListener('click', () => setScreen('empty'));
     startBtn.addEventListener('click', () => startProcessing());
-    previewBtn.addEventListener('click', () => startProcessing(true));
-    previewAcceptBtn.addEventListener('click', () => startProcessing());
-    previewBackBtn.addEventListener('click', () => setScreen('loaded'));
     pauseBtn.addEventListener('click', onPauseClick);
     cancelBtn.addEventListener('click', onCancelClick);
 
-    cards.forEach((c) => c.addEventListener('click', () => selectCard(c.dataset.card)));
-    el.clarityModel.addEventListener('change', () => changeCfg({ upscaleModel: el.clarityModel.value }));
-    el.outScaleSelect.addEventListener('change', () => changeCfg({ outScale: el.outScaleSelect.value }));
-    el.interpModel.addEventListener('change', () => changeCfg({ interpModel: el.interpModel.value }));
+    cards.forEach((c) => c.addEventListener('click', () => {
+      if (app.running) return;
+      selectCard(c.dataset.card);
+    }));
+    el.clarityModel.addEventListener('change', () => {
+      changeCfg({ upscaleModel: el.clarityModel.value });
+      onCfgAffectsPreview();
+    });
+    el.outScaleSelect.addEventListener('change', () => {
+      changeCfg({ outScale: el.outScaleSelect.value });
+      onCfgAffectsPreview();
+    });
+    el.interpModel.addEventListener('change', () => {
+      changeCfg({ interpModel: el.interpModel.value });
+      onCfgAffectsPreview();
+    });
+
+    // 时间轴：拖动时低清速览，松手后自动高清化这一帧
+    scrubSeek.addEventListener('input', () => {
+      if (app.view === 'frame') onScrubInput();
+    });
+    scrubSeek.addEventListener('change', () => {
+      if (app.view === 'frame') onFrameCommit();
+    });
+    scrubPrevBtn.addEventListener('click', () => stepFrameBy(-1));
+    scrubNextBtn.addEventListener('click', () => stepFrameBy(1));
+
+    // 缩放
+    zoomFitBtn.addEventListener('click', () => setZoom(false));
+    zoom1Btn.addEventListener('click', () => setZoom(true));
 
     el.qualitySeg.addEventListener('click', (e) => {
       const b = e.target.closest('button[data-quality]');
@@ -1323,6 +1758,7 @@
         app.cfg.speed = 'auto';
         app.cfg.presetId = id;
         renderAll();
+        onCfgAffectsPreview();
         return;
       }
       const p = userPresetById(id);
@@ -1335,31 +1771,33 @@
         app.cfg.speed = p.speed || 'auto';
         app.cfg.presetId = p.id;
         renderAll();
+        onCfgAffectsPreview();
       }
     });
 
-    // 完成页按钮
+    // 结果视图按钮
     openFolderBtn.addEventListener('click', () => {
       const path = (app.lastRun && app.lastRun.outputPath) || app.currentOutput;
       if (path) invoke('open_in_folder', { path }).catch((e) => toast(String(e)));
       else toast('还没有生成文件。');
     });
-    againBtn.addEventListener('click', () => startProcessing());
-    switchPlanBtn.addEventListener('click', () => setScreen('loaded'));
-    recentBackBtn.addEventListener('click', () => setScreen('loaded'));
+    backToFrameBtn.addEventListener('click', () => {
+      showFrameView();
+    });
 
-    // 对比播放器：播放 / 逐帧 / 时间轴
+    // 整段对比播放器：播放 / 逐帧 / 时间轴
     cmpPlayBtn.addEventListener('click', togglePlay);
-    cmpPrevBtn.addEventListener('click', () => stepFrame(-1));
-    cmpNextBtn.addEventListener('click', () => stepFrame(1));
+    cmpPrevBtn.addEventListener('click', () => stepPlayerFrame(-1));
+    cmpNextBtn.addEventListener('click', () => stepPlayerFrame(1));
     cmpSeek.addEventListener('input', () => {
       if (player.playing) pausePlayback();
       const dur = player.duration || 0;
       seekTo((parseInt(cmpSeek.value, 10) / 1000) * dur, false);
     });
-    // 空格键在完成页切换播放
+    // 空格键在结果视图切换播放
     document.addEventListener('keydown', (e) => {
-      if (app.screen === 'done' && e.key === ' ' && !app.sheetOpen
+      if (app.screen === 'workspace' && app.view === 'result' && e.key === ' '
+          && !app.sheetOpen && !app.running
           && !(e.target instanceof HTMLInputElement) && !(e.target instanceof HTMLButtonElement)
           && !(e.target instanceof HTMLSelectElement)) {
         e.preventDefault();
@@ -1367,13 +1805,14 @@
       }
     });
 
-    // 对比滑块（Pointer Events + 键盘）
+    // 结果对比滑块（Pointer Events + 键盘）
     let dragId = null;
     const moveCompare = (clientX) => {
       const r = compare.getBoundingClientRect();
       if (r.width > 0) setComparePos((clientX - r.left) / r.width);
     };
     compare.addEventListener('pointerdown', (e) => {
+      if (app.view !== 'result') return;
       dragId = e.pointerId;
       try { compare.setPointerCapture(e.pointerId); } catch (_) { /* noop */ }
       compare.classList.add('is-dragging');
@@ -1383,13 +1822,13 @@
     compare.addEventListener('pointermove', (e) => {
       if (dragId === e.pointerId) moveCompare(e.clientX);
     });
-    const endDrag = (e) => {
+    const endCompareDrag = (e) => {
       if (dragId !== e.pointerId) return;
       dragId = null;
       compare.classList.remove('is-dragging');
     };
-    compare.addEventListener('pointerup', endDrag);
-    compare.addEventListener('pointercancel', endDrag);
+    compare.addEventListener('pointerup', endCompareDrag);
+    compare.addEventListener('pointercancel', endCompareDrag);
     compare.addEventListener('keydown', (e) => {
       const step = e.shiftKey ? 0.1 : 0.04;
       let handled = true;
@@ -1397,6 +1836,42 @@
       else if (e.key === 'ArrowRight') setComparePos(comparePos + step);
       else if (e.key === 'Home') setComparePos(0);
       else if (e.key === 'End') setComparePos(1);
+      else handled = false;
+      if (handled) e.preventDefault();
+    });
+
+    // 单帧对比滑块（仅在有处理后结果时生效）
+    let frameDragId = null;
+    const moveFrameCompare = (clientX) => {
+      const r = frameBox.getBoundingClientRect();
+      if (r.width > 0) setFramePos((clientX - r.left) / r.width);
+    };
+    frameBox.addEventListener('pointerdown', (e) => {
+      if (!frame.compare || app.view !== 'frame') return;
+      frameDragId = e.pointerId;
+      try { frameBox.setPointerCapture(e.pointerId); } catch (_) { /* noop */ }
+      frameBox.classList.add('is-dragging');
+      moveFrameCompare(e.clientX);
+      e.preventDefault();
+    });
+    frameBox.addEventListener('pointermove', (e) => {
+      if (frameDragId === e.pointerId) moveFrameCompare(e.clientX);
+    });
+    const endFrameDrag = (e) => {
+      if (frameDragId !== e.pointerId) return;
+      frameDragId = null;
+      frameBox.classList.remove('is-dragging');
+    };
+    frameBox.addEventListener('pointerup', endFrameDrag);
+    frameBox.addEventListener('pointercancel', endFrameDrag);
+    frameBox.addEventListener('keydown', (e) => {
+      if (!frame.compare || app.view !== 'frame') return;
+      const step = e.shiftKey ? 0.1 : 0.04;
+      let handled = true;
+      if (e.key === 'ArrowLeft') setFramePos(framePos - step);
+      else if (e.key === 'ArrowRight') setFramePos(framePos + step);
+      else if (e.key === 'Home') setFramePos(0);
+      else if (e.key === 'End') setFramePos(1);
       else handled = false;
       if (handled) e.preventDefault();
     });
@@ -1477,7 +1952,7 @@
     refreshPresetId();
 
     renderRecent(app.boot.recent || []);
-    renderHw();
+    resolveHardwareInfo();
     renderAll();
     setScreen('empty');
 

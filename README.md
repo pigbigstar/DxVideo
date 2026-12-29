@@ -1,19 +1,21 @@
 # DxVideo · 视频高清放大 / 补帧
 
 一个为 Windows 11 打造的、极简的本地视频超分 / 补帧工具。
-把视频拖进来 → 先看 2 秒效果 → 满意了处理整段 → 完成页左右拖动、任意逐帧对比。
+把视频拖进来 → 拖时间轴选一帧，用滑块对比原片与高清化后的效果 → 满意了处理整段 → 结果仍是可播放、可逐帧的滑块对比。
 没有术语，没有 Python，没有 pip，**连 FFmpeg 都不用装**。
 **推理和视频编码默认都走显卡，导出固定为 MP4，所有处理都在本机完成、不上传。**
 
-![已载入页](docs/images/app-loaded.png)
+![一页工作台：选帧单帧对比](docs/images/app-workspace.png)
 
-## 现在能做什么（v0.4.0 桌面版）
+## 现在能做什么（v0.5.0 桌面版）
 
-- **三种处理方式**：高清放大（×4 或 ×2）、补帧（帧率翻倍）、一起做；界面同屏可选放大模型、补帧方案和预设（内置 3 个 + 自己存）。模型选项显示中文角色并附原模型名（如 `实拍通用 2× 放大（2x-NomosUni_span_multijpg）`）。
-- **4× 超采样到 2×（先放大 4 倍再缩 2 倍）**：用 4× 模型时多一个「输出倍率」：默认自动——最长边放得下 4096 就 4× 直出，放不下（例如 720p×4 = 5120×2880 超出显卡 H.264 编码上限）就自动先 4× 放大再缩到 2× 输出 2560×1440，画面比原生 2× 更干净；也可以手动选「2× 超采样」。输出仍超限时会在开始前拦住并用中文提示。
-- **先看 2 秒效果**：点「先看 2 秒效果」，用当前方案真实处理前 2 秒并直接进入对比；满意就点「满意，处理整段视频」，不满意「返回调整」。预览不会写进最近处理，也不会留下半成品。
-- **完成页整段视频对比**：原片与结果两个视频同步播放，时间轴可拖到任意位置、可上一帧 / 下一帧（按输出帧率）、可播放 / 暂停（空格键也行），仍可拖动分界线左右对比；视频无法在界面解码时自动回退为逐帧抽图。
-- **最近处理可点开对比**：点最近记录的任意一条，直接打开原片与结果的整段对比，并能返回。
+- **一页工作台**：除“更多设置”外全部在同一页——顶部文件条，左侧舞台 + 时间轴，右侧方案栏（处理方式 / 放大模型 / 输出倍率 / 补帧方案 / 预设 / 输出摘要 / 开始处理整段）。处理中也留在同一页（进度、剩余时间、画面预览、暂停/取消），完成后再切换到整段结果对比。
+- **拖时间轴选帧，单帧滑块对比**：时间轴按帧步进（`‹ ›` 逐帧可点），拖动时先低清速览，松手即用当前方案处理这一帧并与原片滑块对比（默认 50%，指针拖动或 ←/→ 微调）；换模型、换输出倍率、换处理方式会**自动重算当前帧**。
+- **原片就是原片**：单帧原片与处理后都是**无损 PNG、原始分辨率**的本地文件（不再走 960 宽 JPEG 预览），去掉了旧版对比层上的模糊/降饱和滤镜；舞台按视频真实画幅显示（4:3 / 16:9 / 竖屏都不裁切）；新增「适应 / 1:1」缩放查看——1:1 时每个输出像素对应一个屏幕像素，可滚动。
+- **三种处理方式**：高清放大、补帧（帧率翻倍）、一起做；界面同屏可选放大模型、补帧方案和预设（内置 3 个 + 自己存）。模型选项显示中文角色并附原模型名（如 `实拍通用 2× 放大（2x-NomosUni_span_multijpg）`）。补帧没有单帧意义，选「补帧」时单帧区只显示原片并附一句说明。
+- **4× 超采样到 2×（先放大 4 倍再缩 2 倍）**：用 4× 模型时多一个「输出倍率」：默认自动——最长边放得下 4096 就 4× 直出，放不下（例如 720p×4 = 5120×2880 超出显卡 H.264 编码上限）就自动先 4× 放大再缩到 2× 输出 2560×1440，画面比原生 2× 更干净；也可以手动选「2× 超采样」。单帧对比同样遵守超采样并标注 `4× 超采样到 2×`，超限时在原片区直接给出中文提示；输出仍超限时会在开始前拦住。
+- **整段视频对比**：结果视图仍是原片与结果两个视频同步播放，时间轴可拖到任意位置、可上一帧 / 下一帧（按输出帧率）、可播放 / 暂停（空格键也行），可拖动分界线左右对比；视频无法在界面解码时自动回退为逐帧无损抽图。「返回预览」回到同一页的帧视图，可继续换方案。
+- **最近处理**：空状态列出最近记录，点任意一条直接打开原片与结果的整段对比，并能返回预览。
 - **默认用显卡**：推理走 DirectML（不需要装 CUDA / cuDNN）；视频编码自动探测 NVIDIA NVENC → Intel QSV → AMD AMF，都不支持才回退 CPU（x264）。实际用的编码器在“更多设置 → 硬件加速”里看得到。
 - **导出固定 MP4**：H.264 + yuv420p + faststart；音频尽量原样保留（不兼容的编码转 AAC 192k）；输出名自动加 `_clear` / `_smooth` / `_enhanced`，不覆盖原片。
 - **处理过程看得见**：进度、剩余时间、当前进度对应的画面预览；可暂停 / 继续 / 取消（取消会清理半成品）。
@@ -22,37 +24,40 @@
 - **旧版数据自动迁移**：首次启动会把旧 `%LOCALAPPDATA%\10VE` 里的设置、预设、最近处理复制到 `%LOCALAPPDATA%\DxVideo`（不覆盖已有文件，旧目录保留）。
 - **命令行版 `dxvideo-cli`**：`probe / run / presets / models / doctor`，适合批处理；`--encoder auto|nvenc|qsv|amf|x264`。
 
-| 处理中 | 完成对比 | 更多设置 |
+> 升级说明（v0.4 → v0.5）：移除「先看 2 秒效果」整条链路；需要确认效果时，直接拖时间轴选一帧做无损滑块对比即可，整段结果里也能整段播放对比。
+
+| 选帧对比（补帧只显示原片） | 处理中（同一页） | 整段结果对比 |
 |---|---|---|
-| ![处理中](docs/images/app-processing.png) | ![完成](docs/images/app-done.png) | ![设置](docs/images/app-settings.png) |
+| ![选帧对比](docs/images/app-frame-smooth.png) | ![处理中](docs/images/app-processing.png) | ![结果对比](docs/images/app-result.png) |
 
-| 先看 2 秒效果 | 最近处理点开对比 |
-|---|---|
-| ![预览效果](docs/images/app-preview.png) | ![最近处理对比](docs/images/app-recent-compare.png) |
+| 720p + 4×：单帧超采样到 2× | 4:3 画幅不裁切 | 更多设置 |
+|---|---|---|
+| ![超采样单帧](docs/images/app-supersample.png) | ![4:3 画幅](docs/images/app-aspect43.png) | ![设置](docs/images/app-settings.png) |
 
-| 720p + 4×：自动超采样到 2× | 超采样结果 2560×1440 |
+| 高清放大结果 320×180 | 空状态与最近处理 |
 |---|---|
-| ![超采样选项](docs/images/app-supersample.png) | ![超采样完成页](docs/images/app-supersample-done.png) |
+| ![放大结果](docs/images/app-result-clarity.png) | ![最近处理](docs/images/app-recent.png) |
 
 ## 直接使用（绿色版）
 
-1. 解压 `DxVideo-0.4.0-win-x64.zip`，双击 `DxVideo.exe`。FFmpeg 已内置在 `ffmpeg/` 里，不需要再装。
+1. 解压 `DxVideo-0.5.0-win-x64.zip`，双击 `DxVideo.exe`。FFmpeg 已内置在 `ffmpeg/` 里，不需要再装。
 2. 把视频拖进窗口（或点“点击选择”，或把视频拖到 `DxVideo.exe` 图标上）。
-3. 选处理方式，想先确认效果就点「先看 2 秒效果」；没问题点「开始」。
+3. 拖时间轴选一帧看原片/处理后对比；右侧换处理方式、放大模型、输出倍率或补帧方案会自动重算这一帧。
+4. 满意后点「开始处理整段」；处理后同一页切换到整段对比：拖分界线、拖时间轴、`‹ ›` 逐帧、空格播放/暂停。
 
 > 绿色版由 `bash scripts/package.sh` 生成：`dist/DxVideo-<版本>-win-x64/` 与同名 zip（内含 6 个已校验模型、ONNX Runtime + DirectML、内置 FFmpeg、WebView2 引导库、worker 与 CLI）。
 > 没有做安装包（MSI/NSIS）：本机没有 MSVC 工具链，且只面向自用。
 
 ## 快速开始（开发）
 
-需要：Rust（GNU 工具链，见 `rust-toolchain.toml` 与 `docs/DEV.md`）、ffmpeg/ffprobe（可用 `docs/poc/cache/ffmpeg/bin/` 里的缓存）、ONNX Runtime DirectML 运行库、模型权重（约 180MB，不进 git）。
+需要：Rust（GNU 工具链，见 `rust-toolchain.toml` 与 `docs/DEV.md`）、ffmpeg/ffprobe（可用 `docs/poc/cache/ffmpeg/bin/` 里的缓存）、ONNX Runtime DirectML 运行库、模型权重（约 52MB，不进 git）。
 
 ```bash
 bash scripts/build.sh            # 产物：target/release/dxvideo-cli.exe 与 dxvideo-worker.exe
 bash scripts/test.sh             # 工作区单测
 bash scripts/build-desktop.sh    # 桌面应用：apps/desktop/target/release/DxVideo.exe
 bash scripts/run-desktop.sh      # 开发方式启动（自动指向仓库内模型/运行库）
-node apps/desktop/tests/e2e.mjs  # 真实桌面端到端自测（约 1 分钟；含 5 个放大模型逐个跑通、对比播放器、2 秒预览、720p 超采样）
+node apps/desktop/tests/e2e.mjs  # 真实桌面端到端自测（约 1 分钟；135 项断言：一页工作台、选帧对比、5 个放大模型逐帧跑通、整段补帧/放大/一起做、720p 超采样、4:3 画幅）
 bash scripts/package.sh          # 绿色版 zip（需先 build-desktop）
 ```
 
@@ -69,7 +74,7 @@ bash scripts/package.sh          # 绿色版 zip（需先 build-desktop）
 | [docs/ROADMAP.md](docs/ROADMAP.md) | 阶段、门禁与验收标准 |
 | [docs/DEV.md](docs/DEV.md) | 开发流程、环境、命令速查、桌面应用调试 |
 | [docs/p1/P1-report.md](docs/p1/P1-report.md) | P1 验收报告（核心链路实测数据） |
-| [docs/p2/P2-report.md](docs/p2/P2-report.md) | P2/P3 验收报告（桌面应用、硬件编码、绿色版） |
+| [docs/p2/P2-report.md](docs/p2/P2-report.md) | P2/P3/P4 验收报告（桌面应用、硬件编码、绿色版） |
 | [docs/poc/P0-report.md](docs/poc/P0-report.md) | P0 可行性门禁报告 |
 | [docs/adr/](docs/adr/) | 架构决策记录 |
 | [CHANGELOG.md](CHANGELOG.md) | 变更记录 |
