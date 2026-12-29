@@ -50,7 +50,7 @@ feat(core): add preset schema with built-in presets
 | Python | 3.13.14（本机） | 只用于模型导出/对照脚本，不是运行依赖；已装 torch 2.16.0+cpu、spandrel 0.4.2、onnx、onnxruntime-directml、onnxconverter-common、ncnn |
 | Node / npm | v22.23.4 / 10.9.9 | 只用于自测脚本（`apps/desktop/tests/e2e.mjs`），界面本身是纯静态 HTML/CSS/JS，无 npm 构建 |
 | Tauri / WebView2 | tauri 2.13（GNU 工具链可编） | 桌面应用在 `apps/desktop/`（自带 `[workspace]`，不参与根 workspace）；本机 WebView2 运行时 159.x 已装 |
-| 模型资产（开发） | `docs/poc/cache/`（gitignored） | `nomosuni2x_fp16.onnx`、`modernspan2x_fp16.onnx`、`span4x_fp16.onnx`、`esrgan_x4plus_anime_fp16.onnx`、`deh264_fp16.onnx`、`rife/rife426.onnx`（v0.4 的 6 个）；用 `--models-dir docs/poc/cache` |
+| 模型资产（开发） | `docs/poc/cache/`（gitignored） | `nomosuni2x_fp16.onnx`、`realplksr_webphoto_fp32.onnx`、`animevideov3_512.onnx`、`animejanai_sharp2x_fp16.onnx`、`rife/rife426.onnx`（v0.7 的 5 个）；用 `--models-dir docs/poc/cache` |
 | 模型资产（正式） | `%LOCALAPPDATA%\DxVideo\models\` | 与 catalog 的 `file` 相对路径一致 |
 | 参考安装 | `C:\Program Files (x86)\REAL Video Enhancer` | 上游 2.4.1 只读参考，不修改 |
 
@@ -75,7 +75,7 @@ apps/desktop/               dxvideo-desktop    Tauri 2 桌面应用（独立 [wo
   tests/e2e.mjs             端到端自测（驱动真实 exe + WebView2 远程调试；`DXVIDEO_E2E_BUNDLED=1` 可测绿色版）
 packaging/README.txt        绿色版包内说明
 dist/                       打包产物（gitignored）
-models/catalog.json         6 个模型（全部 verified、许可可商用：nomosuni-2x / span-4x-nomos8k / modernspanimation-2x / esrgan-x4plus-anime / deh264 / rife-4.26）
+models/catalog.json         5 个模型（全部 verified：nomosuni-2x / realplksr-webphoto-4x / animevideov3-4x / animejanai-v3-sharp-2x（NC 非商用）/ rife-4.26）
 scripts/build.sh, test.sh   构建与回归；build-desktop.sh / run-desktop.sh 桌面应用
 docs/p1/P1-report.md        P1 验收报告（实测数据与复现命令）
 spikes/ort-poc/             P0 遗留 POC，仅作参考，不参与 workspace 构建
@@ -94,7 +94,7 @@ $B run "$C/sample_720p30.mp4" --card both --out "$C/out.mp4" \
    --models-dir "$C" --runtime "$C/ort-runtime/onnxruntime.dll"
 ```
 
-- 不写 `--card` / `--preset`：按推荐规则自动选卡片；`--content live` 用实拍模型 `nomosuni-2x`，`--content anime` 用 `modernspanimation-2x`。`--out-scale <N>` 可强制超采样（4× 模型设 2 或 1）。
+- 不写 `--card` / `--preset`：按推荐规则自动选卡片；`--content live` 用实拍快速模型 `nomosuni-2x`，`--content anime` 用 `animevideov3-4x`（动漫 / 3D 动画）。`--out-scale <N>` 可强制超采样（4× 模型设 2 或 1）。
 - `--json`：最终结果 JSON 到 stdout；`--json-progress`：进度按 JSON 行写 stderr。
 - 环境变量：`DXVIDEO_FFMPEG`、`DXVIDEO_FFPROBE`、`DXVIDEO_ORT_DLL`、`DXVIDEO_MODELS_DIR`、`DXVIDEO_WORKER`、`DXVIDEO_DATA_DIR`（同时兼容读取旧名 `10VE_*`）。
 - 设置文件：`%LOCALAPPDATA%\DxVideo\settings.json`（目前命令行只读，以后界面写）。
@@ -110,12 +110,12 @@ bash scripts/run-desktop.sh            # 开发方式启动（仓库内模型/�
 apps/desktop/target/release/DxVideo.exe "D://Videos//a.mp4"   # 正式方式：也可把视频拖到 exe 上
 bash scripts/build-ffmpeg.sh          # 自建精简 FFmpeg -> vendor/ffmpeg/bin（打包用；gitignored）
 python scripts/test-ffmpeg-min.py      # 精简 FFmpeg 格式回归（13 种容器/编码 × 探测/抽帧/PNG/MJPEG/转码/音频 copy + 编码器自检 + 解码器覆盖）
-node apps/desktop/tests/e2e.mjs        # 端到端自测（约 1 分钟，153 项断言 + 截图；含一页工作台、拖时间轴选帧与自动重算、放大预览（滚轮缩放/平移/放大镜/大图模式）、5 个放大模型逐帧跑通、整段补帧/放大/一起做、720p 超采样 2560×1440、4:3 画幅）
+node apps/desktop/tests/e2e.mjs        # 端到端自测（约 1 分钟，153 项断言 + 截图；含一页工作台、拖时间轴选帧与自动重算、放大预览（滚轮缩放/平移/放大镜/大图模式）、4 个放大模型逐帧跑通、整段补帧/放大/一起做、720p 超采样 2560×1440、4:3 画幅）
 # 用精简 FFmpeg 跑被测应用（测试素材仍由完整缓存生成）
 FFMPEG="D:/AI-project/10VideoEnhancer/vendor/ffmpeg/bin/ffmpeg.exe" FFPROBE="D:/AI-project/10VideoEnhancer/vendor/ffmpeg/bin/ffprobe.exe" \
   node apps/desktop/tests/e2e.mjs
 bash scripts/package.sh                # 绿色版：dist/DxVideo-<版本>-win-x64/ 与同名 zip（默认内置 vendor/ffmpeg/bin 精简 FFmpeg）
-DXVIDEO_E2E_BUNDLED=1 DXVIDEO_E2E_APP="D:/AI-project/10VideoEnhancer/dist/DxVideo-0.6.0-win-x64/DxVideo.exe" \
+DXVIDEO_E2E_BUNDLED=1 DXVIDEO_E2E_APP="D:/AI-project/10VideoEnhancer/dist/DxVideo-0.7.0-win-x64/DxVideo.exe" \
   DXVIDEO_E2E_DIR="C:/Users/zxc/AppData/Local/Temp/dxvideo-e2e-pkg" node apps/desktop/tests/e2e.mjs   # 验证绿色版（用包内精简 FFmpeg）
 ```
 

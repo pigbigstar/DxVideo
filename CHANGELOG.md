@@ -2,6 +2,24 @@
 
 格式参考 Keep a Changelog；版本号遵循语义化版本。
 
+## [0.7.0] - 2026-12-29（模型重选：实拍精修 RealPLKSR · 动漫与 3D animevideov3 · 2D 动漫 AnimeJaNai）
+
+### Changed
+- **内置模型 6 → 5**（实测与选型见 `docs/MODELS.md` §3；用户主看 3D CG / 动漫，同时兼顾实拍与「只要效果好」）：
+  - `nomosuni-2x`（保留，改名「实拍快速 2× 放大」，CC BY 4.0，0.8MB，720p→1440p 约 0.2s/帧）—— 日常批量与预览；
+  - `realplksr-webphoto-4x`（新增，`4xNomosWebPhoto_RealPLKSR`，fp32 29.9MB，CC BY 4.0，`tile_pad=48`，720p 约 2–4s/帧）—— 实拍精修：皮肤/睫毛/发丝/胶片颗粒最真实（PSNR 不占优但观感最好）；
+  - `animevideov3-4x`（新增，`Real-ESRGAN realesr-animevideov3`，2.5MB，BSD-3，固定 `1×3×512×512` 输入，720p→4× 约 0.37s/帧）—— 动漫与 3D CG 主力：4× 实测 3D 30.16/0.9028、2D 27.72/0.8832 均第一，超采样到 2× 与专用 2× 持平；
+  - `animejanai-v3-sharp-2x`（加回，1.2MB，**CC BY-NC-SA 4.0 非商用**，720p→1440p 约 0.25s/帧）—— 纯 2D 动漫 2× 精修：34.21/0.9494，高于 4× 超采样 2.6dB；
+  - `rife-4.26`（不变，MIT，22.8MB）。
+  - 移除 `span-4x-nomos8k`、`modernspanimation-2x`、`esrgan-x4plus-anime`、`deh264`（同时取消「1× 只修不放大」档；4× 模型仍可选 1× / 2× 超采样输出）。
+- **推荐与文案**：`--content anime` → `animevideov3-4x`；`--content live` / 自动仍 `nomosuni-2x`；界面下拉标签更新为「实拍快速 2× / 实拍精修 4×（较慢）/ 动漫与 3D 4× / 动漫锐利 2×（非商用）」，非商用许可在 NOTICE / MODELS / 界面标注。
+- 因项目在 GitHub **免费开源分发**，CC BY-NC-SA 4.0 的 `animejanai-v3-sharp-2x` 合规可用（仅限非商业；商业化需移除该模型，其余 4 个均可商用）。
+- 绿色版：zip 85.1 → 91.5MB（目录 150 → 156MB，模型合计约 57MB）。
+
+### Tests
+- 单测 64 通过 / 1 ignored；`cargo fmt --check` 与 `cargo clippy --workspace --all-targets -D warnings` 零告警。
+- e2e 151/151：开发布局与绿色版（`DXVIDEO_E2E_BUNDLED=1`）均全过（模型列表 4 个 + 自动、4 个放大模型逐帧跑通、720p 4× 超采样、4:3 画幅 640×480）。
+
 ## [0.6.0] - 2026-12-29（单帧放大预览 · 精简内置 FFmpeg）
 
 ### Added

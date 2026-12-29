@@ -108,17 +108,21 @@ pub fn recommend(media: &MediaInfo, hint: ContentHint, catalog: &Catalog) -> Rec
     }
 }
 
-/// 按内容提示挑一个「已验证」的超分模型；Auto 默认用实拍通用 2×（兼容面最广、最快），
-/// 指定「动漫」时优先动漫视频 2×；目标模型未就绪时回退到当前可用的。
+/// 按内容提示挑一个「已验证」的超分模型：
+/// - Auto 默认用实拍快速 2× `nomosuni-2x`（兼容面最广、最快）
+/// - 指定「动漫」（含 3D 动画）用 `animevideov3-4x`（2D 动漫与 3D CG 实测都最好）
+/// - 指定「实拍」用 `nomosuni-2x`（快速日常档；精修 `realplksr-webphoto-4x` 在界面里手动选）
+///
+/// 目标模型未就绪时回退到当前可用的。
 pub fn suggest_upscale_model(catalog: &Catalog, hint: ContentHint) -> Option<String> {
     let verified = catalog.verified(ModelKind::Upscale);
     let by_id = |id: &str| verified.iter().find(|m| m.id == id).map(|m| m.id.clone());
     match hint {
-        ContentHint::Anime => by_id("modernspanimation-2x")
+        ContentHint::Anime => by_id("animevideov3-4x")
             .or_else(|| closing_anime(catalog))
             .or_else(|| verified.first().map(|m| m.id.clone())),
         ContentHint::LiveAction => by_id("nomosuni-2x")
-            .or_else(|| by_id("span-4x-nomos8k"))
+            .or_else(|| by_id("realplksr-webphoto-4x"))
             .or_else(|| verified.first().map(|m| m.id.clone())),
         ContentHint::Auto => {
             by_id("nomosuni-2x").or_else(|| verified.first().map(|m| m.id.clone()))
@@ -210,7 +214,7 @@ mod tests {
     fn live_action_uses_verified_live_model_and_anime_uses_anime_model() {
         let c = Catalog::builtin().unwrap();
         let r = recommend(&media(640, 360, 24.0, None), ContentHint::LiveAction, &c);
-        // 实拍默认给日常主力 nomosuni-2x；实拍精修 4×（span-4x-nomos8k）可在界面里手动选
+        // 实拍默认给快速档 nomosuni-2x；实拍精修 4×（realplksr-webphoto-4x）可在界面里手动选
         assert_eq!(r.suggested_upscale_model.as_deref(), Some("nomosuni-2x"));
         assert_eq!(r.target_fps, Some(48.0));
         assert_eq!(
@@ -219,7 +223,7 @@ mod tests {
         );
         assert_eq!(
             suggest_upscale_model(&c, ContentHint::Anime).as_deref(),
-            Some("modernspanimation-2x")
+            Some("animevideov3-4x")
         );
         assert_eq!(
             suggest_upscale_model(&c, ContentHint::Auto).as_deref(),

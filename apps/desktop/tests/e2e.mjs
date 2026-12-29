@@ -87,10 +87,9 @@ function prepare() {
   if (!fs.existsSync(APP)) throw new Error(`找不到桌面 exe：${APP}（先运行 bash scripts/build-desktop.sh）`);
   if (!BUNDLED) for (const [src, dst] of [
     ['nomosuni2x_fp16.onnx', 'data/models/nomosuni2x_fp16.onnx'],
-    ['modernspan2x_fp16.onnx', 'data/models/modernspan2x_fp16.onnx'],
-    ['esrgan_x4plus_anime_fp16.onnx', 'data/models/esrgan_x4plus_anime_fp16.onnx'],
-    ['span4x_fp16.onnx', 'data/models/span4x_fp16.onnx'],
-    ['deh264_fp16.onnx', 'data/models/deh264_fp16.onnx'],
+    ['realplksr_webphoto_fp32.onnx', 'data/models/realplksr_webphoto_fp32.onnx'],
+    ['animevideov3_512.onnx', 'data/models/animevideov3_512.onnx'],
+    ['animejanai_sharp2x_fp16.onnx', 'data/models/animejanai_sharp2x_fp16.onnx'],
     ['rife/rife426.onnx', 'data/models/rife/rife426.onnx'],
   ]) {
     const d = path.join(E, dst);
@@ -377,12 +376,14 @@ async function main() {
     ok(/160×90/.test(boot.meta), '视频信息含 160×90', boot.meta);
     ok(boot.thumb.startsWith('data:image/jpeg'), '缩略图已生成', boot.thumb);
     ok(/显卡编码/.test(boot.hw) && /DirectML/.test(boot.hw), '硬件加速信息', boot.hw);
-    ok(boot.upOpts.length === 6 && boot.upOpts[0] === 'auto'
-      && ['nomosuni-2x', 'span-4x-nomos8k', 'modernspanimation-2x', 'esrgan-x4plus-anime', 'deh264'].every(id => boot.upOpts.includes(id)),
-      '放大模型列表（自动 + 5 个）', JSON.stringify(boot.upOpts));
+    ok(boot.upOpts.length === 5 && boot.upOpts[0] === 'auto'
+      && ['nomosuni-2x', 'realplksr-webphoto-4x', 'animevideov3-4x', 'animejanai-v3-sharp-2x'].every(id => boot.upOpts.includes(id)),
+      '放大模型列表（自动 + 4 个）', JSON.stringify(boot.upOpts));
     ok(boot.ipOpts.length === 2 && boot.ipOpts[0] === 'auto' && boot.ipOpts[1] === 'rife-4.26', '补帧方案列表（自动 + RIFE 4.26）', JSON.stringify(boot.ipOpts));
     ok(boot.upLabels.some(t => t.includes('（2x-NomosUni_span_multijpg）'))
-      && boot.upLabels.some(t => t.includes('（2x-ModernSpanimationV1）'))
+      && boot.upLabels.some(t => t.includes('（4xNomosWebPhoto_RealPLKSR）'))
+      && boot.upLabels.some(t => t.includes('（Real-ESRGAN realesr-animevideov3）'))
+      && boot.upLabels.some(t => t.includes('（2x-AnimeJaNai V3 Sharp）'))
       && boot.ipLabels.some(t => t.includes('（RIFE 4.26）')), '选项附原模型名', JSON.stringify(boot.upLabels));
     ok(boot.cards.length === 3, '三张处理方式卡片', JSON.stringify(boot.cards));
     ok(boot.cards.find(c => c.card === 'both').badge === true, '推荐角标按视频信息落在「一起做」上', JSON.stringify(boot.cards));
@@ -651,22 +652,22 @@ async function main() {
     ok(/^320×180 · .+ 秒$/.test(f3.chip) && /^50(\.0+)?%$/.test(f3.pos), '换帧后对比滑块回到 50%', JSON.stringify({ chip: f3.chip, pos: f3.pos }));
 
     s0 = await frameSeq();
-    await selectModel('#clarityModel', 'deh264');
-    const chipDeh = await waitFrameSize(160, 90, 90000, s0);
-    const deh = await ev(`({
+    await selectModel('#clarityModel', 'animejanai-v3-sharp-2x');
+    const chipJanai = await waitFrameSize(320, 180, 90000, s0);
+    const janai = await ev(`({
       chip: document.querySelector('#enhanceChip').textContent,
       outHidden: document.querySelector('#outScaleRow').hidden,
-      hint: document.querySelector('#upscaleHint').textContent,
+      opts: [...document.querySelector('#outScaleSelect').options].map(o => o.value),
+      hint: document.querySelector('#outScaleHint').textContent,
       summary: document.querySelector('#outSummary').textContent,
-      note: document.querySelector('#cardNote').textContent,
     })`);
     ok((await frameSeq()) > s0, '换模型后重新计算了这一帧（seq 增加）');
-    ok(deh.chip === chipDeh && /^160×90 · .+ 秒$/.test(deh.chip), 'deh264 单帧输出 160×90', deh.chip);
-    ok(deh.outHidden && /保持 160×90/.test(deh.hint), '1× 模型不显示输出倍率，提示保持原大小', JSON.stringify(deh));
-    ok(/160×90/.test(deh.summary) && /160×90（保持原大小）/.test(deh.note), '1× 模型摘要与卡片说明', JSON.stringify({ s: deh.summary, n: deh.note }));
+    ok(janai.chip === chipJanai && /^320×180 · .+ 秒$/.test(janai.chip), '动漫锐利 2× 单帧输出 320×180', janai.chip);
+    ok(!janai.outHidden && janai.opts.join(',') === 'auto,2,1' && /输出 320×180/.test(janai.hint), '2× 模型输出倍率选项与提示', JSON.stringify(janai));
+    ok(/320×180/.test(janai.summary), '2× 模型摘要', janai.summary);
 
     s0 = await frameSeq();
-    await selectModel('#clarityModel', 'span-4x-nomos8k');
+    await selectModel('#clarityModel', 'realplksr-webphoto-4x');
     await waitFrameSize(640, 360, 120000, s0);
     const sp = await ev(`({
       outHidden: document.querySelector('#outScaleRow').hidden,
@@ -964,14 +965,12 @@ async function main() {
     })()`);
     ok(fk.before !== fk.after && /%$/.test(fk.pos), '单帧对比分界线可键盘调整', JSON.stringify(fk));
 
-    // ---------- G. 5 个放大模型逐帧跑通 ----------
+    // ---------- G. 4 个放大模型逐帧跑通 ----------
     for (const [id, w, h] of [
       ['nomosuni-2x', 320, 180],
-      ['span-4x-nomos8k', 640, 360],
-      ['modernspanimation-2x', 320, 180],
-      ['esrgan-x4plus-anime', 640, 360],
-      ['deh264', 160, 90],
-      ['nomosuni-2x', 320, 180],
+      ['realplksr-webphoto-4x', 640, 360],
+      ['animevideov3-4x', 640, 360],
+      ['animejanai-v3-sharp-2x', 320, 180],
     ]) {
       s0 = await frameSeq();
       await selectModel('#clarityModel', id);
@@ -1056,7 +1055,7 @@ async function main() {
     // ---------- I. 一起做（放大 + 补帧） ----------
     await selectCard('both');
     s0 = await frameSeq();
-    await selectModel('#clarityModel', 'span-4x-nomos8k');
+    await selectModel('#clarityModel', 'animevideov3-4x');
     await waitFrameSize(640, 360, 120000, s0);
     s0 = await frameSeq();
     await selectModel('#interpModel', 'rife-4.26');
@@ -1097,7 +1096,7 @@ async function main() {
 
     s0 = await frameSeq();
     await selectCard('clarity');
-    await selectModel('#clarityModel', 'span-4x-nomos8k');
+    await selectModel('#clarityModel', 'animevideov3-4x');
     const ssChip = await waitFor(`(() => {
       if (document.querySelector('#viewer').dataset.view !== 'frame') return false;
       if (!document.querySelector('#frameBox').classList.contains('is-compare')) return false;
@@ -1183,8 +1182,8 @@ async function main() {
     await waitFor(`document.querySelector('.screen.workspace.is-active') !== null && document.querySelector('#fileName').textContent === 'tiny43.mp4'`, 15000, 'open 4:3 video');
     s0 = await frameSeq();
     await selectCard('clarity');
-    await selectModel('#clarityModel', 'deh264');
-    await waitFrameSize(320, 240, 120000, s0);
+    await selectModel('#clarityModel', 'nomosuni-2x');
+    await waitFrameSize(640, 480, 120000, s0);
     const a43 = await ev(`(() => {
       const box = document.querySelector('#frameBox');
       const r = box.getBoundingClientRect();
@@ -1198,8 +1197,8 @@ async function main() {
       };
     })()`);
     ok(Math.abs(a43.ratio - 4 / 3) < 0.03, '4:3 单帧舞台按真实画幅显示', String(a43.ratio));
-    ok(a43.beforeW === 320 && a43.beforeH === 240 && a43.afterW === 320 && a43.afterH === 240, '4:3 单帧原片/处理后尺寸正确', JSON.stringify(a43));
-    ok(/^320×240 · .+ 秒$/.test(a43.chip), '4:3 单帧标签', a43.chip);
+    ok(a43.beforeW === 320 && a43.beforeH === 240 && a43.afterW === 640 && a43.afterH === 480, '4:3 单帧原片/处理后尺寸正确', JSON.stringify(a43));
+    ok(/^640×480 · .+ 秒$/.test(a43.chip), '4:3 单帧标签', a43.chip);
     await sleep(250);
     await shot('12-aspect43-frame');
 
@@ -1219,12 +1218,12 @@ async function main() {
       };
     })()`);
     ok(Math.abs(r43.ratio - 4 / 3) < 0.03, '4:3 结果舞台按真实画幅显示（不裁切）', String(r43.ratio));
-    ok(r43.vw === 320 && r43.vh === 240, '4:3 结果视频尺寸 320×240', `${r43.vw}x${r43.vh}`);
-    ok(/tiny43_clear\.mp4/.test(r43.sub) && /320×240/.test(r43.sub), '4:3 结果信息', r43.sub);
+    ok(r43.vw === 640 && r43.vh === 480, '4:3 结果视频尺寸 640×480', `${r43.vw}x${r43.vh}`);
+    ok(/tiny43_clear\.mp4/.test(r43.sub) && /640×480/.test(r43.sub), '4:3 结果信息', r43.sub);
     await shot('13-aspect43-result');
     ok(fs.existsSync(OUT_43), '4:3 结果文件存在', OUT_43);
     const probe43 = probeOut(OUT_43);
-    ok(/^320,240,8\/1,4$/.test(probe43), '4:3 产物 320×240 · 8fps · 4 帧', probe43);
+    ok(/^640,480,8\/1,4$/.test(probe43), '4:3 产物 640×480 · 8fps · 4 帧', probe43);
     ok(taskCount() > taskCountAfterClarity, '后续整段处理继续写入任务记录', `${taskCountAfterClarity} -> ${taskCount()}`);
 
     console.log('console:', consoleMsgs.slice(-10));

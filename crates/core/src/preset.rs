@@ -411,10 +411,10 @@ mod tests {
     #[test]
     fn pending_or_wrong_kind_model_is_rejected() {
         let mut c = Catalog::builtin().unwrap();
-        let deh264 = c.models.iter_mut().find(|m| m.id == "deh264").unwrap();
-        deh264.status = crate::catalog::ModelStatus::Pending;
+        let nomos = c.models.iter_mut().find(|m| m.id == "nomosuni-2x").unwrap();
+        nomos.status = crate::catalog::ModelStatus::Pending;
         let mut p = preset_for_card(Card::Clarity);
-        p.upscale_model = Some("deh264".into()); // 临时标记为 pending
+        p.upscale_model = Some("nomosuni-2x".into()); // 临时标记为 pending
         assert!(p.validate(&c).iter().any(|e| e.contains("尚未验证")));
         p.upscale_model = Some("rife-4.26".into()); // interp
         assert!(p.validate(&c).iter().any(|e| e.contains("不是超分模型")));

@@ -1,72 +1,98 @@
 # 模型清单 · MODELS
 
-> 状态图例：`待验证` = 尚未导出 ONNX / 未测；`已验证` = 导出并做 PyTorch 数值对照与 DirectML 实测；`已移除` = v0.4 起不再内置。
+> 状态图例：`待验证` = 尚未导出 ONNX / 未测；`已验证` = 导出并做数值对照与 DirectML 实测；`已移除` = 不再内置。
 > **`models/catalog.json` 是实现与界面读取的唯一数据源**，本文件是说明与决策记录；任何增删改两边同步并写进 commit。
 
-## 1. 最终内置 6 个模型（v0.4.0）
+## 1. 最终内置 5 个模型（v0.7.0）
 
-选型原则：**完全开源可再分发（无需联系作者）+ 角色不重复 + 视频场景优先（快、稳、许可干净）**。
-全部许可为 CC BY 4.0 / MIT / BSD-3-Clause，均可商用与再分发（CC BY 4.0 在 NOTICE 署名）。
+选型原则：**画质优先（用户主看 3D CG / 动漫，也兼顾实拍）+ 角色不重复 + 全部免费可再分发**。
+v0.7 重新做了实拍 / 3D CG / 2D 动漫三类内容的 DirectML 实测（方法见 §3），把 4 个超分模型收敛为「实拍快速 / 实拍精修 / 动漫与 3D 主力 / 纯 2D 动漫精修」各一个。
 
-### 超分 / 修复（5 个）
+### 超分 / 修复（4 个）
 
-| # | id | 中文名（界面） | 原模型名 | 倍率 | 架构 | 许可 | 实测（DirectML，512 tile） |
-|---|---|---|---|---|---|---|---|
-| 1 | `nomosuni-2x` | 实拍通用 2× 放大 | 2x-NomosUni_span_multijpg（Helaman） | 2× | SPAN | CC BY 4.0 | 16.1ms（62.1 tiles/s）；PSNR 57.07dB；0.8MB |
-| 2 | `span-4x-nomos8k` | 实拍精修 4× 放大 | 4x-Nomos8k SPAN（Philip Hofmann） | 4× | SPAN | CC BY 4.0 | 23.6ms（43.9 tiles/s）；PSNR 59.8dB；0.9MB |
-| 3 | `modernspanimation-2x` | 动漫视频 2× 放大 | 2x-ModernSpanimationV1（TNTwise） | 2× | SPAN | MIT | 20.3ms（49.2 tiles/s）；PSNR 57.23dB；1.5MB |
-| 4 | `esrgan-x4plus-anime` | 动漫插画 4× 放大 | Real-ESRGAN x4plus anime 6B | 4× | RRDB | BSD-3-Clause | 119.6ms（8.4 tiles/s）；PSNR 57.5dB vs fp32；9.7MB；较慢 |
-| 5 | `deh264` | 去压缩块 1× | 1x-DeH264 RealPLKSR（Philip Hofmann） | 1× | PLKSR | CC BY 4.0 | 155ms（6.5 tiles/s）；PSNR 54.2dB；15.1MB |
+| # | id | 中文名（界面） | 原模型名 | 倍率 | 架构 | 体积 | 许可 | 实测（RTX 3080，DirectML，512 tile） |
+|---|---|---|---|---|---|---|---|---|
+| 1 | `nomosuni-2x` | 实拍快速 2× 放大 | 2x-NomosUni_span_multijpg（Helaman） | 2× | SPAN | 0.8MB | CC BY 4.0 | 16.1ms/块；720p→1440p 约 0.2s/帧；PSNR 57.07dB（vs PyTorch） |
+| 2 | `realplksr-webphoto-4x` | 实拍精修 4× 放大（较慢） | 4xNomosWebPhoto_RealPLKSR（Philip Hofmann） | 4× | RealPLKSR | 29.9MB（fp32） | CC BY 4.0 | 约 0.4–0.6s/块（pad 48）；720p 约 2–4s/帧；实拍皮肤/睫毛/发丝/颗粒最真实 |
+| 3 | `animevideov3-4x` | 动漫与 3D 4× 放大 | Real-ESRGAN realesr-animevideov3 | 4× | SRVGG | 2.5MB | BSD-3-Clause | 固定 512 输入，约 37ms/块；720p→5120×2880 约 0.37s/帧；3D 与 2D 均为第一 |
+| 4 | `animejanai-v3-sharp-2x` | 动漫锐利 2× 放大（非商用） | 2x-AnimeJaNai V3 Sharp（Compact 430k） | 2× | Compact | 1.2MB | CC BY-NC-SA 4.0（**非商用**） | 14.9ms/块；720p→1440p 约 0.25s/帧；PSNR 66.95dB（vs PyTorch）；2D 动漫 2× 第一 |
 
 ### 补帧（1 个）
 
 | # | id | 中文名（界面） | 原模型名 | 架构 | 许可 | 实测 |
 |---|---|---|---|---|---|---|
-| 6 | `rife-4.26` | 流畅补帧（质量优先） | RIFE 4.26 | IFNet | MIT（hzwer/Practical-RIFE 官方源） | 1280×768 29.0ms/帧；PSNR 100.28dB；输入须 64 对齐 |
+| 5 | `rife-4.26` | 流畅补帧（质量优先） | RIFE 4.26 | IFNet | MIT（hzwer/Practical-RIFE 官方源） | 1280×768 29.0ms/帧；PSNR 100.28dB；输入须 64 对齐 |
 
-> `rife-4.22-lite` 实测 26.8ms/帧，与 4.26 的 29.0ms/帧几乎无差，已移除。
+> 合计约 57MB。`animejanai-v3-sharp-2x` 是唯一的非商用许可模型（CC BY-NC-SA 4.0），仅因项目**免费开源分发**而可用；若项目商业化需移除它（其余 4 个均可商用）。`rife-4.22-lite` 与 4.26 速度几乎无差，不内置。
 
-## 2. 映射到三张卡片
+## 2. 映射到三张卡片 / 场景
 
-| 卡片 | 自动推荐（`suggest_upscale_model`） | 可选模型 | 输出 |
+| 场景 | 推荐模型（`suggest_upscale_model`） | 可选模型 | 输出 |
 |---|---|---|---|
-| 高清放大（实拍） | `nomosuni-2x` | 2× 通用 / 4× 精修 / 1× 去块 | 2×（720p→1440p）或 4×（超限自动超采样到 2×） |
-| 高清放大（动漫） | `modernspanimation-2x` | 2× 视频 / 4× 插画（较慢） | 2× / 4× |
+| 实拍（自动 / `--content live`） | `nomosuni-2x`（快速档） | 精修选 `realplksr-webphoto-4x`（4×，超限自动超采样到 2×） | 2×（720p→1440p）/ 4× |
+| 动漫 · 3D 动画（`--content anime`） | `animevideov3-4x` | 纯 2D 动漫 2× 精修选 `animejanai-v3-sharp-2x` | 4×（720p 自动超采样到 2×，2560×1440）/ 2× |
 | 补帧 | `rife-4.26` | 仅此一个 | 2 倍帧率（30→60、24→48；≥50 帧不推荐） |
 | 一起做 | 按内容选模型 + `rife-4.26` | 同上 | 先补帧再放大（放大后可超采样） |
 
-## 3. 超采样（4× 模型缩到 2×）
+> 界面下拉框直接列出 4 个超分模型（附原模型名），「自动」= `nomosuni-2x`（内容未知时最稳的默认）。
+
+## 3. 选型实测（v0.7，RTX 3080 10GB，ONNX Runtime 1.24.4 DirectML）
+
+方法：3D 素材 3 帧（Big Buck Bunny 2 帧、Sintel 1 帧，原 1280×720 / 1280×512 经 libx264 CRF24 退化到 640×360 作 2× 目标、320×180 作 4× 目标）；2D 动漫 5 图经 JPEG q88 降采样（4× 目标取其中 3 图）；指标为与未退化原图的 PSNR / SSIM（灰度 11×11 σ1.5），不含猫图（原图与退化版构图不一致）。表格为同条件对比：
+
+| 模型 | 3D CG（4×） | 2D 动漫（4×） | 3D CG（2× 目标） | 2D 动漫（2× 目标） |
+|---|---|---|---|---|
+| `animevideov3-4x` | **30.16 / 0.9028** | **27.72 / 0.8832** | 33.52 / 0.940（4×→2× 超采样） | 31.59 / 0.940（4×→2× 超采样） |
+| `realplksr-webphoto-4x` | 28.95 / 0.8664 | 26.08 / 0.8120 | — | — |
+| `animejanai-v3-sharp-2x` | — | — | 33.31 / 0.9367 | **34.21 / 0.9494** |
+| `nomosuni-2x` | — | — | 31.62 / 0.9245 | 31.49 / 0.9358 |
+| 参考：SPAN 4× nomos8k（旧） | 28.82 / 0.8875 | 27.56 / 0.8694 | — | — |
+| 参考：ESRGAN x4plus-anime 6B（旧） | 29.24 / 0.8928 | 24.44 / 0.8389 | — | — |
+| 参考：Real-CUGAN 2× conservative | 29.37 / 0.8993（4×） | 25.74 / 0.8619（4×） | 33.03 / 0.9387 | 30.17 / 0.9299 |
+| 参考：waifu2x cunet n1（cunet n0） | — | — | 34.17 / 0.9443 | 36.69 / 0.9629 |
+
+实拍人像（2 张 720p，退化到 320×180→4× 对比原图）：`realplksr-webphoto-4x` 皮肤、睫毛、发丝细节与胶片颗粒最自然，`animevideov3-4x` 偏平滑塑料感（其 PSNR 反而更高，故实拍不看 PSNR 看观感）。
+
+未选入的候选与原因：
+
+| 候选 | 原因 |
+|---|---|
+| Real-CUGAN（MIT） | 2D 线条视觉最好、3D 也强，但官方 ONNX 及重导出的固定 512 / 去内嵌 Pad 版在 DirectML 上输出均损坏（CPU 正常）；CPU 720p 约 3.37s/帧，不适合整段视频 |
+| waifu2x-ncnn-vulkan（MIT） | PSNR 最高但视觉偏软（线条被磨平）、原生仅 2×、需内置 ncnn+Vulkan 运行时；其 ONNX 在 DML 上输出全零 |
+| MoSR / DAT2 Nomos2 hq | H.264 压缩源上放大出块、太慢（1.6~19.8s/帧） |
+| ESRGAN x4plus（通用 64MB 级） | 比 animevideov3-4x 在 3D 上低 0.3dB、2D 低 1.3dB，体积大 20 倍 |
+
+## 4. 来源与哈希（v0.7.0）
+
+| 模型 | 上游来源 | ONNX 文件 / 字节数 / sha256 | 说明 |
+|---|---|---|---|
+| `nomosuni-2x` | OpenModelDB 2x-NomosUni_span_multijpg（Helaman，SPAN） | `nomosuni2x_fp16.onnx`，840,322 字节，`0c5b84cd7b432dde4390340de426580fb78786ee8054f1f35283f67fd9046dfa` | 沿用 v0.4 导出（fp16 内部、fp32 IO） |
+| `realplksr-webphoto-4x` | HF `kortique/photoview-ai-models` → `permissive/4xNomosWebPhoto_RealPLKSR.onnx`（Phips/4xNomosWebPhoto_RealPLKSR，RealPLKSR，fp32） | `realplksr_webphoto_fp32.onnx`，29,902,650 字节，`71db0d4de2eddc33c6cfe7467e27a20292bfcf1fbfbc7184679e50564efaf5ee` | 原样使用（动态 H/W，opset 17）；tile_pad 48 |
+| `animevideov3-4x` | xinntao/Real-ESRGAN `realesr-animevideov3.pth` → HF `Tomoali/realesr-animevideov3-onnx` `animevideov3_nchw_512x512_fp32.onnx` | `animevideov3_512.onnx`，2,494,775 字节，`8490f877bc3461ad0d8d7f256549ab1560e25ccb72ed8500ec6396c41935d691` | 原样使用；固定 `1×3×512×512 → 1×3×2048×2048`，tile 必须 512 |
+| `animejanai-v3-sharp-2x` | the-database/AnimeJaNai V3 Sharp（`2x_AnimeJaNai_HD_V3_Sharp1_Compact_430k.pth`；权重取自 styler00dollar/VSGAN-tensorrt-docker models release） | `animejanai_sharp2x_fp16.onnx`，1,216,295 字节，`dd558186fbb5bebae1b22aeaf2f9e99fa7849430ed960f50a0f88ece61dd81f9` | 沿用 v0.3 导出（fp16 内部、fp32 IO） |
+| `rife-4.26` | `hzwer/Practical-RIFE` 官方 4.26 权重（Google Drive `1gViYvvQrtETBgU1w8axZSsr7YUuw31uy`，`flownet.pkl` `45c7f741…6f53f`） | `rife/rife426.onnx`，22,786,858 字节，`577beda35445a576307747adad0a8965d28ac6bd6f56b8202ee3f5124eb31088` | 官方源重导出，逐字节一致 |
+
+> 导入命令：`dxvideo-cli models import <模型id> <onnx文件>`（校验 sha256 后原子落盘）。开发缓存放 `docs/poc/cache/`（gitignored）；打包脚本 `scripts/package.sh` 只拷贝 catalog 中 verified 模型的 `file`。
+
+## 5. v0.7 移除的模型及原因
+
+| 模型 | 原因 |
+|---|---|
+| `modernspanimation-2x` | 2D 动漫 2× 不如 `animejanai-v3-sharp-2x`（31.49 vs 34.21），4× 需求由 `animevideov3-4x` 覆盖 |
+| `esrgan-x4plus-anime` | 3D 29.24 / 2D 24.44 均为旧模型中最弱，易过锐改画风；由 `animevideov3-4x` 取代 |
+| `span-4x-nomos8k` | 只做「快而平的 4×」；实拍精修改由 `realplksr-webphoto-4x`（画质），2× 需求由 `nomosuni-2x` 覆盖 |
+| `deh264` | 1× 去块；已取消「只修不放大」档（4× 模型可选 1× / 2× 超采样输出），精简模型数 |
+
+更早移除（v0.4）：`realesrgan-x4plus`（378ms/块，慢 16 倍、塑料感）、`openproteus-2x`（未声明许可）、`drunet`（130MB 纯降噪）、`rife-4.22-lite`（26.8ms vs 29.0ms）、以及当时因非商用许可移除的 `animejanai-v3-sharp-2x`（v0.7 因项目免费开源而加回）。
+
+## 6. 超采样（4× 模型缩到 2×）
 
 - 原因：RTX 30 系 H.264 NVENC 最长边上限 **4096**；720p×4 = 5120×2880 会让编码器直接报 `No capable devices found`（1080p×4 = 3840×2160 刚好能过）。
 - 做法：模型仍按 4× 推理出细节，引擎在送编码器前用 **Lanczos3**（整数倍率、可分离、按行并行，`crates/engine/src/downscale.rs`）缩到目标倍率；输出 2560×1440，编码器不再超限，画面比原生 2× 更干净。耗时按 4× 模型算。
 - 规则：目标倍率 = 模型倍率 ÷ 2^k 中不超过 4096 的最大值（4×→2×、2×→1×）；界面「输出倍率」默认自动，也可手动选「4× 直出 / 2× 超采样 / 1× 超采样」；仍超限时开始前拦住并用中文提示。
 
-## 4. 来源与哈希（v0.4.0）
+## 7. 待办
 
-| 模型 | 上游来源 | pth / 权重 sha256 | ONNX 文件 / sha256 | 导出 |
-|---|---|---|---|---|
-| `nomosuni-2x` | OpenModelDB 2x-NomosUni_span_multijpg（Helaman，2023-12，Google Drive `1PCYo-4R6MgM-cXAsTuMO-tH4tEcO8A8P`） | `e881027d4b6505c4cbbbfdda6405657cf535844aea4b9804526f4a3428363d3a`（8,953,674 字节） | `nomosuni2x_fp16.onnx`，840,322 字节，`0c5b84cd7b432dde4390340de426580fb78786ee8054f1f35283f67fd9046dfa` | `export_spandrel_onnx.py` → `convert_fp16.py`（fp16 内部、fp32 IO） |
-| `span-4x-nomos8k` | HF `Phips/4xNomosUni_span_multijpg`（Philip Hofmann） | — | `span4x_fp16.onnx`，871,503 字节，`95c3fe5dd8a31d7583720db7ddc76806c7e9fa6530716cb51ddc93c60e74942d` | 沿用 P0/P1 |
-| `modernspanimation-2x` | GitHub `TNTwise/Models` release `2x_ModernSpanimationV1` | `bc6ca08ab1eeb9884a5c43c025eda97a5aa9ccfaa567734f426aedf55cf78327`（15,830,922 字节） | `modernspan2x_fp16.onnx`，1,472,577 字节，`761064300a554819c63be88733e10c950a48a14958f130be88c4a584c22caa9f` | 同上 |
-| `esrgan-x4plus-anime` | xinntao/Real-ESRGAN v0.2.2.4 `RealESRGAN_x4plus_anime_6B.pth` | `f872d837…5e99da` | `esrgan_x4plus_anime_fp16.onnx`，9,717,174 字节，`5ad58be2e16797db32a287e427d5b3910d66853c020c214d4df048a984dc46f1` | 沿用 P0 |
-| `deh264` | HF `Phips/1xDeH264_realplksr`（CC BY 4.0） | — | `deh264_fp16.onnx`，15,092,090 字节，`3704a9f2fbd4ecaa2bc043069a0190f02b47921f3a273df111c2e38e9759caf8` | 沿用 P0 |
-| `rife-4.26` | `hzwer/Practical-RIFE` 官方 4.26 权重（Google Drive `1gViYvvQrtETBgU1w8axZSsr7YUuw31uy`） | `flownet.pkl` `45c7f74156704769dc9f85cfcaf8552e1e926f9399dcfa3a553dee88fac6f53f`（与旧镜像一致） | `rife/rife426.onnx`，22,786,858 字节，`577beda35445a576307747adad0a8965d28ac6bd6f56b8202ee3f5124eb31088`（官方源重导出，逐字节一致） | `export_rife_onnx.py` |
-
-> 两条经验：ESRGAN 先转 fp16 再上 DirectML（速度 +58%）；RIFE 动态 warp 需要 `scripts/poc/rife_warp.py` 重写（原版 `warplayer` 会把尺寸固化），管线对边缘复制 pad 后裁回。
-> 导入命令：`dxvideo-cli models import <模型id> <onnx文件>`（校验 sha256 后原子落盘）。
-
-## 5. v0.4 移除的 5 个模型及原因
-
-| 模型 | 原因 |
-|---|---|
-| `realesrgan-x4plus` | 旧 RRDB 写实 4×，实测 378.3ms/块，比 SPAN 4×（23.6ms）慢约 16 倍，720p 每帧约 2.3s；GAN 塑料感；由 `span-4x-nomos8k` 接替，720p 自动超采样到 2× |
-| `openproteus-2x` | 发布页未声明许可，不适合公开分发；由 `nomosuni-2x`（CC BY 4.0）接替 |
-| `animejanai-v3-sharp-2x` | CC BY-NC-SA 4.0（非商用）；由 `modernspanimation-2x`（MIT）接替 |
-| `drunet` | 130MB 纯降噪，体积占一半，干净视频用不上；界面精简 |
-| `rife-4.22-lite` | 26.8ms/帧 vs 4.26 的 29.0ms/帧，3080 上没有意义 |
-
-## 6. 待办
-
-- [x] v0.4 模型替换：`nomosuni-2x`、`modernspanimation-2x` 导出 ONNX fp16 并数值对照；RIFE 4.26 官方源复核；catalog / NOTICE / 预设 / 推荐 / e2e 全部同步
+- [x] v0.7 模型替换：catalog / NOTICE / 预设 / 推荐 / 前端标签 / e2e / 文档全部同步
 - [ ] 为已验证模型准备公开下载地址（`download_url`），让 `models fetch` 与界面引导下载可用
 - [ ] 备选（均 CC BY 4.0，未内置）：`2xHFA2kSPAN`、`2xHFA2kAVCOmniSR`、`2xHFA2kAVCSRFormer_light`、`2xHFA2kShallowESRGAN`；**不可用（NC）**：`2x-AnimeUp`、`2x-AniScale`、`Ani4K v2`、`2x-AnimeSharpV4`

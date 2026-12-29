@@ -20,11 +20,10 @@
   /* ---------- 静态对照表（与 models/catalog.json / DESIGN.md 对齐） ---------- */
   const CARD_NAME = { clarity: '高清放大', smoothness: '补帧', both: '一起做' };
   const UPSCALE_LABELS = {
-    'nomosuni-2x': '实拍通用 2× 放大',
-    'span-4x-nomos8k': '实拍精修 4× 放大',
-    'modernspanimation-2x': '动漫视频 2× 放大',
-    'esrgan-x4plus-anime': '动漫插画 4× 放大',
-    'deh264': '去压缩块 1×',
+    'nomosuni-2x': '实拍快速 2× 放大',
+    'realplksr-webphoto-4x': '实拍精修 4× 放大（较慢）',
+    'animevideov3-4x': '动漫与 3D 4× 放大',
+    'animejanai-v3-sharp-2x': '动漫锐利 2× 放大（非商用）',
   };
   const INTERP_LABELS = {
     'rife-4.26': '流畅补帧（质量优先）',

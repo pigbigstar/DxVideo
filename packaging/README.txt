@@ -1,4 +1,4 @@
-DxVideo · 本地视频高清放大 / 补帧（绿色版 v0.6.0）
+DxVideo · 本地视频高清放大 / 补帧（绿色版 v0.7.0）
 ====================================================
 
 【第一次使用，只需两步】
@@ -40,11 +40,12 @@ DxVideo · 本地视频高清放大 / 补帧（绿色版 v0.6.0）
   保存位置、外观（浅色 / 深色）、模型文件夹、复制诊断信息。
 
 【已知情况】
-- 内置 6 个已验证模型（下拉框里中文名后面括号显示原模型名）：
-  实拍通用 2× 放大（2x-NomosUni_span_multijpg）、实拍精修 4× 放大（4x-Nomos8k SPAN）、
-  动漫视频 2× 放大（2x-ModernSpanimationV1）、动漫插画 4× 放大（Real-ESRGAN x4plus anime 6B）、
-  去压缩块 1×（1x-DeH264 RealPLKSR）、流畅补帧（RIFE 4.26）。
-  全部为可再分发/可商用许可（CC BY 4.0、MIT、BSD-3-Clause），署名见 NOTICE.txt。
+- 内置 5 个已验证模型（下拉框里中文名后面括号显示原模型名）：
+  实拍快速 2× 放大（2x-NomosUni_span_multijpg）、实拍精修 4× 放大（4xNomosWebPhoto_RealPLKSR，较慢）、
+  动漫与 3D 4× 放大（Real-ESRGAN realesr-animevideov3）、动漫锐利 2× 放大（2x-AnimeJaNai V3 Sharp）、
+  流畅补帧（RIFE 4.26）。
+  其中“动漫锐利 2×”是 CC BY-NC-SA 4.0 许可，仅限非商业使用（本项目免费分发）；其余 4 个可商用。
+  作者署名、来源与许可见 NOTICE.txt。
 - 画面最长边超过 4096 的输出会被拦住并提示改用「2× 超采样」（显卡 H.264 编码上限）。
 - 需要系统有 WebView2 运行时（Windows 11 自带；缺的话安装 “Microsoft Edge WebView2 Runtime”）。
 - 所有处理都在本机完成，不上传任何数据。
@@ -52,6 +53,8 @@ DxVideo · 本地视频高清放大 / 补帧（绿色版 v0.6.0）
 - 从旧版（10VE）升级：首次启动会自动复制旧设置、预设与最近处理记录到
   %LOCALAPPDATA%\DxVideo，不会动旧目录里的文件。
 - v0.4 的「先看 2 秒效果」已移除：改为拖动时间轴选一帧做无损单帧对比。
+- v0.7 模型调整：实拍精修改用 4xNomosWebPhoto_RealPLKSR（画质更好、较慢，可先用实拍快速 2× 预览）；
+  动漫与 3D 改用 realesr-animevideov3（4×）；新增 2D 动漫精修 AnimeJaNai V3 Sharp（2×，仅非商用）。
 
 【许可】
 - 本软件代码：MIT License（见 NOTICE.txt）。

@@ -180,11 +180,11 @@ mod tests {
     use super::*;
 
     #[test]
-    fn builtin_catalog_is_valid_and_has_six_curated_models() {
+    fn builtin_catalog_is_valid_and_has_five_curated_models() {
         let c = Catalog::builtin().unwrap();
-        assert_eq!(c.models.len(), 6);
-        assert_eq!(c.models.iter().filter(|m| m.is_ready()).count(), 6);
-        assert_eq!(c.verified(ModelKind::Upscale).len(), 5);
+        assert_eq!(c.models.len(), 5);
+        assert_eq!(c.models.iter().filter(|m| m.is_ready()).count(), 5);
+        assert_eq!(c.verified(ModelKind::Upscale).len(), 4);
         assert_eq!(c.verified(ModelKind::Interp).len(), 1);
         // 全部模型都补齐了原模型名（界面下拉框展示用）
         assert!(c.models.iter().all(|m| m.orig_name.is_some()));
@@ -195,9 +195,18 @@ mod tests {
             nomos.orig_name.as_deref(),
             Some("2x-NomosUni_span_multijpg")
         );
-        let up = c.get("esrgan-x4plus-anime").unwrap();
-        assert_eq!(up.kind, ModelKind::Upscale);
-        assert_eq!(up.scale, Some(4));
+        let plksr = c.get("realplksr-webphoto-4x").unwrap();
+        assert_eq!(plksr.kind, ModelKind::Upscale);
+        assert_eq!(plksr.scale, Some(4));
+        assert_eq!(plksr.tile_pad, Some(48));
+        let anim = c.get("animevideov3-4x").unwrap();
+        assert_eq!(anim.kind, ModelKind::Upscale);
+        assert_eq!(anim.scale, Some(4));
+        assert_eq!(anim.tile, Some(512));
+        assert!(anim.license.as_deref().unwrap_or("").starts_with("BSD-3"));
+        let janai = c.get("animejanai-v3-sharp-2x").unwrap();
+        assert_eq!(janai.scale, Some(2));
+        assert!(janai.license.as_deref().unwrap_or("").contains("NC"));
         let rife = c.get("rife-4.26").unwrap();
         assert_eq!(rife.kind, ModelKind::Interp);
         assert_eq!(rife.pad_multiple, Some(64));

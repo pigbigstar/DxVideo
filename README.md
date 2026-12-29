@@ -13,7 +13,7 @@
 - **拖时间轴选帧，单帧滑块对比**：时间轴按帧步进（`‹ ›` 逐帧可点），拖动时先低清速览，松手即用当前方案处理这一帧并与原片滑块对比（默认 50%，指针拖动或 ←/→ 微调）；换模型、换输出倍率、换处理方式会**自动重算当前帧**。
 - **原片就是原片**：单帧原片与处理后都是**无损 PNG、原始分辨率**的本地文件（不再走 960 宽 JPEG 预览），去掉了旧版对比层上的模糊/降饱和滤镜；舞台按视频真实画幅显示（4:3 / 16:9 / 竖屏都不裁切）。
 - **放大预览（看清细节）**：单帧舞台支持**滚轮缩放（1×–8×，以光标为锚）+ 拖动平移**，`适应 | 1:1 | − | +` 工具条、双击在「适应 ↔ 1:1」切换、键盘 `+` / `-` / `0`；**放大镜**（跟随光标的浮窗，左原片 / 右处理后同一局部，滚轮切 2×/3×/4×）；**大图模式**（隐藏右侧方案栏，铺满窗口，Esc 退出）。放大后分界线仍按屏幕比例切分、两侧对齐同一视野。
-- **三种处理方式**：高清放大、补帧（帧率翻倍）、一起做；界面同屏可选放大模型、补帧方案和预设（内置 3 个 + 自己存）。模型选项显示中文角色并附原模型名（如 `实拍通用 2× 放大（2x-NomosUni_span_multijpg）`）。补帧没有单帧意义，选「补帧」时单帧区只显示原片并附一句说明。
+- **三种处理方式**：高清放大、补帧（帧率翻倍）、一起做；界面同屏可选放大模型、补帧方案和预设（内置 3 个 + 自己存）。模型选项显示中文角色并附原模型名（如 `实拍快速 2× 放大（2x-NomosUni_span_multijpg）`）。补帧没有单帧意义，选「补帧」时单帧区只显示原片并附一句说明。
 - **4× 超采样到 2×（先放大 4 倍再缩 2 倍）**：用 4× 模型时多一个「输出倍率」：默认自动——最长边放得下 4096 就 4× 直出，放不下（例如 720p×4 = 5120×2880 超出显卡 H.264 编码上限）就自动先 4× 放大再缩到 2× 输出 2560×1440，画面比原生 2× 更干净；也可以手动选「2× 超采样」。单帧对比同样遵守超采样并标注 `4× 超采样到 2×`，超限时在原片区直接给出中文提示；输出仍超限时会在开始前拦住。
 - **整段视频对比**：结果视图仍是原片与结果两个视频同步播放，时间轴可拖到任意位置、可上一帧 / 下一帧（按输出帧率）、可播放 / 暂停（空格键也行），可拖动分界线左右对比；视频无法在界面解码时自动回退为逐帧无损抽图。「返回预览」回到同一页的帧视图，可继续换方案。
 - **最近处理**：空状态列出最近记录，点任意一条直接打开原片与结果的整段对比，并能返回预览。
@@ -25,7 +25,7 @@
 - **旧版数据自动迁移**：首次启动会把旧 `%LOCALAPPDATA%\10VE` 里的设置、预设、最近处理复制到 `%LOCALAPPDATA%\DxVideo`（不覆盖已有文件，旧目录保留）。
 - **命令行版 `dxvideo-cli`**：`probe / run / presets / models / doctor`，适合批处理；`--encoder auto|nvenc|qsv|amf|x264`。
 
-> 升级说明（v0.5 → v0.6）：单帧舞台加了放大预览（滚轮缩放 / 平移、放大镜、大图模式）；内置 FFmpeg 换成自建精简版，绿色版 zip 从 187MB 降到约 待填MB —— 解码、探测、编码能力与原来一致（AV1 由 libaom 软解）。
+> 升级说明（v0.5 → v0.6）：单帧舞台加了放大预览（滚轮缩放 / 平移、放大镜、大图模式）；内置 FFmpeg 换成自建精简版，绿色版 zip 从 187MB 降到约 85MB —— 解码、探测、编码能力与原来一致（AV1 由 libaom 软解）。
 
 | 选帧对比（补帧只显示原片） | 处理中（同一页） | 整段结果对比 |
 |---|---|---|
@@ -45,17 +45,17 @@
 
 ## 直接使用（绿色版）
 
-1. 解压 `DxVideo-0.6.0-win-x64.zip`，双击 `DxVideo.exe`。FFmpeg 已内置在 `ffmpeg/` 里，不需要再装。
+1. 解压 `DxVideo-0.7.0-win-x64.zip`，双击 `DxVideo.exe`。FFmpeg 已内置在 `ffmpeg/` 里，不需要再装。
 2. 把视频拖进窗口（或点“点击选择”，或把视频拖到 `DxVideo.exe` 图标上）。
 3. 拖时间轴选一帧看原片/处理后对比；看不清细节时滚轮缩放、拖动平移，或打开「放大镜」「大图」；右侧换处理方式、放大模型、输出倍率或补帧方案会自动重算这一帧。
 4. 满意后点「开始处理整段」；处理后同一页切换到整段对比：拖分界线、拖时间轴、`‹ ›` 逐帧、空格播放/暂停。
 
-> 绿色版由 `bash scripts/package.sh` 生成：`dist/DxVideo-<版本>-win-x64/` 与同名 zip（内含 6 个已校验模型、ONNX Runtime + DirectML、内置 FFmpeg、WebView2 引导库、worker 与 CLI）。
+> 绿色版由 `bash scripts/package.sh` 生成：`dist/DxVideo-<版本>-win-x64/` 与同名 zip（内含 5 个已校验模型、ONNX Runtime + DirectML、内置 FFmpeg、WebView2 引导库、worker 与 CLI）。
 > 没有做安装包（MSI/NSIS）：本机没有 MSVC 工具链，且只面向自用。
 
 ## 快速开始（开发）
 
-需要：Rust（GNU 工具链，见 `rust-toolchain.toml` 与 `docs/DEV.md`）、ffmpeg/ffprobe（可用 `docs/poc/cache/ffmpeg/bin/` 里的完整缓存）、ONNX Runtime DirectML 运行库、模型权重（约 52MB，不进 git）。打包用的精简 FFmpeg 由 `bash scripts/build-ffmpeg.sh` 自建到 `vendor/ffmpeg/bin/`（gitignored，需要 w64devkit、curl、unzip、git、perl）。
+需要：Rust（GNU 工具链，见 `rust-toolchain.toml` 与 `docs/DEV.md`）、ffmpeg/ffprobe（可用 `docs/poc/cache/ffmpeg/bin/` 里的完整缓存）、ONNX Runtime DirectML 运行库、模型权重（约 57MB，不进 git）。打包用的精简 FFmpeg 由 `bash scripts/build-ffmpeg.sh` 自建到 `vendor/ffmpeg/bin/`（gitignored，需要 w64devkit、curl、unzip、git、perl）。
 
 ```bash
 bash scripts/build.sh            # 产物：target/release/dxvideo-cli.exe 与 dxvideo-worker.exe
@@ -64,11 +64,11 @@ bash scripts/build-desktop.sh    # 桌面应用：apps/desktop/target/release/Dx
 bash scripts/run-desktop.sh      # 开发方式启动（自动指向仓库内模型/运行库）
 bash scripts/build-ffmpeg.sh     # 自建精简 FFmpeg → vendor/ffmpeg/bin（打包用）
 python scripts/test-ffmpeg-min.py # 精简 FFmpeg 格式回归（123 项）
-node apps/desktop/tests/e2e.mjs  # 真实桌面端到端自测（约 2 分钟；153 项断言：一页工作台、选帧对比、放大预览、5 个放大模型逐帧跑通、整段补帧/放大/一起做、720p 超采样、4:3 画幅）
+node apps/desktop/tests/e2e.mjs  # 真实桌面端到端自测（约 2 分钟；153 项断言：一页工作台、选帧对比、放大预览、4 个放大模型逐帧跑通、整段补帧/放大/一起做、720p 超采样、4:3 画幅）
 bash scripts/package.sh          # 绿色版 zip（需先 build-desktop；默认内置 vendor/ffmpeg/bin 精简 FFmpeg）
 ```
 
-模型：`models/catalog.json` 共 6 个，**全部已验证、许可均可再分发/商用**：实拍通用 2× `nomosuni-2x`（CC BY 4.0）、实拍精修 4× `span-4x-nomos8k`（CC BY 4.0）、动漫视频 2× `modernspanimation-2x`（MIT）、动漫插画 4× `esrgan-x4plus-anime`（BSD-3）、去压缩块 1× `deh264`（CC BY 4.0）、流畅补帧 `rife-4.26`（MIT，官方源）。用 `dxvideo-cli models list` 查看；`models import <id> <onnx>` 导入并校验 sha256。选型与许可记录见 `docs/MODELS.md`。
+模型：`models/catalog.json` 共 5 个，全部已验证、可免费再分发：实拍快速 2× `nomosuni-2x`（CC BY 4.0）、实拍精修 4× `realplksr-webphoto-4x`（CC BY 4.0）、动漫与 3D 4× `animevideov3-4x`（BSD-3）、动漫锐利 2× `animejanai-v3-sharp-2x`（CC BY-NC-SA 4.0，**非商用**）、流畅补帧 `rife-4.26`（MIT，官方源）。用 `dxvideo-cli models list` 查看；`models import <id> <onnx>` 导入并校验 sha256。选型、实测与许可记录见 `docs/MODELS.md`。
 
 ## 文档
 
@@ -77,7 +77,7 @@ bash scripts/package.sh          # 绿色版 zip（需先 build-desktop；默认
 | [docs/PRD.md](docs/PRD.md) | 产品需求：给谁用、解决什么、不做什么 |
 | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | 技术架构与数据流 |
 | [docs/DESIGN.md](docs/DESIGN.md) | 设计系统与交互规范 |
-| [docs/MODELS.md](docs/MODELS.md) | 6 个模型的选型、许可与实测数据 |
+| [docs/MODELS.md](docs/MODELS.md) | 5 个模型的选型、实测数据与许可 |
 | [docs/ROADMAP.md](docs/ROADMAP.md) | 阶段、门禁与验收标准 |
 | [docs/DEV.md](docs/DEV.md) | 开发流程、环境、命令速查、桌面应用调试 |
 | [docs/p1/P1-report.md](docs/p1/P1-report.md) | P1 验收报告（核心链路实测数据） |
@@ -90,5 +90,5 @@ bash scripts/package.sh          # 绿色版 zip（需先 build-desktop；默认
 
 - 本项目代码：MIT（见 [LICENSE](LICENSE)）。
 - 本项目为独立实现（洁净室）：不包含 [TNTwise/REAL-Video-Enhancer](https://github.com/TNTwise/REAL-Video-Enhancer)（AGPL-3.0）的任何源码，仅在产品形态上参考并致谢。
-- 绿色版内置 FFmpeg（BtbN FFmpeg-Builds 的 GPLv3 构建，独立可执行文件，由主程序以命令行方式调用；对应许可证在 `ffmpeg/COPYING.GPLv3.txt`，源码见 [BtbN/FFmpeg-Builds](https://github.com/BtbN/FFmpeg-Builds) 与 [ffmpeg.org](https://ffmpeg.org/download.html)）。
+- 绿色版内置 FFmpeg（自建精简版 FFmpeg 8.1，GPLv3，构建脚本 `scripts/build-ffmpeg.sh`，独立可执行文件，由主程序以命令行方式调用；许可证在 `ffmpeg/COPYING.GPLv3.txt`，来源见 [NOTICE](NOTICE) 与 [ffmpeg.org](https://ffmpeg.org/download.html)）。
 - 模型权重版权归各自作者所有，第三方组件与模型许可见 [NOTICE](NOTICE)。

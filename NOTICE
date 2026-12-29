@@ -10,26 +10,28 @@ DxVideo · 第三方组件与模型声明
 1. nomosuni-2x（nomosuni2x_fp16.onnx）
    来源：OpenModelDB 2x-NomosUni_span_multijpg（Helaman，SPAN；pth sha256 e881027d…3d3a，导出为 ONNX fp16）
    许可：CC BY 4.0（Helaman）
-2. span-4x-nomos8k（span4x_fp16.onnx）
-   来源：Phips/4xNomosUni_span_multijpg（Philip Hofmann，SPAN，导出为 ONNX fp16）
-   许可：CC BY 4.0（Philip Hofmann）
-3. modernspanimation-2x（modernspan2x_fp16.onnx）
-   来源：GitHub TNTwise/Models release 2x_ModernSpanimationV1（2x_ModernSpanimationV1.pth，sha256 bc6ca08a…8327，导出为 ONNX fp16）
-   许可：MIT（TNTwise）
-4. esrgan-x4plus-anime（esrgan_x4plus_anime_fp16.onnx）
-   来源：xinntao/Real-ESRGAN v0.2.2.4 RealESRGAN_x4plus_anime_6B.pth（导出为 ONNX fp16）
+2. realplksr-webphoto-4x（realplksr_webphoto_fp32.onnx）
+   来源：Phips/4xNomosWebPhoto_RealPLKSR（Philip Hofmann，RealPLKSR，fp32；
+         文件取自 HF kortique/photoview-ai-models permissive/4xNomosWebPhoto_RealPLKSR.onnx）
+   许可：CC BY 4.0（Philip Hofmann / Phips）
+3. animevideov3-4x（animevideov3_512.onnx）
+   来源：xinntao/Real-ESRGAN realesr-animevideov3.pth（ONNX 取自 HF Tomoali/realesr-animevideov3-onnx
+         的 animevideov3_nchw_512x512_fp32.onnx，固定 512×512 输入 fp32）
    许可：BSD-3-Clause（xinntao/Real-ESRGAN）
-5. deh264（deh264_fp16.onnx）
-   来源：Phips/1xDeH264_realplksr（Philip Hofmann，RealPLKSR，导出为 ONNX fp16）
-   许可：CC BY 4.0（Philip Hofmann）
-6. rife-4.26（rife/rife426.onnx）
+4. animejanai-v3-sharp-2x（animejanai_sharp2x_fp16.onnx）
+   来源：the-database/AnimeJaNai V3 Sharp（2x_AnimeJaNai_HD_V3_Sharp1_Compact_430k.pth，Compact 2×；
+         权重取自 styler00dollar/VSGAN-tensorrt-docker models release，导出为 ONNX fp16）
+   许可：CC BY-NC-SA 4.0（the-database/AnimeJaNai）—— **仅限非商业使用**
+   说明：本项目免费开源分发；如需商业使用，请移除该模型文件（其余 4 个模型均可商用）。
+5. rife-4.26（rife/rife426.onnx）
    来源：hzwer/Practical-RIFE 官方 4.26 权重（Google Drive 1gViYvvQrtETBgU1w8axZSsr7YUuw31uy，flownet.pkl sha256 45c7f741…6f53f；由官方源重新导出 ONNX，与既有文件逐字节一致）
    许可：MIT（hzwer/Practical-RIFE）
 
-说明：v0.4.0 起不再随包分发以下模型——openproteus-2x（发布页未声明许可）、
-animejanai-v3-sharp-2x（CC BY-NC-SA 4.0，非商用）、drunet（130MB，纯降噪）、
-realesrgan-x4plus（较慢的 RRDB 写实 4×）、rife-4.22-lite（与 4.26 速度几乎相同）。
-全部内置模型许可为 CC BY 4.0 ×3、MIT ×2、BSD-3-Clause ×1，均可再分发与商用，署名见上。
+说明：v0.7.0 起不再随包分发以下模型——modernspanimation-2x（由 animevideov3-4x 取代）、
+esrgan-x4plus-anime（由 animevideov3-4x 取代）、span-4x-nomos8k（由 realplksr-webphoto-4x 取代）、
+deh264（1× 去块，已取消）；另 openproteus-2x（未声明许可）、drunet（130MB，纯降噪）、
+realesrgan-x4plus（较慢的 RRDB 写实 4×）、rife-4.22-lite（与 4.26 速度几乎相同）亦不分发。
+内置 5 个模型许可：CC BY 4.0 ×2、BSD-3-Clause ×1、MIT ×1、CC BY-NC-SA 4.0 ×1（非商用），署名见上。
 
 运行时组件：
 
