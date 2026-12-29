@@ -147,7 +147,7 @@ pub fn run_pipeline(
     progress(&prep);
     control.checkpoint()?;
 
-    // 启动推理 worker（独立进程）。模型加载 + DirectML 图捕获会话初始化约 0.6–0.8 秒，
+    // 启动推理 worker（独立进程）。模型加载 + DirectML 会话初始化约 0.6–0.8 秒，
     // 放到后台线程里与解码/编码进程启动、编码器探测重叠，缩短开跑前等待。
     let mut worker: Option<WorkerClient> = None;
     let worker_init = if needs_upscale || needs_interp {

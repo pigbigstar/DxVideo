@@ -1,12 +1,11 @@
 use std::path::{Path, PathBuf};
 
 use ort::environment::Environment;
-use ort::memory::{AllocationDevice, Allocator, AllocatorType, MemoryInfo, MemoryType};
-use ort::session::{IoBinding, Session};
+use ort::session::Session;
 use ort::value::{Tensor, TensorElementType, ValueType};
 
 use crate::error::{classify_run_error, InferenceError, InferenceResult};
-use crate::upscale::{create_binding, open_session, probe_model_inputs, spatial_overrides};
+use crate::upscale::{open_session, probe_model_inputs, spatial_overrides};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct InterpOptions {
@@ -55,21 +54,15 @@ pub fn scene_mad(a: &[u8], b: &[u8], w: usize, h: usize) -> f32 {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum OutKind {
-    /// 新版模型：输出 NHWC uint8（量化融合在 ONNX 尾部），图捕获 + IoBinding。
+    /// 新版模型：输出 NHWC uint8（量化融合在 ONNX 尾部）。
     U8Nhwc,
     /// 旧模型：输出 NCHW float32。
     F32Chw,
 }
 
-/// 新版模型的一次会话（绑定尺寸 pw×ph，带图捕获）。
+/// 新版模型的一次会话（输入尺寸固定为 pw×ph）。
 struct Inner {
     session: Session,
-    binding: Option<IoBinding>,
-    capture: bool,
-    fallback_used: bool,
-    img0: Option<Tensor<f32>>,
-    img1: Option<Tensor<f32>>,
-    timestep: Option<Tensor<f32>>,
     pw: usize,
     ph: usize,
 }
@@ -81,7 +74,6 @@ pub struct InterpEngine {
     pad_multiple: usize,
     kind: OutKind,
     names: [String; 3],
-    output_name: String,
     img_ty: ValueType,
     /// 旧模型路径常驻会话。
     legacy_session: Option<Session>,
@@ -110,7 +102,7 @@ impl InterpEngine {
                 inputs.len()
             )));
         }
-        let (out_name, out_ty) = outputs
+        let (_, out_ty) = outputs
             .first()
             .cloned()
             .ok_or_else(|| InferenceError::ModelLoad("补帧模型没有输出".into()))?;
@@ -135,7 +127,7 @@ impl InterpEngine {
         ];
         let img_ty = inputs[0].1.clone();
         let legacy_session = if kind == OutKind::F32Chw {
-            Some(open_session(&env, model_path, opts.device_id, &[], false)?)
+            Some(open_session(&env, model_path, opts.device_id, &[])?)
         } else {
             None
         };
@@ -146,7 +138,6 @@ impl InterpEngine {
             pad_multiple: opts.pad_multiple,
             kind,
             names,
-            output_name: out_name,
             img_ty,
             legacy_session,
             inner: None,
@@ -187,66 +178,14 @@ impl InterpEngine {
         }
     }
 
-    fn ensure_inner(&mut self, pw: usize, ph: usize, allow_capture: bool) -> InferenceResult<()> {
+    fn ensure_inner(&mut self, pw: usize, ph: usize) -> InferenceResult<()> {
         if matches!(&self.inner, Some(inner) if inner.pw == pw && inner.ph == ph) {
             return Ok(());
         }
-        self.inner = None; // 先释放旧会话/绑定再建新的
+        self.inner = None; // 先释放旧会话再建新的
         let overrides = spatial_overrides(&self.img_ty, ph as i64, pw as i64);
-        let mut capture = allow_capture;
-        let (session, binding) = loop {
-            match open_session(
-                &self.env,
-                &self.model_path,
-                self.device_id,
-                &overrides,
-                capture,
-            ) {
-                Ok(s) => {
-                    if capture {
-                        match create_binding(&s, &self.output_name) {
-                            Ok(b) => break (s, Some(b)),
-                            Err(e) => {
-                                log_eprintln(&format!(
-                                    "[inference] 补帧输出绑定失败，退回普通推理：{e}"
-                                ));
-                                capture = false;
-                                continue;
-                            }
-                        }
-                    }
-                    break (s, None);
-                }
-                Err(e) if capture => {
-                    log_eprintln(&format!("[inference] 补帧图捕获不可用，退回普通推理：{e}"));
-                    capture = false;
-                }
-                Err(e) => return Err(e),
-            }
-        };
-        let (img0, img1, timestep) = if binding.is_some() {
-            let shape = [1usize, 3, ph, pw];
-            let a = Tensor::<f32>::new(&Allocator::default(), shape)
-                .map_err(|e| InferenceError::Run(format!("分配补帧输入张量失败：{e}")))?;
-            let b = Tensor::<f32>::new(&Allocator::default(), shape)
-                .map_err(|e| InferenceError::Run(format!("分配补帧输入张量失败：{e}")))?;
-            let t = Tensor::<f32>::new(&Allocator::default(), [1usize, 1, 1, 1])
-                .map_err(|e| InferenceError::Run(format!("分配时间步张量失败：{e}")))?;
-            (Some(a), Some(b), Some(t))
-        } else {
-            (None, None, None)
-        };
-        self.inner = Some(Inner {
-            session,
-            binding,
-            capture,
-            fallback_used: false,
-            img0,
-            img1,
-            timestep,
-            pw,
-            ph,
-        });
+        let session = open_session(&self.env, &self.model_path, self.device_id, &overrides)?;
+        self.inner = Some(Inner { session, pw, ph });
         Ok(())
     }
 
@@ -261,36 +200,9 @@ impl InterpEngine {
         ph: usize,
         timestep: f32,
     ) -> InferenceResult<Vec<u8>> {
-        self.ensure_inner(pw, ph, true)?;
-        let result = {
-            let inner = self.inner.as_mut().expect("ensure_inner 已建");
-            if inner.binding.is_some() {
-                run_bound(inner, &self.names, a, b, w, h, pw, ph, timestep)
-            } else {
-                run_plain_u8(inner, &self.names, a, b, w, h, pw, ph, timestep)
-            }
-        };
-        match result {
-            Ok(out) => Ok(out),
-            Err(e) => {
-                // 图捕获在个别驱动上可能到运行期才失败：退回普通会话重试一次
-                let can_fallback = self
-                    .inner
-                    .as_ref()
-                    .is_some_and(|i| i.capture && !i.fallback_used && !e.is_oom());
-                if !can_fallback {
-                    return Err(e);
-                }
-                log_eprintln(&format!(
-                    "[inference] 补帧图捕获执行失败，退回普通推理：{e}"
-                ));
-                self.inner = None;
-                self.ensure_inner(pw, ph, false)?;
-                let inner = self.inner.as_mut().expect("已重建普通会话");
-                inner.fallback_used = true;
-                run_plain_u8(inner, &self.names, a, b, w, h, pw, ph, timestep)
-            }
-        }
+        self.ensure_inner(pw, ph)?;
+        let inner = self.inner.as_mut().expect("ensure_inner 已建");
+        run_plain_u8(inner, &self.names, a, b, w, h, pw, ph, timestep)
     }
 
     /// 旧模型（NCHW float32 输出）路径：保持原有行为。
@@ -351,13 +263,7 @@ impl InterpEngine {
     #[allow(dead_code)]
     pub(crate) fn rebuild(&mut self, env: &Environment) -> InferenceResult<()> {
         self.legacy_session = if self.kind == OutKind::F32Chw {
-            Some(open_session(
-                env,
-                &self.model_path,
-                self.device_id,
-                &[],
-                false,
-            )?)
+            Some(open_session(env, &self.model_path, self.device_id, &[])?)
         } else {
             None
         };
@@ -399,56 +305,6 @@ fn pack_planes(dst: &mut [f32], rgb: &[u8], w: usize, h: usize, pw: usize, ph: u
             }
         }
     }
-}
-
-#[allow(clippy::too_many_arguments)]
-fn run_bound(
-    inner: &mut Inner,
-    names: &[String; 3],
-    a: &[u8],
-    b: &[u8],
-    w: usize,
-    h: usize,
-    pw: usize,
-    ph: usize,
-    timestep: f32,
-) -> InferenceResult<Vec<u8>> {
-    let Inner {
-        session,
-        binding,
-        img0,
-        img1,
-        timestep: tt,
-        ..
-    } = inner;
-    let binding = binding.as_mut().expect("binding 存在");
-    let img0 = img0.as_mut().expect("img0 存在");
-    let img1 = img1.as_mut().expect("img1 存在");
-    let tt = tt.as_mut().expect("timestep 存在");
-    {
-        let (_, d0) = img0.extract_tensor_mut();
-        pack_planes(d0, a, w, h, pw, ph);
-        let (_, d1) = img1.extract_tensor_mut();
-        pack_planes(d1, b, w, h, pw, ph);
-        let (_, dt) = tt.extract_tensor_mut();
-        dt[0] = timestep;
-    }
-    binding
-        .bind_input(names[0].as_str(), &*img0)
-        .map_err(|e| classify_run_error(format!("补帧输入绑定失败：{e}")))?;
-    binding
-        .bind_input(names[1].as_str(), &*img1)
-        .map_err(|e| classify_run_error(format!("补帧输入绑定失败：{e}")))?;
-    binding
-        .bind_input(names[2].as_str(), &*tt)
-        .map_err(|e| classify_run_error(format!("补帧输入绑定失败：{e}")))?;
-    let outputs = session
-        .run_binding(binding)
-        .map_err(|e| classify_run_error(format!("补帧推理失败：{e}")))?;
-    let (shape, data) = outputs[0]
-        .try_extract_tensor::<u8>()
-        .map_err(|e| InferenceError::Run(format!("读取输出失败：{e}")))?;
-    crop_nhwc_u8(shape, data, w, h, pw, ph)
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -518,22 +374,6 @@ fn crop_nhwc_u8(
         rgb[di..di + row_bytes].copy_from_slice(&data[si..si + row_bytes]);
     }
     Ok(rgb)
-}
-
-fn log_eprintln(s: &str) {
-    eprintln!("{s}");
-}
-
-/// 保留给未来直接构造 MemoryInfo 的调用点（与 upscale 的绑定路径保持一致）。
-#[allow(dead_code)]
-fn cpu_output_mem() -> InferenceResult<MemoryInfo<'static>> {
-    MemoryInfo::new(
-        AllocationDevice::CPU,
-        0,
-        AllocatorType::Device,
-        MemoryType::CPUOutput,
-    )
-    .map_err(|e| InferenceError::Run(format!("创建输出内存信息失败：{e}")))
 }
 
 #[cfg(test)]

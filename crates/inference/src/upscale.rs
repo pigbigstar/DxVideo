@@ -2,9 +2,8 @@ use std::path::{Path, PathBuf};
 
 use ort::environment::Environment;
 use ort::ep;
-use ort::memory::{AllocationDevice, Allocator, AllocatorType, MemoryInfo, MemoryType};
 use ort::session::builder::GraphOptimizationLevel;
-use ort::session::{IoBinding, Session};
+use ort::session::Session;
 use ort::value::{Tensor, TensorElementType, ValueType};
 
 use crate::error::{classify_run_error, InferenceError, InferenceResult};
@@ -58,7 +57,7 @@ impl UpscaleOptions {
 /// 模型输出的布局。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum OutMode {
-    /// 新版模型：NHWC uint8（量化已融合进 ONNX 尾部），走 IoBinding + DirectML 图捕获。
+    /// 新版模型：NHWC uint8（量化已融合进 ONNX 尾部）。
     U8Nhwc,
     /// 旧模型 / 用户导入模型：NCHW float32（逐块转 u8）。
     F32Chw,
@@ -68,7 +67,6 @@ enum OutMode {
 struct ModelIo {
     input_name: String,
     input_ty: ValueType,
-    output_name: String,
     output_ty: ValueType,
 }
 
@@ -105,19 +103,18 @@ fn probe_model_io(env: &Environment, model: &Path) -> InferenceResult<ModelIo> {
         .into_iter()
         .next()
         .ok_or_else(|| InferenceError::ModelLoad("模型没有输入".into()))?;
-    let (output_name, output_ty) = outputs
+    let (_, output_ty) = outputs
         .into_iter()
         .next()
         .ok_or_else(|| InferenceError::ModelLoad("模型没有输出".into()))?;
     Ok(ModelIo {
         input_name,
         input_ty,
-        output_name,
         output_ty,
     })
 }
 
-/// 按 NCHW 布局把输入张量的符号维度（n/h/w）固定为具体数值，供图捕获使用。
+/// 按 NCHW 布局把输入张量的符号维度（n/h/w）固定为具体数值。
 /// 返回去重后的 (维度符号名, 数值) 列表。
 pub(crate) fn spatial_overrides(ty: &ValueType, h: i64, w: i64) -> Vec<(String, i64)> {
     let ValueType::Tensor {
@@ -155,20 +152,13 @@ pub(crate) fn open_session(
     model: &Path,
     device_id: i32,
     overrides: &[(String, i64)],
-    capture: bool,
 ) -> InferenceResult<Session> {
     let mut builder = Session::builder(env)
         .map_err(|e| InferenceError::ModelLoad(e.to_string()))?
         .with_optimization_level(GraphOptimizationLevel::Level3)
         .map_err(|e| InferenceError::ModelLoad(e.to_string()))?;
-    // 注意：配置项与维度覆盖必须在注册 DirectML EP 之前写入——
-    // `with_execution_providers` 会立刻创建 DML EP，它在创建时读取 `ep.dml.enable_graph_capture`，
-    // 之后再写这项就不会生效（不报错但图捕获保持关闭）。
-    if capture {
-        builder = builder
-            .with_config_entry("ep.dml.enable_graph_capture", "1")
-            .map_err(|e| InferenceError::ModelLoad(format!("DirectML 图捕获配置失败：{e}")))?;
-    }
+    // 维度覆盖必须写在注册 DirectML EP 之前：`with_execution_providers` 会立刻创建
+    // DML EP，之后再写入的配置/覆盖不会生效。
     for (name, value) in overrides {
         builder = builder.with_dimension_override(name, *value).map_err(|e| {
             InferenceError::ModelLoad(format!("固定输入维度 {name}={value} 失败：{e}"))
@@ -181,23 +171,6 @@ pub(crate) fn open_session(
     builder
         .commit_from_file(model)
         .map_err(|e| InferenceError::ModelLoad(format!("{}：{e}", model.display())))
-}
-
-pub(crate) fn create_binding(session: &Session, output_name: &str) -> InferenceResult<IoBinding> {
-    let mut binding = session
-        .create_binding()
-        .map_err(|e| InferenceError::Run(format!("创建 IoBinding 失败：{e}")))?;
-    let out_mem = MemoryInfo::new(
-        AllocationDevice::CPU,
-        0,
-        AllocatorType::Device,
-        MemoryType::CPUOutput,
-    )
-    .map_err(|e| InferenceError::Run(format!("创建输出内存信息失败：{e}")))?;
-    binding
-        .bind_output_to_device(output_name, &out_mem)
-        .map_err(|e| InferenceError::Run(format!("绑定模型输出失败：{e}")))?;
-    Ok(binding)
 }
 
 /// 给定维度和 tile 边长，算出覆盖整个维度的所有 tile 起点（最后一块贴住边缘）。
@@ -255,15 +228,8 @@ pub struct UpscaleEngine {
     model_path: PathBuf,
     device_id: i32,
     session: Option<Session>,
-    binding: Option<IoBinding>,
-    capture: bool,
-    /// 捕获模式第一次运行失败时的兜底：改回普通会话重试一次。
-    capture_fallback_used: bool,
     input_name: String,
-    output_name: String,
     mode: OutMode,
-    /// 复用输入张量（IoBinding 路径），避免每块 clone 整块输入。
-    input_tensor: Option<Tensor<f32>>,
     tile: usize,
     base_tile: usize,
     pad: usize,
@@ -309,66 +275,29 @@ impl UpscaleEngine {
             model_path: model_path.to_path_buf(),
             device_id: opts.device_id,
             session: None,
-            binding: None,
-            capture: false,
-            capture_fallback_used: false,
             input_name: io.input_name,
-            output_name: io.output_name,
             mode,
-            input_tensor: None,
             tile: opts.tile,
             base_tile: opts.tile,
             pad: opts.tile_pad,
             scale: opts.scale,
             downgrades: 0,
         };
-        if mode == OutMode::U8Nhwc {
-            // 先试图开启 DirectML 图捕获；失败则退回普通会话（仍可用，只是慢）。
-            match engine.build_session(&overrides, true) {
-                Ok(()) => {}
-                Err(e) => {
-                    log_eprintln(&format!("[inference] 图捕获不可用，退回普通推理：{e}"));
-                    engine.build_session(&overrides, false)?;
-                }
-            }
-        } else {
-            engine.build_session(&overrides, false)?;
-        }
+        engine.build_session(&overrides)?;
         Ok(engine)
     }
 
-    /// 按当前 tile 建会话（必要时附带维度覆盖与图捕获）。先释放旧资源再建新的，
-    /// 避免 DirectML 上两个捕获会话并存时创建失败。
-    fn build_session(&mut self, overrides: &[(String, i64)], capture: bool) -> InferenceResult<()> {
-        self.binding = None;
-        self.input_tensor = None;
+    /// 按当前 tile 建会话（先释放旧会话，避免两个 DML 会话同时占用显存）。
+    fn build_session(&mut self, overrides: &[(String, i64)]) -> InferenceResult<()> {
         self.session = None;
-        let session = open_session(
-            &self.env,
-            &self.model_path,
-            self.device_id,
-            overrides,
-            capture,
-        )?;
-        if capture {
-            let binding = create_binding(&session, &self.output_name)?;
-            let tensor =
-                Tensor::<f32>::new(&Allocator::default(), [1usize, 3, self.tile, self.tile])
-                    .map_err(|e| InferenceError::Run(format!("分配输入张量失败：{e}")))?;
-            self.binding = Some(binding);
-            self.input_tensor = Some(tensor);
-            self.capture = true;
-        } else {
-            self.capture = false;
-        }
+        let session = open_session(&self.env, &self.model_path, self.device_id, overrides)?;
         self.session = Some(session);
         Ok(())
     }
 
     fn rebuild_current(&mut self) -> InferenceResult<()> {
         let overrides = self.current_overrides();
-        let capture = self.mode == OutMode::U8Nhwc && self.capture;
-        self.build_session(&overrides, capture)
+        self.build_session(&overrides)
     }
 
     fn current_overrides(&self) -> Vec<(String, i64)> {
@@ -423,17 +352,7 @@ impl UpscaleEngine {
                     downgrades_done += 1;
                     self.rebuild_current()?;
                 }
-                Err(e) => {
-                    // 捕获模式在个别驱动上可能到运行期才失败：退回普通会话重试一次
-                    if self.capture && !self.capture_fallback_used && self.mode == OutMode::U8Nhwc {
-                        self.capture_fallback_used = true;
-                        log_eprintln(&format!("[inference] 图捕获执行失败，退回普通推理：{e}"));
-                        let overrides = self.current_overrides();
-                        self.build_session(&overrides, false)?;
-                        continue;
-                    }
-                    return Err(e);
-                }
+                Err(e) => return Err(e),
             }
         }
     }
@@ -445,7 +364,7 @@ impl UpscaleEngine {
         }
     }
 
-    /// 新版模型：输出 NHWC uint8，图捕获 + IoBinding，逐块只需 memcpy 到目标帧。
+    /// 新版模型：输出 NHWC uint8，逐块推理后按 memcpy 贴回目标帧。
     fn upscale_once_u8(&mut self, rgb: &[u8], w: usize, h: usize) -> InferenceResult<Vec<u8>> {
         let (tile, pad, scale) = (self.tile, self.pad, self.scale);
         let (ow, oh) = (w * scale, h * scale);
@@ -454,55 +373,22 @@ impl UpscaleEngine {
         let step = tile.saturating_sub(2 * pad).max(1);
         let xs = tile_starts(w, tile, step);
         let ys = tile_starts(h, tile, step);
-
-        if self.capture {
-            let Self {
-                session,
-                binding,
-                input_tensor,
-                input_name,
-                ..
-            } = self;
-            let session = session.as_mut().expect("capture 会话已建");
-            let binding = binding.as_mut().expect("capture 绑定已建");
-            let input_tensor = input_tensor.as_mut().expect("capture 输入张量已建");
-            for &sy in &ys {
-                for &sx in &xs {
-                    {
-                        let (_shape, data) = input_tensor.extract_tensor_mut();
-                        pack_tile(data, rgb, w, h, sx, sy, tile);
-                    }
-                    binding
-                        .bind_input(input_name.as_str(), &*input_tensor)
-                        .map_err(|e| classify_run_error(format!("超分输入绑定失败：{e}")))?;
-                    let outputs = session
-                        .run_binding(binding)
-                        .map_err(|e| classify_run_error(format!("超分推理失败：{e}")))?;
-                    let (shape, data) = outputs[0]
-                        .try_extract_tensor::<u8>()
-                        .map_err(|e| InferenceError::Run(format!("读取输出失败：{e}")))?;
-                    check_u8_shape(shape, ts)?;
-                    blit_tile(&mut dst, ow, oh, data, ts, sx, sy, scale);
-                }
-            }
-        } else {
-            let session = self.session.as_mut().expect("普通会话已建");
-            let input_name = self.input_name.clone();
-            let mut buf = vec![0f32; 3 * tile * tile];
-            for &sy in &ys {
-                for &sx in &xs {
-                    pack_tile(&mut buf, rgb, w, h, sx, sy, tile);
-                    let tensor = Tensor::from_array(([1usize, 3, tile, tile], buf.clone()))
-                        .map_err(|e| InferenceError::Run(e.to_string()))?;
-                    let outputs = session
-                        .run(ort::inputs![input_name.as_str() => tensor])
-                        .map_err(|e| classify_run_error(format!("超分推理失败：{e}")))?;
-                    let (shape, data) = outputs[0]
-                        .try_extract_tensor::<u8>()
-                        .map_err(|e| InferenceError::Run(format!("读取输出失败：{e}")))?;
-                    check_u8_shape(shape, ts)?;
-                    blit_tile(&mut dst, ow, oh, data, ts, sx, sy, scale);
-                }
+        let input_name = self.input_name.clone();
+        let session = self.session.as_mut().expect("会话已建");
+        let mut buf = vec![0f32; 3 * tile * tile];
+        for &sy in &ys {
+            for &sx in &xs {
+                pack_tile(&mut buf, rgb, w, h, sx, sy, tile);
+                let tensor = Tensor::from_array(([1usize, 3, tile, tile], buf.clone()))
+                    .map_err(|e| InferenceError::Run(e.to_string()))?;
+                let outputs = session
+                    .run(ort::inputs![input_name.as_str() => tensor])
+                    .map_err(|e| classify_run_error(format!("超分推理失败：{e}")))?;
+                let (shape, data) = outputs[0]
+                    .try_extract_tensor::<u8>()
+                    .map_err(|e| InferenceError::Run(format!("读取输出失败：{e}")))?;
+                check_u8_shape(shape, ts)?;
+                blit_tile(&mut dst, ow, oh, data, ts, sx, sy, scale);
             }
         }
         Ok(dst)

@@ -115,7 +115,7 @@ node apps/desktop/tests/e2e.mjs        # 端到端自测（约 1 分钟，151 �
 FFMPEG="D:/AI-project/10VideoEnhancer/vendor/ffmpeg/bin/ffmpeg.exe" FFPROBE="D:/AI-project/10VideoEnhancer/vendor/ffmpeg/bin/ffprobe.exe" \
   node apps/desktop/tests/e2e.mjs
 bash scripts/package.sh                # 绿色版：dist/DxVideo-<版本>-win-x64/ 与同名 zip（默认内置 vendor/ffmpeg/bin 精简 FFmpeg）
-DXVIDEO_E2E_BUNDLED=1 DXVIDEO_E2E_APP="D:/AI-project/10VideoEnhancer/dist/DxVideo-0.8.0-win-x64/DxVideo.exe" \
+DXVIDEO_E2E_BUNDLED=1 DXVIDEO_E2E_APP="D:/AI-project/10VideoEnhancer/dist/DxVideo-0.8.1-win-x64/DxVideo.exe" \
   DXVIDEO_E2E_DIR="C:/Users/zxc/AppData/Local/Temp/dxvideo-e2e-pkg" node apps/desktop/tests/e2e.mjs   # 验证绿色版（用包内精简 FFmpeg）
 ```
 
