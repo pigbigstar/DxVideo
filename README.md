@@ -9,7 +9,7 @@
 
 ## 现在能做什么（v0.8.3 桌面版）
 
-- **更直接的方案栏（v0.8.3）**：去掉处理方式三张卡片、全部「自动」选项和预设。右侧只剩三项显式选择：放大模型（不放大 + 4 个模型）、输出倍率（默认模型直出，超 4096 自动降档并置灰超限项）、补帧（不补帧 + RIFE 4.26）。选了模型就是放大，不补帧就是不补帧，两个都选「无」时禁用开始。打开视频会按分辨率 / 帧率预选具体模型并标注（不再显示“自动”）。模型下拉文案精简、不再出现“非商用”；模型许可与项目来源（最初为替代 REAL Video Enhancer 的使用体验而重写）统一放在「更多设置 → 关于」。
+- **更直接的方案栏（v0.8.3）**：去掉处理方式三张卡片、全部「自动」选项和预设。右侧只剩三项显式选择：放大模型（不放大 + 4 个模型）、输出倍率（默认模型直出，超 4096 自动降档并置灰超限项）、补帧（不补帧 + RIFE 4.26）。选了模型就是放大，不补帧就是不补帧，两个都选「无」时禁用开始。打开视频会按分辨率 / 帧率预选具体模型并标注（不再显示“自动”）。模型下拉文案精简、不再出现“非商用”；模型许可说明统一放在「更多设置 → 关于」。
 - **更简洁的设置（v0.8.2）**：去掉容易误解或普通用户用不到的「输出质量 / 处理速度 / 模型文件夹」——桌面端导出固定用高画质（CRF 18）与自动编码档，需要细调可用命令行 `--crf` / `--encoder-preset`；「最近处理」可一键清空（只清记录，不删已生成的视频）；更多设置底部新增「关于」（版本 / 作者 / GitHub）与诊断信息。
 - **更小、更快（v0.8.1）**：绿色版 zip 从 95.9MB 降到 **47.7MB（-50%）**：模型 5 个合计 31MB（原 57MB，权重 fp16 存储 + 量化/转置融合进模型尾部直接输出 8 位）、DirectML.dll 改用系统自带、内置 FFmpeg 精简到 22.5MB（原 56MB）。处理端解码 / 推理 / 编码三段并行、4× 模型带 2× 直出变体、worker 退出不再等 3.5 秒；实测（RTX 3080，720p30 60 帧 `clip720.mp4`，对比 v0.7.0）：动漫 4×→2× 从 19.7s 降到 **8.5s（约 2.3 倍）**，20 秒长片（600 帧）约 **7.4 帧/秒**（v0.7 约 3 帧/秒），补帧 60→120 帧从 4.7s 降到 **2.9s**，实拍 2× 9.6s。模型、画质与功能与 v0.7 一致。
 - **一页工作台**：除“更多设置”外全部在同一页——顶部文件条，左侧舞台 + 时间轴，右侧方案栏（放大模型 / 输出倍率 / 补帧 / 输出摘要 / 开始处理整段）。处理中也留在同一页（进度、剩余时间、画面预览、暂停/取消），完成后再切换到整段结果对比。
@@ -23,7 +23,7 @@
 - **默认用显卡**：推理走 DirectML（不需要装 CUDA / cuDNN）；视频编码自动探测 NVIDIA NVENC → Intel QSV → AMD AMF，都不支持才回退 CPU（x264）。实际用的编码器在“更多设置 → 硬件加速”里看得到。
 - **导出固定 MP4**：H.264 + yuv420p + faststart；音频尽量原样保留（不兼容的编码转 AAC 192k）；输出名自动加 `_clear` / `_smooth` / `_enhanced`，不覆盖原片。
 - **处理过程看得见**：进度、剩余时间、当前进度对应的画面预览；可暂停 / 继续 / 取消（取消会清理半成品）。
-- **更多设置**：保存位置、浅色 / 深色外观、硬件加速（显示实际推理与编码器）、关于（版本 / 作者 / GitHub 占位、代码与模型许可、来源说明）与复制脱敏诊断信息。
+- **更多设置**：保存位置、浅色 / 深色外观、硬件加速（显示实际推理与编码器）、关于（版本 / 作者 / GitHub 占位、代码与模型许可说明）与复制脱敏诊断信息。
 - **内置精简 FFmpeg**：绿色版自带自建的精简 `ffmpeg/ffmpeg.exe`（`--enable-small -Os`，17.3MB）与极简 `ffmpeg/ffprobe.exe`（只做媒体探测，5.2MB），两个 exe 合计约 22.5MB（原完整版 322MB），解压即用；保留全部解码器与常见容器、AV1 软解（libaom）、libx264 与 NVENC/QSV/AMF 硬编、AAC/PNG/MJPEG。自定义安装的 FFmpeg 仍可通过环境变量 / 设置覆盖。
 - **旧版数据自动迁移**：首次启动会把旧 `%LOCALAPPDATA%\10VE` 里的设置、预设、最近处理复制到 `%LOCALAPPDATA%\DxVideo`（不覆盖已有文件，旧目录保留）。
 - **命令行版 `dxvideo-cli`**：`probe / run / presets / models / doctor`，适合批处理；`--encoder auto|nvenc|qsv|amf|x264`。
@@ -67,7 +67,7 @@ bash scripts/build-desktop.sh    # 桌面应用：apps/desktop/target/release/Dx
 bash scripts/run-desktop.sh      # 开发方式启动（自动指向仓库内模型/运行库）
 bash scripts/build-ffmpeg.sh     # 自建精简 FFmpeg（--enable-small）与极简 ffprobe → vendor/ffmpeg/bin（打包用）
 python scripts/test-ffmpeg-min.py # 精简 FFmpeg 格式回归（123 项）
-node apps/desktop/tests/e2e.mjs  # 真实桌面端到端自测（约 2 分钟；156 项断言：一页工作台、选帧对比、放大预览、4 个放大模型逐帧跑通、整段补帧/放大/一起做、720p 超采样与 4× 降档、4:3 画幅、设置面板/关于许可与最近处理清空）
+node apps/desktop/tests/e2e.mjs  # 真实桌面端到端自测（约 2 分钟；155 项断言：一页工作台、选帧对比、放大预览、4 个放大模型逐帧跑通、整段补帧/放大/一起做、720p 超采样与 4× 降档、4:3 画幅、设置面板/关于许可与最近处理清空）
 bash scripts/package.sh          # 绿色版 zip（需先 build-desktop；默认内置 vendor/ffmpeg/bin 精简 FFmpeg）
 ```
 
@@ -98,6 +98,6 @@ bash scripts/package.sh          # 绿色版 zip（需先 build-desktop；默认
 ## 许可证与来源
 
 - 本项目代码：MIT（见 [LICENSE](LICENSE)）。
-- 本项目为独立实现（洁净室）：不包含 [TNTwise/REAL-Video-Enhancer](https://github.com/TNTwise/REAL-Video-Enhancer)（AGPL-3.0）的任何源码、UI 文件或图片资源；项目最初为替代其使用体验而重写，仅在产品形态上参考并致谢。
+- 本项目为独立实现（洁净室）：不包含 [TNTwise/REAL-Video-Enhancer](https://github.com/TNTwise/REAL-Video-Enhancer)（AGPL-3.0）的任何源码，仅在产品形态上参考并致谢。
 - 绿色版内置 FFmpeg（自建精简版 FFmpeg 8.1，GPLv3，构建脚本 `scripts/build-ffmpeg.sh`，独立可执行文件，由主程序以命令行方式调用；许可证在 `ffmpeg/COPYING.GPLv3.txt`，来源见 [NOTICE](NOTICE) 与 [ffmpeg.org](https://ffmpeg.org/download.html)）。
 - 模型权重版权归各自作者所有，第三方组件与模型许可见 [NOTICE](NOTICE)。

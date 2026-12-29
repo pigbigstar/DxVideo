@@ -110,7 +110,7 @@ bash scripts/run-desktop.sh            # 开发方式启动（仓库内模型/�
 apps/desktop/target/release/DxVideo.exe "D://Videos//a.mp4"   # 正式方式：也可把视频拖到 exe 上
 bash scripts/build-ffmpeg.sh          # 自建精简 FFmpeg -> vendor/ffmpeg/bin（打包用；gitignored）
 python scripts/test-ffmpeg-min.py      # 精简 FFmpeg 格式回归（13 种容器/编码 × 探测/抽帧/PNG/MJPEG/转码/音频 copy + 编码器自检 + 解码器覆盖）
-node apps/desktop/tests/e2e.mjs        # 端到端自测（约 2 分钟，156 项断言 + 截图；含一页工作台、拖时间轴选帧与自动重算、显式模型/补帧/输出倍率、放大预览（滚轮缩放/平移/放大镜/大图模式）、4 个放大模型逐帧跑通、整段补帧/放大/一起做、720p 4× 默认降档到 2× 超采样 2560×1440、4:3 画幅、关于许可与来源、最近处理清空）
+node apps/desktop/tests/e2e.mjs        # 端到端自测（约 2 分钟，155 项断言 + 截图；含一页工作台、拖时间轴选帧与自动重算、显式模型/补帧/输出倍率、放大预览（滚轮缩放/平移/放大镜/大图模式）、4 个放大模型逐帧跑通、整段补帧/放大/一起做、720p 4× 默认降档到 2× 超采样 2560×1440、4:3 画幅、关于许可、最近处理清空）
 # 用精简 FFmpeg 跑被测应用（测试素材仍由完整缓存生成）
 FFMPEG="D:/AI-project/10VideoEnhancer/vendor/ffmpeg/bin/ffmpeg.exe" FFPROBE="D:/AI-project/10VideoEnhancer/vendor/ffmpeg/bin/ffprobe.exe" \
   node apps/desktop/tests/e2e.mjs

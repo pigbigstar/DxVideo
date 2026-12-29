@@ -3,8 +3,7 @@ DxVideo · 第三方组件与模型声明
 
 本项目代码：MIT License（见 LICENSE）。
 本项目为独立实现（洁净室），不包含 REAL-Video-Enhancer（AGPL-3.0）的任何源码。
-本项目最初为替代 TNTwise/REAL-Video-Enhancer（上游 REAL Video Enhancer）的使用体验而开始，
-仅在交互形态上参考，特此致谢；不含其任何源码、UI 文件或图片资源。
+交互形态上参考了 TNTwise/REAL-Video-Enhancer，特此致谢。
 
 随绿色版分发的模型权重（models/）版权归各自作者所有，按各自许可证使用：
 

@@ -464,7 +464,6 @@ async function main() {
       hasSpeed: !!document.querySelector('#speedSeg'),
       hasModels: !!document.querySelector('#openModelsBtn') || !!document.querySelector('#modelsDir'),
       licenses: document.querySelector('#aboutLicenses').textContent,
-      source: document.querySelector('.about-list').textContent,
       note: document.querySelector('.sheet-note').textContent,
     })`);
     ok(sheet.open && sheet.aria === 'false', '设置面板打开', JSON.stringify(sheet));
@@ -476,7 +475,6 @@ async function main() {
     ok(!sheet.hasQuality && !sheet.hasSpeed && !sheet.hasModels, '设置面板已去掉输出质量 / 处理速度 / 模型文件', JSON.stringify(sheet));
     ok(/CC BY-NC-SA 4\.0/.test(sheet.licenses) && /仅限非商业使用/.test(sheet.licenses) && /MIT/.test(sheet.licenses) && /NomosUni|AnimeJaNai|RIFE/.test(sheet.licenses),
       '关于区列出模型许可（含非商业说明）', sheet.licenses);
-    ok(/REAL Video Enhancer/.test(sheet.source) && /独立实现/.test(sheet.source) && /MIT/.test(sheet.source), '关于区写明来源与许可', sheet.source);
     ok(/方案栏/.test(sheet.note), '设置面板说明指向右侧方案栏', sheet.note);
     const diag = await ev(`window.__TAURI__.core.invoke('diagnostics')`);
     ok(/视频编码：/.test(diag) && /模型：/.test(diag) && /导出格式：MP4/.test(diag), '诊断信息内容', diag);
