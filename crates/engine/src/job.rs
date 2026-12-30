@@ -27,8 +27,12 @@ pub struct InterpModelConfig {
     pub path: PathBuf,
     /// 输入宽高对齐倍数（RIFE 为 64）。
     pub pad_multiple: u32,
-    /// 首版只支持 2。
+    /// 旧行为：按整数倍补帧（仅支持 2，CLI/旧任务兼容用）。
     pub fps_multiplier: u32,
+    /// 目标输出帧率（如 60.0）：按时间轴补到该帧率（支持 24→60 这类非整数倍）；
+    /// Some 时忽略 fps_multiplier；None 时按 fps_multiplier（2×）处理。
+    #[serde(default)]
+    pub target_fps: Option<f64>,
 }
 
 /// 一次已解析好模型路径的任务。
@@ -81,10 +85,12 @@ impl PipelineJob {
                     }
                 }
                 Some(u) => {
-                    if o == 0 || o > u.scale || u.scale % o != 0 {
+                    // 模型实际输出倍率（变体会内置一部分降采样）
+                    let engine_scale = (u.scale / u.variant_downscale.max(1)).max(1);
+                    if o == 0 || o > engine_scale {
                         return Err(format!(
-                            "输出倍率不合法：模型 {}×、目标 {}×（目标需为模型倍率的整数分之一）",
-                            u.scale, o
+                            "输出倍率不合法：模型 {}×（实际输出 {}×）、目标 {}×",
+                            u.scale, engine_scale, o
                         ));
                     }
                 }
@@ -111,9 +117,13 @@ impl PipelineJob {
             }
         }
         if let Some(i) = &self.interp {
-            if i.fps_multiplier != 2 {
+            if let Some(t) = i.target_fps {
+                if !t.is_finite() || t < 1.0 || t > 240.0 {
+                    return Err(format!("补帧目标帧率不合法：{t}"));
+                }
+            } else if i.fps_multiplier != 2 {
                 return Err(format!(
-                    "首版补帧只支持 2 倍帧率，收到 {}",
+                    "补帧倍率只支持 2 倍（或指定目标帧率），收到 {}",
                     i.fps_multiplier
                 ));
             }
@@ -205,7 +215,20 @@ mod tests {
             path: "r.onnx".into(),
             pad_multiple: 64,
             fps_multiplier: 3,
+            target_fps: None,
         });
+        assert!(j.validate().is_err());
+        // 指定目标帧率时不再要求整数倍率（24→60 这类非整数倍可用）
+        let mut j = job();
+        j.interp = Some(InterpModelConfig {
+            id: "r".into(),
+            path: "r.onnx".into(),
+            pad_multiple: 64,
+            fps_multiplier: 2,
+            target_fps: Some(60.0),
+        });
+        assert!(j.validate().is_ok());
+        j.interp.as_mut().unwrap().target_fps = Some(0.0);
         assert!(j.validate().is_err());
         let mut j = job();
         j.crf = 60;
@@ -220,7 +243,7 @@ mod tests {
         j.trim_start = Some(-1.0);
         assert!(j.validate().is_err());
 
-        // 超采样：4× 模型可缩到 2× / 1×；不能缩到 3× 或大于模型倍率
+        // 超采样：4× 模型可缩到 4× / 3×（4K）/ 2× / 1×；不能超过模型实际输出倍率
         let mut j = job();
         j.out_scale = Some(2);
         assert!(j.validate().is_ok());
@@ -229,8 +252,15 @@ mod tests {
         j.out_scale = Some(4);
         assert!(j.validate().is_ok());
         j.out_scale = Some(3);
-        assert!(j.validate().is_err());
+        assert!(j.validate().is_ok());
         j.out_scale = Some(8);
+        assert!(j.validate().is_err());
+        // 2× 变体（实际输出只有 2×）时不能再要求 3×
+        let mut j = job();
+        j.upscale.as_mut().unwrap().variant_downscale = 2;
+        j.out_scale = Some(2);
+        assert!(j.validate().is_ok());
+        j.out_scale = Some(3);
         assert!(j.validate().is_err());
         let mut j = job();
         j.out_scale = Some(2);
@@ -240,6 +270,7 @@ mod tests {
             path: "r.onnx".into(),
             pad_multiple: 64,
             fps_multiplier: 2,
+            target_fps: None,
         });
         assert!(j.validate().is_err());
     }
@@ -253,6 +284,7 @@ mod tests {
             path: "r.onnx".into(),
             pad_multiple: 64,
             fps_multiplier: 2,
+            target_fps: None,
         });
         assert_eq!(j.fps_multiplier(), 2);
     }

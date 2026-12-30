@@ -1,7 +1,7 @@
-//! 超采样收尾：把模型放大后的 RGB24 帧按整数倍率缩小（Lanczos3，可分离卷积，按行并行）。
+//! 超采样收尾：把模型放大后的 RGB24 帧缩到目标尺寸（Lanczos3，可分离卷积，按行并行）。
 //!
-//! 用途：4× 模型先出 4× 细节，再缩到 2× 输出（Real-ESRGAN 的 `outscale` 同类做法），
-//! 既提升 2× 画质，也避免 720p×4 = 5120×2880 超出 H.264 硬件编码上限（4096）。
+//! 用途：4× 模型先出 4× 细节，再缩到 2× / 3×（4K）输出（Real-ESRGAN 的 `outscale` 同类做法），
+//! 既提升画质，也避免 720p×4 = 5120×2880 超出 H.264 硬件编码上限（4096）。
 
 use std::f32::consts::PI;
 
@@ -24,9 +24,9 @@ fn lanczos3(x: f32) -> f32 {
     (px.sin() / px) * (a.sin() / a)
 }
 
-/// 为整数倍率缩小预计算每个输出像素的采样点（按边界钳位并归一化，保证亮度不漂移）。
-fn build_taps(in_len: usize, out_len: usize, factor: usize) -> Vec<Vec<Tap>> {
-    let f = factor as f32;
+/// 为缩小预计算每个输出像素的采样点（支持任意比例；按边界钳位并归一化，保证亮度不漂移）。
+fn build_taps(in_len: usize, out_len: usize) -> Vec<Vec<Tap>> {
+    let f = in_len as f32 / out_len as f32;
     let support = 3.0 * f;
     let last = in_len as i64 - 1;
     let mut table = Vec::with_capacity(out_len);
@@ -88,15 +88,22 @@ fn to_u8(v: f32) -> u8 {
 pub fn downscale_rgb(src: &[u8], w: usize, h: usize, factor: usize) -> Vec<u8> {
     assert!(factor >= 1);
     assert_eq!(src.len(), w * h * 3);
-    if factor == 1 {
+    assert!(w.is_multiple_of(factor) && h.is_multiple_of(factor));
+    downscale_rgb_to(src, w, h, w / factor, h / factor)
+}
+
+/// 将 `w×h` 的 RGB24 图像用 Lanczos3 缩放到任意目标尺寸 `ow×oh`（需不大于原尺寸）。
+///
+/// 用于 4× 模型超采样到 3×（720p → 3840×2160 4K）这类非整数倍率。
+pub fn downscale_rgb_to(src: &[u8], w: usize, h: usize, ow: usize, oh: usize) -> Vec<u8> {
+    assert_eq!(src.len(), w * h * 3);
+    assert!(ow > 0 && oh > 0 && ow <= w && oh <= h);
+    if ow == w && oh == h {
         return src.to_vec();
     }
-    let ow = w / factor;
-    let oh = h / factor;
-    assert!(ow > 0 && oh > 0 && ow * factor == w && oh * factor == h);
 
-    let ht = build_taps(w, ow, factor);
-    let vt = build_taps(h, oh, factor);
+    let ht = build_taps(w, ow);
+    let vt = build_taps(h, oh);
     let row_bytes = ow * 3;
 
     // 第一遍（横向）：w×h → ow×h，u8 中间结果（±0.5 舍入误差可忽略）
@@ -168,6 +175,25 @@ mod tests {
         let quarter = downscale_rgb(&src, 64, 48, 4);
         assert_eq!(quarter.len(), 16 * 12 * 3);
         assert_eq!(downscale_rgb(&src, 64, 48, 1), src);
+    }
+
+    #[test]
+    fn downscale_supports_arbitrary_ratio() {
+        // 4× 模型超采样到 3×：5120×2880 → 3840×2160 的 4/3 比例
+        let src = gradient(128, 96);
+        let out = downscale_rgb_to(&src, 128, 96, 96, 72);
+        assert_eq!(out.len(), 96 * 72 * 3);
+        // 恒色图缩放后颜色不变（权重归一化）
+        let (w, h) = (96, 64);
+        let color = [37u8, 128, 233];
+        let mut flat = Vec::with_capacity(w * h * 3);
+        for _ in 0..w * h {
+            flat.extend_from_slice(&color);
+        }
+        let scaled = downscale_rgb_to(&flat, w, h, 72, 48);
+        assert!(scaled.as_chunks::<3>().0.iter().all(|p| p == &color));
+        // 同尺寸返回副本
+        assert_eq!(downscale_rgb_to(&flat, w, h, w, h), flat);
     }
 
     #[test]

@@ -17,7 +17,7 @@ use dxvideo_core::{
     TaskStore,
 };
 use dxvideo_engine::{
-    downscale_rgb, encoder_display_zh, probe, resolve_output_path, resolve_video_encoder,
+    downscale_rgb_to, encoder_display_zh, probe, resolve_output_path, resolve_video_encoder,
     run_pipeline, Control, EngineError, InterpModelConfig, PipelineJob, Progress, RunPaths,
     RunSummary, UpscaleModelConfig, MAX_OUTPUT_EDGE,
 };
@@ -421,10 +421,13 @@ struct StartRequest {
     output_dir: Option<String>,
     #[serde(default)]
     preset_id: Option<String>,
-    /// 超采样输出倍率：最终输出相对输入的倍率（如 4× 模型传 2 = 先 4× 再缩到 2×）；
-    /// None = 与模型倍率相同。必须能整除模型倍率。
+    /// 超采样输出倍率：最终输出相对输入的倍率（如 4× 模型传 3 = 先 4× 再缩到 3× 4K，
+    /// 传 2 = 缩到 2×）；None = 与模型倍率相同。
     #[serde(default)]
     out_scale: Option<u32>,
+    /// 补帧目标帧率（当前界面固定 60）；None = 按模型默认 2×。
+    #[serde(default)]
+    target_fps: Option<f64>,
 }
 
 fn default_auto() -> String {
@@ -1209,16 +1212,16 @@ fn enhance_frame_blocking(
     // 先校验输出倍率与尺寸上限，避免白算一帧
     let out_scale = match &model {
         Some(m) => {
-            let ms = m.scale.max(1);
+            let es = m.engine_scale.max(1);
             let os = match req.out_scale {
-                Some(s) if s >= 1 && (s as usize) <= ms && ms % (s as usize) == 0 => s as usize,
-                Some(_) => return Err("输出倍率不合法：必须能整除模型倍率。".into()),
-                None => ms,
+                Some(s) if s >= 1 && (s as usize) <= es => s as usize,
+                Some(_) => return Err("输出倍率不合法：不能超过模型实际输出倍率。".into()),
+                None => es,
             };
             let (ow, oh) = (w * os, h * os);
             if ow > MAX_OUTPUT_EDGE || oh > MAX_OUTPUT_EDGE {
                 return Err(format!(
-                    "输出尺寸 {ow}×{oh} 超过硬件编码上限（最长边 {MAX_OUTPUT_EDGE} 像素）；请改用「超采样到 2×」或更小倍率的模型"
+                    "输出尺寸 {ow}×{oh} 超过硬件编码上限（最长边 {MAX_OUTPUT_EDGE} 像素）；请改用「4K（3× 超采样）」或更小倍率的模型"
                 ));
             }
             os
@@ -1308,8 +1311,8 @@ fn enhance_frame_blocking(
         let (tw, th) = (w * out_scale, h * out_scale);
         let final_rgb = if (uw, uh) == (tw, th) {
             up
-        } else if uw % tw == 0 && uh % th == 0 && uw / tw == uh / th {
-            downscale_rgb(&up, uw, uh, uw / tw)
+        } else if uw > tw && uh > th {
+            downscale_rgb_to(&up, uw, uh, tw, th)
         } else {
             return Err("这一帧高清化失败：模型输出尺寸不对。".into());
         };
@@ -1444,6 +1447,7 @@ fn start_run(
             path,
             pad_multiple: spec.pad_multiple.unwrap_or(64),
             fps_multiplier: spec.fps_multiplier.unwrap_or(2),
+            target_fps: Some(req.target_fps.unwrap_or(60.0)),
         })
     } else {
         None
@@ -1658,8 +1662,10 @@ async fn diagnostics(state: State<'_, AppState>) -> Result<String, String> {
     let settings = state.settings.lock().unwrap().clone();
     let ctx = Ctx::resolve(&settings);
     let enc = resolve_video_encoder(&ctx.ffmpeg, "auto");
-    let ffmpeg_ver = Command::new(&ctx.ffmpeg)
-        .arg("-version")
+    let mut ver_cmd = Command::new(&ctx.ffmpeg);
+    ver_cmd.arg("-version");
+    hide_console(&mut ver_cmd);
+    let ffmpeg_ver = ver_cmd
         .output()
         .ok()
         .filter(|o| o.status.success())

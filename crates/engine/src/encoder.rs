@@ -30,31 +30,42 @@ pub fn encoder_works(ffmpeg: &Path, enc: &str) -> bool {
     if enc == ENCODER_LIBX264 {
         return true;
     }
-    let status = Command::new(ffmpeg)
-        .args([
-            "-hide_banner",
-            "-loglevel",
-            "error",
-            "-nostdin",
-            "-f",
-            "lavfi",
-            "-i",
-            "color=c=black:s=320x240:r=10:d=0.3",
-            "-frames:v",
-            "3",
-            "-c:v",
-            enc,
-            "-pix_fmt",
-            "yuv420p",
-            "-f",
-            "null",
-            "-",
-        ])
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .status();
+    let mut cmd = Command::new(ffmpeg);
+    cmd.args([
+        "-hide_banner",
+        "-loglevel",
+        "error",
+        "-nostdin",
+        "-f",
+        "lavfi",
+        "-i",
+        "color=c=black:s=320x240:r=10:d=0.3",
+        "-frames:v",
+        "3",
+        "-c:v",
+        enc,
+        "-pix_fmt",
+        "yuv420p",
+        "-f",
+        "null",
+        "-",
+    ])
+    .stdin(Stdio::null())
+    .stdout(Stdio::null())
+    .stderr(Stdio::null());
+    no_window(&mut cmd);
+    let status = cmd.status();
     matches!(status, Ok(s) if s.success())
+}
+
+fn no_window(cmd: &mut Command) {
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        cmd.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
+    }
+    #[cfg(not(windows))]
+    let _ = cmd;
 }
 
 /// 解析最终要用的编码器名：`auto` → 第一台可用的显卡编码器，否则 libx264；

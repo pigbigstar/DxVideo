@@ -1,6 +1,6 @@
 [package]
 name = "dxvideo-desktop"
-version = "0.8.4"
+version = "0.8.5"
 edition = "2021"
 description = "DxVideo — 本地视频高清放大 / 补帧"
 

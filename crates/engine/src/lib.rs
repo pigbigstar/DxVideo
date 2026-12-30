@@ -11,7 +11,7 @@ pub mod probe;
 pub mod progress;
 
 pub use control::{Control, ControlState};
-pub use downscale::downscale_rgb;
+pub use downscale::{downscale_rgb, downscale_rgb_to};
 pub use encoder::{encoder_display_zh, resolve_video_encoder};
 pub use error::{EngineError, EngineResult};
 pub use job::{InterpModelConfig, PipelineJob, RunPaths, UpscaleModelConfig};

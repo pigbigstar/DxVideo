@@ -14,7 +14,7 @@ use dxvideo_worker::{
 use serde::{Deserialize, Serialize};
 
 use crate::control::Control;
-use crate::downscale::downscale_rgb;
+use crate::downscale::downscale_rgb_to;
 use crate::encoder::{amf_quality, nvenc_preset, qsv_preset, resolve_video_encoder};
 use crate::error::{EngineError, EngineResult};
 use crate::job::{PipelineJob, RunPaths};
@@ -98,12 +98,20 @@ pub fn run_pipeline(
     let (ow, oh) = (w * out_scale, h * out_scale);
     if ow > MAX_OUTPUT_EDGE || oh > MAX_OUTPUT_EDGE {
         return Err(EngineError::Unsupported(format!(
-            "输出尺寸 {ow}×{oh} 超过硬件编码上限（最长边 {} 像素）；请改用「超采样到 2×」或更小倍率的模型",
+            "输出尺寸 {ow}×{oh} 超过硬件编码上限（最长边 {} 像素）；请改用「4K（3× 超采样）」或更小倍率的模型",
             MAX_OUTPUT_EDGE
         )));
     }
+    // 输出帧率：指定目标帧率时补到该帧率（源已 ≥ 目标则保持原帧率直通）；
+    // 否则按旧行为 ×fps_multiplier（2×）。
+    let src_fps = if media.fps > 0.0 { media.fps } else { 30.0 };
     let mult = job.fps_multiplier() as u64;
-    let out_fps = media.fps * mult as f64;
+    let out_fps = match job.interp.as_ref().and_then(|i| i.target_fps) {
+        Some(t) if t > src_fps * 1.001 => t,
+        Some(_) => src_fps,
+        None => src_fps * mult as f64,
+    };
+    let fps_ratio = (out_fps / src_fps).max(1.0);
 
     let planned_in = match job.max_frames {
         Some(n) => n,
@@ -112,7 +120,7 @@ pub fn run_pipeline(
             None => media.expected_input_frames().max(1),
         },
     };
-    let total_out_est = planned_in.saturating_mul(mult).max(1);
+    let total_out_est = ((planned_in as f64) * fps_ratio).round().max(1.0) as u64;
     let work_stage = match (needs_upscale, needs_interp) {
         (true, true) => Stage::UpscalingAndInterpolating,
         (true, false) => Stage::Upscaling,
@@ -375,7 +383,11 @@ pub fn run_pipeline(
             };
 
             if needs_interp {
-                // —— 需要补帧：每次取相邻两帧 a、b，先出 a，再出中间帧或复制帧 ——
+                // —— 需要补帧：把每个源帧映射到输出时间网格（k_i = round(i × 输出/源帧率)），
+                //    源帧之间按时间比例插帧（timestep = j / gap，24→60 这类非整数倍也成立）；
+                //    源帧率已 ≥ 目标帧率时 gap 恒为 1，等于逐帧直通。 ——
+                let ratio = fps_ratio;
+                let grid = |i: u64| -> u64 { ((i as f64) * ratio).round() as u64 };
                 let mut fa = match recv_decoded(&dec_rx, &dec_tail)? {
                     Some(f) => f,
                     None => {
@@ -386,6 +398,7 @@ pub fn run_pipeline(
                     }
                 };
                 n_in = 1;
+                let mut k_prev: u64 = 0; // 当前源帧 a 的输出网格位置
                 loop {
                     if n_in >= limit {
                         hit_limit = true;
@@ -397,23 +410,33 @@ pub fn run_pipeline(
                     };
                     // 输出当前帧 a
                     sink.emit(&fa, w, h)?;
-                    n_out = sink.n_out;
-                    let mad = scene_mad(&fa, &fb, w, h);
-                    if mad >= job.scene_cut_threshold {
-                        // 切镜：不跨镜头插值，复制 a（同时复用已超分的结果）
-                        scene_cuts += 1;
-                        sink.emit_repeat()?;
-                    } else {
-                        let mid = {
-                            let wc = sink.worker.as_mut().expect("interp 需要 worker");
-                            wc.interp(&fa, &fb, w, h, 0.5).map_err(map_worker_error)?
-                        };
-                        sink.emit(&mid, w, h)?;
+                    // a 与 b 之间的插值帧（网格 k_prev+1 .. k_b-1）
+                    let k_b = grid(n_in);
+                    let gap = k_b.saturating_sub(k_prev);
+                    if gap > 1 {
+                        let mad = scene_mad(&fa, &fb, w, h);
+                        if mad >= job.scene_cut_threshold {
+                            // 切镜：不跨镜头插值，复制 a（复用已超分的结果）
+                            scene_cuts += 1;
+                            for _ in 1..gap {
+                                sink.emit_repeat()?;
+                            }
+                        } else {
+                            for j in 1..gap {
+                                let t = j as f32 / gap as f32;
+                                let mid = {
+                                    let wc = sink.worker.as_mut().expect("interp 需要 worker");
+                                    wc.interp(&fa, &fb, w, h, t).map_err(map_worker_error)?
+                                };
+                                sink.emit(&mid, w, h)?;
+                            }
+                        }
                     }
                     n_out = sink.n_out;
                     n_in += 1;
                     let old = std::mem::replace(&mut fa, fb);
                     return_buf(&pool, old);
+                    k_prev = k_b;
                     if n_out <= 2 || last_emit.elapsed() >= PROGRESS_INTERVAL {
                         emit_progress(
                             progress,
@@ -427,10 +450,13 @@ pub fn run_pipeline(
                         last_emit = Instant::now();
                     }
                 }
-                // 最后一帧：补一帧复制，使输出帧数 = 2 × 输入帧数，时长与音轨严格对齐
+                // 最后一帧：输出到它的网格位置，再重复补齐到总帧数，时长与音轨对齐
                 control.checkpoint()?;
                 sink.emit(&fa, w, h)?;
-                sink.emit_repeat()?;
+                let out_total = ((n_in as f64) * ratio).round().max(1.0) as u64;
+                while sink.n_out < out_total {
+                    sink.emit_repeat()?;
+                }
                 n_out = sink.n_out;
                 emit_progress(
                     progress,
@@ -980,9 +1006,9 @@ impl Sink<'_> {
             let th = h * self.out_scale;
             if uw == tw && uh == th {
                 Arc::new(up)
-            } else if uw > tw && uh > th && uw % tw == 0 && uh % th == 0 && uw / tw == uh / th {
-                // 模型变体只内置了一部分降采样（或旧模型直出模型倍率），剩余 CPU 收尾
-                Arc::new(downscale_rgb(&up, uw, uh, uw / tw))
+            } else if uw > tw && uh > th {
+                // 模型变体只内置了一部分降采样（或超采样到 2× / 3× 4K），剩余 CPU 用 Lanczos 收尾
+                Arc::new(downscale_rgb_to(&up, uw, uh, tw, th))
             } else {
                 return Err(EngineError::Pipeline(format!(
                     "超分输出尺寸 {uw}×{uh} 与目标 {tw}×{th} 不匹配"

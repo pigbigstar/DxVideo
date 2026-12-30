@@ -25,10 +25,12 @@
     'animejanai-v3-sharp-2x': '动漫 · 锐利 2×（AnimeJaNai V3）',
   };
   const INTERP_LABELS = {
-    'rife-4.26': '流畅补帧（RIFE 4.26）',
+    'rife-4.26': '补到 60 帧（RIFE 4.26）',
   };
   /** H.264 硬件编码（NVENC）最大边长 4096；超出时需要超采样缩小到更低的输出倍率 */
   const MAX_OUTPUT_EDGE = 4096;
+  /** 补帧目标帧率：源不足 60 帧时统一补到 60 */
+  const TARGET_FPS = 60;
   const STAGE_LABEL = {
     preparing: '正在准备…',
     upscaling: '正在高清放大',
@@ -256,6 +258,20 @@
     return out;
   }
 
+  /** 输出倍率选项：基础整数分之一；4× 模型直出超 4096、但 3× 不超时插入 3×（720p → 4K 3840×2160） */
+  function outScaleOptions(ms) {
+    const base = scaleOptions(ms);
+    if (ms >= 4 && !outScaleFits(ms) && outScaleFits(3) && !base.includes(3)) {
+      const out = [];
+      for (const s of base) {
+        out.push(s);
+        if (s === ms) out.push(3);
+      }
+      return out;
+    }
+    return base;
+  }
+
   /** 输出倍率是否不超过显卡编码边长上限（4096） */
   function outScaleFits(scale) {
     const f = app.file;
@@ -263,10 +279,10 @@
     return f.width * scale <= MAX_OUTPUT_EDGE && f.height * scale <= MAX_OUTPUT_EDGE;
   }
 
-  /** 默认输出倍率：模型直出；直出超过 4096 时退到不超限的最高倍率 */
+  /** 默认输出倍率：模型直出；直出超过 4096 时退到不超限的最高倍率（720p 4× → 3× 4K） */
   function defaultOutScale(ms) {
     if (!ms) return 1;
-    return scaleOptions(ms).find((s) => outScaleFits(s)) || 1;
+    return outScaleOptions(ms).find((s) => outScaleFits(s)) || 1;
   }
 
   /** 当前模型倍率 ms 与最终输出倍率 eff（超采样时 eff < ms） */
@@ -274,9 +290,9 @@
     if (!hasUpscale()) return { ms: 0, eff: 0, over: false };
     const ms = modelScale(app.cfg.upscaleModel);
     if (ms <= 1) return { ms, eff: ms, over: false };
-    const opts = scaleOptions(ms);
+    const opts = outScaleOptions(ms);
     const pick = Number(app.cfg.outScale);
-    const eff = opts.includes(pick) ? pick : defaultOutScale(ms);
+    const eff = opts.includes(pick) && outScaleFits(pick) ? pick : defaultOutScale(ms);
     const f = app.file;
     const over = !!f && (f.width * eff > MAX_OUTPUT_EDGE || f.height * eff > MAX_OUTPUT_EDGE);
     return { ms, eff, over };
@@ -285,6 +301,11 @@
   function outSize(scale) {
     const f = app.file;
     return { w: f.width * scale, h: f.height * scale };
+  }
+
+  /** 补帧后的输出帧率：源不足 60 帧时补到 60；已 ≥ 60 帧则保持原帧率（不降帧） */
+  function targetOutFps(srcFps) {
+    return srcFps >= TARGET_FPS - 0.5 ? srcFps : TARGET_FPS;
   }
 
   function hasUpscale() { return !!app.cfg.upscaleModel; }
@@ -444,7 +465,7 @@
       ? `${outSize(info.eff).w}×${outSize(info.eff).h}`
       : `${f.width}×${f.height}`;
     const ss = up && info.ms > info.eff ? ` · ${info.ms}× 超采样到 ${info.eff}×` : '';
-    const fps = fmtFps(ip ? f.fps * 2 : f.fps);
+    const fps = fmtFps(ip ? targetOutFps(f.fps) : f.fps);
     return `输出 ${dims}${ss} · ${fps} 帧 · MP4`;
   }
 
@@ -482,7 +503,9 @@
         el.upscaleHint.title = '';
       }
       if (ip) {
-        el.interpHint.textContent = `${fmtFps(f.fps)} 帧 → ${fmtFps(f.fps * 2)} 帧`;
+        el.interpHint.textContent = f.fps >= TARGET_FPS - 0.5
+          ? `已是 ${fmtFps(f.fps)} 帧，无需补帧`
+          : `${fmtFps(f.fps)} 帧 → ${TARGET_FPS} 帧`;
       } else if (readyCount('interp') === 0) {
         el.interpHint.textContent = '缺少补帧模型文件：请重新解压完整的绿色版';
       } else {
@@ -493,15 +516,19 @@
     const showOut = !!f && up && ms > 1;
     el.outScaleRow.hidden = !showOut;
     if (showOut) {
-      const opts = scaleOptions(ms);
+      const opts = outScaleOptions(ms);
       if (!opts.includes(Number(app.cfg.outScale)) || !outScaleFits(Number(app.cfg.outScale))) {
         app.cfg.outScale = defaultOutScale(ms);
       }
+      const o3 = outSize(3);
+      const is4k3x = o3.w === 3840 && o3.h === 2160;
       el.outScaleSelect.innerHTML = opts.map((s) => {
         const ok = outScaleFits(s);
         const text = s === ms
           ? `${ms}× 直出`
-          : (s === 1 ? `1×（保持原分辨率）` : `${s}× 超采样`);
+          : (s === 1
+            ? `1×（保持原分辨率）`
+            : (s === 3 && is4k3x ? `3× 超采样（4K）` : `${s}× 超采样`));
         return `<option value="${s}"${ok ? '' : ' disabled'}>${text}${ok ? '' : ' · 超出 4096 上限'}</option>`;
       }).join('');
       el.outScaleSelect.value = String(app.cfg.outScale);
@@ -521,7 +548,7 @@
     const miss = missingModels();
     startBtn.disabled = app.running || miss.length > 0 || overLimit || nothing;
     const missTitle = miss.length ? '模型文件缺失：请重新解压完整的 DxVideo 绿色版' : '';
-    const overTitle = overLimit ? `输出尺寸超过 ${MAX_OUTPUT_EDGE}，请把输出倍率改成 2× 超采样或更低` : '';
+    const overTitle = overLimit ? `输出尺寸超过 ${MAX_OUTPUT_EDGE}，请降低输出倍率` : '';
     const nothingTitle = nothing ? '请先选择放大模型或补帧方案' : '';
     startBtn.title = app.running
       ? '正在处理整段视频…'
@@ -1225,6 +1252,7 @@
           upscaleModel: hasUpscale() ? app.cfg.upscaleModel : '',
           interpModel: hasInterp() ? app.cfg.interpModel : '',
           outScale: info.ms > 1 && info.eff !== info.ms ? info.eff : null,
+          targetFps: hasInterp() ? TARGET_FPS : null,
           quality: 'high',
           speed: 'auto',
           outputDir: app.cfg.outDir || null,

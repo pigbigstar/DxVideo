@@ -94,7 +94,7 @@ $B run "$C/sample_720p30.mp4" --card both --out "$C/out.mp4" \
    --models-dir "$C" --runtime "$C/ort-runtime/onnxruntime.dll"
 ```
 
-- 不写 `--card` / `--preset`：按推荐规则自动选卡片；`--content live` 用实拍快速模型 `nomosuni-2x`，`--content anime` 用 `animevideov3-4x`（动漫 / 3D 动画）。`--out-scale <N>` 可强制超采样（4× 模型设 2 或 1）。
+- 不写 `--card` / `--preset`：按推荐规则自动选卡片；`--content live` 用实拍快速模型 `nomosuni-2x`，`--content anime` 用 `animevideov3-4x`（动漫 / 3D 动画）。`--out-scale <N>` 可强制超采样（4× 模型设 4 / 3 / 2 / 1；3 = 4K 超采样）。
 - `--json`：最终结果 JSON 到 stdout；`--json-progress`：进度按 JSON 行写 stderr。
 - 环境变量：`DXVIDEO_FFMPEG`、`DXVIDEO_FFPROBE`、`DXVIDEO_ORT_DLL`、`DXVIDEO_MODELS_DIR`、`DXVIDEO_WORKER`、`DXVIDEO_DATA_DIR`（同时兼容读取旧名 `10VE_*`）。
 - 设置文件：`%LOCALAPPDATA%\DxVideo\settings.json`（目前命令行只读，以后界面写）。
@@ -110,24 +110,25 @@ bash scripts/run-desktop.sh            # 开发方式启动（仓库内模型/�
 apps/desktop/target/release/DxVideo.exe "D://Videos//a.mp4"   # 正式方式：也可把视频拖到 exe 上
 bash scripts/build-ffmpeg.sh          # 自建精简 FFmpeg -> vendor/ffmpeg/bin（打包用；gitignored）
 python scripts/test-ffmpeg-min.py      # 精简 FFmpeg 格式回归（13 种容器/编码 × 探测/抽帧/PNG/MJPEG/转码/音频 copy + 编码器自检 + 解码器覆盖）
-node apps/desktop/tests/e2e.mjs        # 端到端自测（约 2 分钟，156 项断言 + 截图；含一页工作台、拖时间轴选帧与自动重算、显式模型/补帧/输出倍率、放大预览（滚轮缩放/平移/放大镜/大图模式）、4 个放大模型逐帧跑通、整段补帧/放大/一起做、720p 4× 默认降档到 2× 超采样 2560×1440、4:3 画幅、关于许可、右键菜单禁用、最近处理清空）
+node apps/desktop/tests/e2e.mjs        # 端到端自测（约 2 分钟，157 项断言 + 截图；含一页工作台、拖时间轴选帧与自动重算、显式模型/补帧/输出倍率、放大预览（滚轮缩放/平移/放大镜/大图模式）、4 个放大模型逐帧跑通、整段补帧（补到 60 帧）/放大/一起做、720p 4× 默认 3× 超采样 3840×2160（4K）、手动 2× 超采样 2560×1440、4:3 画幅、关于许可、右键菜单禁用、最近处理清空）
 # 用精简 FFmpeg 跑被测应用（测试素材仍由完整缓存生成）
 FFMPEG="D:/AI-project/10VideoEnhancer/vendor/ffmpeg/bin/ffmpeg.exe" FFPROBE="D:/AI-project/10VideoEnhancer/vendor/ffmpeg/bin/ffprobe.exe" \
   node apps/desktop/tests/e2e.mjs
 bash scripts/package.sh                # 绿色版：dist/DxVideo-<版本>-win-x64/ 与同名 zip（默认内置 vendor/ffmpeg/bin 精简 FFmpeg）
-DXVIDEO_E2E_BUNDLED=1 DXVIDEO_E2E_APP="D:/AI-project/10VideoEnhancer/dist/DxVideo-0.8.4-win-x64/DxVideo.exe" \
+DXVIDEO_E2E_BUNDLED=1 DXVIDEO_E2E_APP="D:/AI-project/10VideoEnhancer/dist/DxVideo-0.8.5-win-x64/DxVideo.exe" \
   DXVIDEO_E2E_DIR="C:/Users/zxc/AppData/Local/Temp/dxvideo-e2e-pkg" node apps/desktop/tests/e2e.mjs   # 验证绿色版（用包内精简 FFmpeg）
 ```
 
 - 界面文件改动**要重新 `cargo build --release`**（Tauri 把 `ui/` 内嵌进 exe，没有热更新）。
 - 数据目录默认 `%LOCALAPPDATA%\DxVideo\`：`models/`（按 catalog 的 `file` 相对路径放）、`runtime/onnxruntime.dll`（DirectML.dll 可选，缺失时用系统自带）、`settings.json`、`presets.json`、`tasks.json`、`preview/`（单帧对比与回退抽图的临时 PNG：`frame_<seq>_{before,after}.png`、`cmp_<seq>_{before,after}.png`，每次调用清理旧文件）。首次启动会自动从旧 `%LOCALAPPDATA%\10VE` 复制三份 json（不覆盖已有文件）。
 - 运行时路径解析顺序：环境变量（`DXVIDEO_MODELS_DIR` / `DXVIDEO_ORT_DLL` / `DXVIDEO_WORKER` / `DXVIDEO_FFMPEG` / `DXVIDEO_FFPROBE` / `DXVIDEO_DATA_DIR`）→ settings → exe 同目录（`models/`、`onnxruntime.dll`、`dxvideo-worker.exe`）→ exe 同目录的 `ffmpeg/`（内置 FFmpeg）→ 常见安装位置（`%ProgramFiles%\FFmpeg` 等）→ 数据目录默认值 → PATH。
-- 一页工作台：`#viewer[data-view]` 三视图 `frame`（帧对比）/ `proc`（处理中）/ `result`（整段结果）。帧视图：`enhance_frame({ input, time, upscaleModel, outScale })` → `FrameView { beforePath, afterPath?, inWidth, inHeight, outWidth, outHeight, frameIndex, time, model?, modelScale, outScale, elapsedMs, seq }`；`upscaleModel: null`（补帧）只返回原片 PNG；输出倍率非法/超 4096 返回中文错误。`seq` 单调递增，前端用 `?v=<seq>` 破缓存；换放大模型/输出倍率/补帧会自动重算当前帧（`scheduleEnhance` + token 作废旧请求）。方案栏三项显式选择（放大模型「不放大」+ 模型、补帧「不补帧」+ RIFE），前端派生 `card` 传给后端；打开视频时 `probe_video` 的 `recommendation` 返回 `needsClarity / needsSmoothness / suggestedUpscaleModel / suggestedInterpModel`，前端据此预选具体模型（无「自动」选项、无预设）。
-  - 后端实现：`extract_frame_rgb`（ffmpeg `-ss t -i in -frames:v 1 -f rawvideo -pix_fmt rgb24 pipe:1`，校验字节数）→ 预览专用常驻 worker（`PreviewState.worker`，key 含模型路径/倍率/tile，换模型先停旧 worker 再起新的；`request_timeout=120s`）→ 可选 `downscale_rgb`（超采样）→ `write_png_from_rgb` 写 PNG；同一帧（`input + time.to_bits()`）复用解码结果（`PreviewState.cache`）。`start_run` 开始时释放预览 worker 显存。
+- 一页工作台：`#viewer[data-view]` 三视图 `frame`（帧对比）/ `proc`（处理中）/ `result`（整段结果）。帧视图：`enhance_frame({ input, time, upscaleModel, outScale })` → `FrameView { beforePath, afterPath?, inWidth, inHeight, outWidth, outHeight, frameIndex, time, model?, modelScale, outScale, elapsedMs, seq }`；`upscaleModel: null`（补帧）只返回原片 PNG；输出倍率非法/超 4096 返回中文错误。`seq` 单调递增，前端用 `?v=<seq>` 破缓存；换放大模型/输出倍率/补帧会自动重算当前帧（`scheduleEnhance` + token 作废旧请求）。方案栏三项显式选择（放大模型「不放大」+ 模型、补帧「不补帧」+ 补到 60 帧），前端派生 `card` 传给后端；打开视频时 `probe_video` 的 `recommendation` 返回 `needsClarity / needsSmoothness / suggestedUpscaleModel / suggestedInterpModel`，前端据此预选具体模型（无「自动」选项、无预设）。
+  - 后端实现：`extract_frame_rgb`（ffmpeg `-ss t -i in -frames:v 1 -f rawvideo -pix_fmt rgb24 pipe:1`，校验字节数）→ 预览专用常驻 worker（`PreviewState.worker`，key 含模型路径/倍率/tile，换模型先停旧 worker 再起新的；`request_timeout=120s`）→ 可选 `downscale_rgb_to`（超采样，支持 4/3 这类任意比例）→ `write_png_from_rgb` 写 PNG；同一帧（`input + time.to_bits()`）复用解码结果（`PreviewState.cache`）。`start_run` 开始时释放预览 worker 显存。
   - 原片与结果都通过资源协议（`allow_asset`）直接读本地 PNG，不再走 base64；CSS 不再给任何对比层加 `filter`；舞台 `--ar` 取视频真实宽高比。
   - 放大预览（纯前端，都在 `apps/desktop/ui/app.js`）：缩放平移状态 `frame.k/tx/ty` 写到 `#frameBox` 的 CSS 变量 `--k/--tx/--ty`，作用在内层 `.frame-zoom`；裁剪在外层 `.frame-layer-before` 的 `clip-path`（`--pos`），所以两侧共用一个视野、分界线始终按屏幕比例切分。`setZoom(k,{anchor})`（光标为锚，1–8×）、`zoomToFit()`、`zoomToActual()`（1:1 = `outWidth / 舞台宽`）、`zoomStep(dir)`、`panBy(dx,dy)`；滚轮缩放 / 分界线热区 ±10px 优先 / 放大后拖动平移；`app.loupe` 放大镜浮窗（背景图同用 `frame_<seq>_{before,after}.png?v=<seq>`，按同一 `--k/--tx/--ty` 算 `background-position`，滚轮切 2×/3×/4×）；`app.big` 大图模式隐藏右侧方案栏。
 - 整段对比播放器：结果视图用两个静音 `<video>` 同步播放原片与结果，资源协议按文件放行（`asset_protocol_scope().allow_file`，不放开整个磁盘）；若 WebView2 解码失败自动回退到 `compare_images({ input, output, time, inFps, outFps })` 逐帧抽无损 PNG（按 fps 对齐同一帧；`#compare.is-frames`）。
-- 超采样：`PipelineJob.out_scale` 指定最终输出倍率（4× 模型设 2 或 1），引擎在放大后用 Lanczos3 缩小（`crates/engine/src/downscale.rs`），输出最长边超过 4096 时在开跑前报中文错误；界面「输出倍率」规则：默认模型直出；直出超过 4096 时默认退到不超限的最高倍率（720p×4 → 5120×2880 超限 → 2× → 2560×1440），超限选项置灰；切换模型时重算默认。
+- 超采样：`PipelineJob.out_scale` 指定最终输出倍率（4× 模型可设 4 / 3 / 2 / 1；3 = 4K 超采样），引擎在放大后用 Lanczos3 缩小到任意比例（`crates/engine/src/downscale.rs` 的 `downscale_rgb_to`），输出最长边超过 4096 时在开跑前报中文错误；界面「输出倍率」规则：默认模型直出；直出超过 4096 时默认退到不超限的最高倍率（720p×4 → 5120×2880 超限 → 3× 超采样 3840×2160（4K）；1080p×4 → 2× 3840×2160），超限选项置灰；切换模型时重算默认。
+- 补帧：`InterpModelConfig.target_fps = Some(60.0)`（桌面端固定；CLI / 旧预设 `target_fps: None` 仍按 `fps_multiplier = 2` 的 2× 行为）。引擎按输出时间网格调度：`k_i = round(i × out_fps / src_fps)`，源帧输出到 `k_i`，源帧之间 `gap - 1` 帧按 `timestep = j / gap` 调 RIFE（24→60 为 3/2 帧交替、timestep 1/3·2/3·0.5）；切镜时不跨镜头插值（重复当前帧）；末尾重复最后一帧补齐到 `round(N × ratio)` 帧，时长与音轨对齐；源帧率 ≥ 目标时 `ratio = 1` 逐帧直通。
 - 推理固定走显卡（DirectML）；视频编码默认 `auto`（NVENC/QSV/AMF 优先），界面“更多设置 → 关于 → 加速”显示实际结果。
 - 窗口是独立应用而非浏览器页：`tauri.conf.json` 设 `browserAcceleratorKeys: false`（禁用刷新/打印等浏览器快捷键），`main.rs` 启动时通过 `with_webview` 设 `AreDefaultContextMenusEnabled(false)`（去掉 WebView2 默认右键菜单），前端另有 `contextmenu` 兜底 `preventDefault`。
 - 自测脚本说明：它用 WebView2 远程调试（`--remote-debugging-port`）驱动界面；在受限的自动化会话里 Chromium 渲染进程沙箱起不来（窗口白屏），所以测试默认带 `--no-sandbox` 启动；**正常双击启动不需要该参数**。若在普通桌面会话里运行想要更贴近真实，可设 `DXVIDEO_E2E_WV2_ARGS=""`。

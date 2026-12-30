@@ -393,16 +393,16 @@ async function main() {
       && boot.upLabels.some(t => t.includes('RealPLKSR'))
       && boot.upLabels.some(t => t.includes('Real-ESRGAN'))
       && boot.upLabels.some(t => t.includes('AnimeJaNai V3'))
-      && boot.ipLabels.some(t => t.includes('RIFE 4.26')), '模型选项文案精简并带模型短名', JSON.stringify(boot.upLabels));
+      && boot.ipLabels.some(t => t.includes('补到 60 帧') && t.includes('RIFE 4.26')), '模型选项文案精简并带模型短名', JSON.stringify([boot.upLabels, boot.ipLabels]));
     ok(!boot.upLabels.some(t => /非商用|自动/.test(t)) && !boot.ipLabels.some(t => /非商用|自动/.test(t))
       && !boot.upLabels.some(t => t.includes('AnimeJaNai') && t.includes('非商')), '下拉文案不含「非商用」与「自动」', JSON.stringify(boot.upLabels));
     ok(boot.upVal === 'nomosuni-2x' && boot.ipVal === 'rife-4.26', '按视频信息预选具体模型（不再显示自动）', JSON.stringify({ up: boot.upVal, ip: boot.ipVal }));
     ok(boot.outVal === '2' && boot.outOpts.join(',') === '2,1' && /2× 直出/.test(boot.outLabels[0]) && /1×（保持原分辨率）/.test(boot.outLabels[1]),
       '输出倍率默认模型直出（2×），列出 2× / 1×', JSON.stringify({ val: boot.outVal, opts: boot.outOpts, labels: boot.outLabels }));
-    ok(boot.upHint === '模型 2×' && boot.ipHint === '16 帧 → 32 帧' && /输出 320×180/.test(boot.outHint), '三行说明文字', JSON.stringify({ up: boot.upHint, ip: boot.ipHint, out: boot.outHint }));
+    ok(boot.upHint === '模型 2×' && boot.ipHint === '16 帧 → 60 帧' && /输出 320×180/.test(boot.outHint), '三行说明文字', JSON.stringify({ up: boot.upHint, ip: boot.ipHint, out: boot.outHint }));
     ok(boot.cards === 0 && !boot.hasPreset && !boot.presetRow, '已移除处理方式卡片与预设入口', JSON.stringify({ cards: boot.cards, hasPreset: boot.hasPreset, presetRow: boot.presetRow }));
     ok(/按视频信息预选/.test(boot.recNote) && /画面只有 160×90/.test(boot.recTitle), '方案栏显示预选提示与依据', JSON.stringify({ note: boot.recNote, title: boot.recTitle }));
-    ok(/320×180/.test(boot.summary) && /32 帧/.test(boot.summary) && /MP4/.test(boot.summary), '输出摘要含 320×180 / 32 帧 / MP4', boot.summary);
+    ok(/320×180/.test(boot.summary) && /60 帧/.test(boot.summary) && /MP4/.test(boot.summary), '输出摘要含 320×180 / 60 帧 / MP4', boot.summary);
     ok(boot.view === 'frame' && !boot.timelineHidden && boot.cmpBarHidden && boot.procBarHidden && boot.resultBarHidden,
       '一页工作台：帧视图与时间轴可见，其它工具条隐藏', JSON.stringify({ view: boot.view, timeline: boot.timelineHidden, cmp: boot.cmpBarHidden, proc: boot.procBarHidden, result: boot.resultBarHidden }));
     ok(boot.startText === '开始处理整段' && !boot.startDisabled, '开始按钮文案与可用状态', JSON.stringify({ text: boot.startText, disabled: boot.startDisabled }));
@@ -506,7 +506,7 @@ async function main() {
       startDisabled: document.querySelector('#startBtn').disabled,
     })`);
     ok(!c1.upHidden && !c1.ipHidden && c1.outHidden, '不放大时隐藏输出倍率，保留放大/补帧两行', JSON.stringify(c1));
-    ok(/160×90/.test(c1.summary) && /32 帧/.test(c1.summary), '只补帧摘要 160×90 / 32 帧', c1.summary);
+    ok(/160×90/.test(c1.summary) && /60 帧/.test(c1.summary), '只补帧摘要 160×90 / 60 帧', c1.summary);
     ok(c1.tip === false, '只补帧时显示单帧说明', String(c1.tip));
     ok(c1.chip === '原片 160×90' && c1.afterHidden, '只补帧时单帧只显示原片', JSON.stringify({ chip: c1.chip, afterHidden: c1.afterHidden }));
     ok(!c1.timelineHidden && c1.startText === '开始处理整段' && !c1.startDisabled, '仍可拖时间轴，开始按钮可用', JSON.stringify(c1));
@@ -579,7 +579,7 @@ async function main() {
         panelTitle: document.querySelector('#resultSub').title,
       };
     })()`);
-    ok(/tiny_smooth\.mp4/.test(done1.sub) && /32 帧/.test(done1.sub), '结果信息显示输出文件与帧率', done1.sub);
+    ok(/tiny_smooth\.mp4/.test(done1.sub) && /60 帧/.test(done1.sub), '结果信息显示输出文件与帧率', done1.sub);
     ok(/160×90/.test(done1.sub) && /显卡加速/.test(done1.sub), '结果信息标注分辨率与显卡加速', done1.sub);
     ok(done1.loadingHidden && !done1.framesMode && !done1.barHidden, '整段结果可直接播放对比', JSON.stringify(done1));
     ok(!done1.resultHidden && done1.timelineHidden && done1.frameHidden, '同一页切到结果视图', JSON.stringify(done1));
@@ -1107,7 +1107,7 @@ async function main() {
       disabled: document.querySelector('#startBtn').disabled,
       hasPreset: !!document.querySelector('#presetRow'),
     })`);
-    ok(/640×360/.test(bothCfg.summary) && /32 帧/.test(bothCfg.summary), '一起做摘要 640×360 / 32 帧', bothCfg.summary);
+    ok(/640×360/.test(bothCfg.summary) && /60 帧/.test(bothCfg.summary), '一起做摘要 640×360 / 60 帧', bothCfg.summary);
     ok(bothCfg.tipHidden && !bothCfg.upHidden && !bothCfg.ipHidden && !bothCfg.outHidden, '一起做显示放大与补帧两行、隐藏单帧说明', JSON.stringify(bothCfg));
     ok(bothCfg.outScale === '4' && !bothCfg.hasPreset, '一起做默认 4× 直出且无预设', JSON.stringify(bothCfg));
     ok(!bothCfg.disabled, '一起做可开始', JSON.stringify(bothCfg));
@@ -1118,10 +1118,10 @@ async function main() {
     await waitFor(READY_VIDEO, 20000, 'compare player (both)');
     await sleep(300);
     const bothSub = await ev(`document.querySelector('#resultSub').textContent`);
-    ok(fs.existsSync(OUT_ENHANCED) && /tiny_enhanced\.mp4/.test(bothSub) && /640×360/.test(bothSub) && /32 帧/.test(bothSub) && /显卡加速/.test(bothSub),
+    ok(fs.existsSync(OUT_ENHANCED) && /tiny_enhanced\.mp4/.test(bothSub) && /640×360/.test(bothSub) && /60 帧/.test(bothSub) && /显卡加速/.test(bothSub),
       '一起做跑通', bothSub);
     const probeBoth = probeOut(OUT_ENHANCED);
-    ok(/^640,360,32\/1,16$/.test(probeBoth), '一起做产物 640×360 · 32fps · 16 帧（8 源帧 ×2）', probeBoth);
+    ok(/^640,360,60\/1,30$/.test(probeBoth), '一起做产物 640×360 · 60fps · 30 帧（8 源帧补到 60）', probeBoth);
     await shot('09-result-both');
 
     // ---------- J. 超采样：720p + 4× 模型 自动缩到 2×（输出 2560×1440） ----------
@@ -1142,22 +1142,24 @@ async function main() {
       if (chip.classList.contains('is-busy')) return false;
       const a = document.querySelector('#frameAfter');
       const seq = Number((a.getAttribute('src') || '').split('v=')[1]) || 0;
-      if (seq <= ${s0} || !a.complete || a.naturalWidth !== 2560 || a.naturalHeight !== 1440) return false;
-      return /超采样到 2×/.test(chip.textContent) ? chip.textContent : false;
-    })()`, 240000, '720p supersample frame 2560x1440');
-    ok(/2560×1440 · 4× 超采样到 2×/.test(ssChip), '720p + 4× 单帧默认降到 2× 超采样（2560×1440）', ssChip);
+      if (seq <= ${s0} || !a.complete || a.naturalWidth !== 3840 || a.naturalHeight !== 2160) return false;
+      return /超采样到 3×/.test(chip.textContent) ? chip.textContent : false;
+    })()`, 240000, '720p supersample frame 3840x2160');
+    ok(/3840×2160 · 4× 超采样到 3×/.test(ssChip), '720p + 4× 单帧默认 3× 超采样（4K 3840×2160）', ssChip);
 
     const ss = await ev(`(() => {
       const sel = document.querySelector('#outScaleSelect');
       const a = document.querySelector('#frameAfter');
       const b = document.querySelector('#frameBefore');
       const opt4 = [...sel.options].find(o => o.value === '4');
+      const opt3 = [...sel.options].find(o => o.value === '3');
       return {
         outHidden: document.querySelector('#outScaleRow').hidden,
         scale: sel.value,
         opts: [...sel.options].map(o => o.value),
         opt4Disabled: !!(opt4 && opt4.disabled),
         opt4Text: opt4 ? opt4.textContent : '',
+        opt3Text: opt3 ? opt3.textContent : '',
         hint: document.querySelector('#outScaleHint').textContent,
         summary: document.querySelector('#outSummary').textContent,
         beforeW: b.naturalWidth, beforeH: b.naturalHeight,
@@ -1165,11 +1167,12 @@ async function main() {
         disabled: document.querySelector('#startBtn').disabled,
       };
     })()`);
-    ok(!ss.outHidden && ss.scale === '2' && ss.opts.join(',') === '4,2,1', '720p + 4× 默认选 2×（4× 直出超限自动降档）', JSON.stringify(ss));
+    ok(!ss.outHidden && ss.scale === '3' && ss.opts.join(',') === '4,3,2,1', '720p + 4× 默认选 3×（4× 直出超限自动降到 4K）', JSON.stringify(ss));
     ok(ss.opt4Disabled && /超出 4096 上限/.test(ss.opt4Text), '超出 4096 的 4× 选项置灰并标注', JSON.stringify({ disabled: ss.opt4Disabled, text: ss.opt4Text }));
-    ok(ss.beforeW === 1280 && ss.beforeH === 720 && ss.afterW === 2560 && ss.afterH === 1440, '720p 原片与单帧输出尺寸', `${ss.beforeW}x${ss.beforeH} -> ${ss.afterW}x${ss.afterH}`);
-    ok(/输出 2560×1440/.test(ss.hint) && /超采样/.test(ss.hint), '720p + 4× 超采样提示', ss.hint);
-    ok(/2560×1440/.test(ss.summary) && /4× 超采样到 2×/.test(ss.summary), '摘要显示 4× 超采样到 2×', ss.summary);
+    ok(ss.opt3Text === '3× 超采样（4K）', '3× 超采样选项标注 4K', ss.opt3Text);
+    ok(ss.beforeW === 1280 && ss.beforeH === 720 && ss.afterW === 3840 && ss.afterH === 2160, '720p 原片与单帧输出尺寸（4K）', `${ss.beforeW}x${ss.beforeH} -> ${ss.afterW}x${ss.afterH}`);
+    ok(/输出 3840×2160/.test(ss.hint) && /4× 超采样到 3×/.test(ss.hint), '720p + 4× 超采样提示（4K）', ss.hint);
+    ok(/3840×2160/.test(ss.summary) && /4× 超采样到 3×/.test(ss.summary), '摘要显示 4× 超采样到 3×（4K）', ss.summary);
     ok(!ss.disabled, '超采样方案可开始', JSON.stringify({ disabled: ss.disabled }));
     await sleep(250);
     await shot('10-supersample-frame');

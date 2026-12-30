@@ -645,6 +645,7 @@ fn build_plan(
                 path,
                 pad_multiple: spec.pad_multiple.unwrap_or(64),
                 fps_multiplier: preset.fps_multiplier,
+                target_fps: None,
             })
         }
         None => None,
