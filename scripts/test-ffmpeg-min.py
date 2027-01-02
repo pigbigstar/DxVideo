@@ -8,6 +8,7 @@ ffmpeg 调用路径：
   - 抽原始 RGB24 帧（字节数 = 宽×高×3）
   - RGB → PNG 写入 / 从视频直接抽 PNG / MJPEG 缩略图管道
   - 整段转码（libx264 + aac 重编码、音频 copy + faststart）
+  - 全量解码校验（与 engine::verify 相同的 `-xerror -progress pipe:1 -f null -` 命令，好文件通过、截断文件失败）
   - 编码器自检（lavfi color → 编码器 → null；libx264 与 h264_nvenc 必须成功，qsv/amf 视硬件）
   - 解码器覆盖：常见编码都在，且 AV1 由 libaom-av1 软解（内置 av1 只是硬件外壳，已禁用）
 用法：python scripts/test-ffmpeg-min.py
@@ -157,6 +158,21 @@ def check_sample(tmp, s):
         ok(r.returncode == 0 and out2.is_file(), f"{name}: 音频 copy + faststart",
            f"rc={r.returncode} err={r.stderr.decode('utf-8', 'replace')[:160]}")
 
+    # 8) 全量解码校验（与 engine::verify::decode_all 完全相同的命令：-xerror -progress pipe:1 -f null -）
+    r = run([MIN_FFMPEG, "-hide_banner", "-loglevel", "error", "-nostdin", "-xerror",
+             "-progress", "pipe:1", "-i", p, "-map", "0:v:0?", "-map", "0:a:0?", "-f", "null", "-"])
+    prog = r.stdout.decode("utf-8", "replace")
+    last = None
+    for line in prog.splitlines():
+        if line.startswith("frame="):
+            try:
+                last = int(line[6:].strip())
+            except ValueError:
+                pass
+    ok(r.returncode == 0 and "progress=end" in prog and bool(last),
+       f"{name}: 全量解码校验（-f null -）",
+       f"rc={r.returncode} frames={last} err={r.stderr.decode('utf-8', 'replace')[:160]}")
+
 
 def main():
     for tool in (FULL, MIN_FFMPEG, MIN_FFPROBE):
@@ -172,7 +188,8 @@ def main():
 
         # 编码器：与 engine::encoder_works 完全相同的自检命令
         enc = run([MIN_FFMPEG, "-hide_banner", "-encoders"]).stdout.decode("utf-8", "replace")
-        for name in ("libx264", "h264_nvenc", "h264_amf", "h264_qsv", "aac", "png", "mjpeg", "rawvideo"):
+        for name in ("libx264", "h264_nvenc", "h264_amf", "h264_qsv", "aac", "png", "mjpeg", "rawvideo",
+                     "wrapped_avframe", "pcm_s16le"):
             ok(name in enc, f"编码器清单包含 {name}")
         for name in ("h264_nvenc", "h264_amf", "h264_qsv"):
             ok(name in enc, f"硬件编码器 {name} 已编入")
@@ -187,6 +204,23 @@ def main():
                 ok(r.returncode in (0, 1, 171, 218, 234, 3221225477, 3221226505) or r.returncode != 0,
                    f"编码器自检 {e} 已执行（rc={r.returncode}）")
                 print(f"   {e} rc={r.returncode}")
+
+        # 全量解码校验：好输出通过、截断输出必须失败（verify 靠非 0 退出码拦截半成品）
+        good = tmp / "verify_good.mp4"
+        r = run([MIN_FFMPEG, "-hide_banner", "-loglevel", "error", "-nostdin", "-y", "-i", tmp / "h264.mp4",
+                 "-c", "copy", "-movflags", "+faststart", good])
+        r2 = run([MIN_FFMPEG, "-hide_banner", "-loglevel", "error", "-nostdin", "-xerror", "-progress", "pipe:1",
+                  "-i", good, "-map", "0:v:0?", "-map", "0:a:0?", "-f", "null", "-"])
+        ok(r.returncode == 0 and r2.returncode == 0 and b"progress=end" in r2.stdout,
+           "全量解码校验：完整 faststart MP4 通过",
+           f"rc={r2.returncode} err={r2.stderr.decode('utf-8', 'replace')[:160]}")
+        bad = tmp / "verify_bad.mp4"
+        data = good.read_bytes()
+        bad.write_bytes(data[: max(32, len(data) * 2 // 3)])
+        r3 = run([MIN_FFMPEG, "-hide_banner", "-loglevel", "error", "-nostdin", "-xerror", "-progress", "pipe:1",
+                  "-i", bad, "-map", "0:v:0?", "-map", "0:a:0?", "-f", "null", "-"])
+        ok(r3.returncode != 0, f"全量解码校验：截断 MP4 被拦截（rc={r3.returncode}）",
+           f"stdout={r3.stdout.decode('utf-8', 'replace')[-120:]}")
 
         # 解码器覆盖（常见编码）
         dec = run([MIN_FFMPEG, "-hide_banner", "-decoders"]).stdout.decode("utf-8", "replace")

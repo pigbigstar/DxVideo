@@ -23,6 +23,39 @@ pub fn resolve_output_path(
     unique_output_path(&candidate, Some(input))
 }
 
+/// 固定输出路径（批量模式用）：`<目录>/<原名><后缀>.mp4`，不自动追加 `_2`。
+/// 用于断点续跑时稳定定位「同一个输入对应的输出」；与输入同路径时返回错误（不会覆盖原素材）。
+pub fn deterministic_output_path(
+    input: &Path,
+    output_dir: Option<&Path>,
+    suffix: &str,
+) -> EngineResult<PathBuf> {
+    let stem = input
+        .file_stem()
+        .and_then(|s| s.to_str())
+        .filter(|s| !s.is_empty())
+        .ok_or_else(|| EngineError::Unsupported("无法从文件名得到输出名".into()))?;
+    let dir = output_dir
+        .map(Path::to_path_buf)
+        .or_else(|| input.parent().map(Path::to_path_buf))
+        .unwrap_or_else(|| PathBuf::from("."));
+    let candidate = dir.join(format!("{stem}{suffix}.mp4"));
+    if same_path(&candidate, input) {
+        return Err(EngineError::Output(format!(
+            "输出路径和输入相同，不会覆盖原视频：{}",
+            candidate.display()
+        )));
+    }
+    Ok(candidate)
+}
+
+fn same_path(a: &Path, b: &Path) -> bool {
+    match (std::fs::canonicalize(a), std::fs::canonicalize(b)) {
+        (Ok(x), Ok(y)) => x == y,
+        _ => a == b,
+    }
+}
+
 /// 若 `candidate` 已存在或等于 `input`，在扩展名前追加 `_2`、`_3`…（最多到 9999）。
 pub fn unique_output_path(candidate: &Path, input: Option<&Path>) -> EngineResult<PathBuf> {
     let dir = candidate.parent().unwrap_or_else(|| Path::new("."));

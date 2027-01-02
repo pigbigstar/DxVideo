@@ -9,7 +9,8 @@
 #     （硬件解码器 av1_qsv/h264_amf… 不编入：hwaccel 全关、拆帧在 CPU 做，避免被自动选中而报错；
 #      FFmpeg 内置的 av1 解码器只是硬件加速外壳、纯软解不可用，所以禁用它并接入 libaom 做 AV1 软解）
 #   - 编码器：libx264（CPU 回退）、h264_nvenc / h264_qsv / h264_amf（显卡编码）、
-#             aac（音频转码）、png / mjpeg / rawvideo（单帧对比与缩略图）
+#             aac（音频转码）、png / mjpeg / rawvideo（单帧对比与缩略图）、
+#             wrapped_avframe / pcm_s16le（null 复用器：成品全量解码校验 `-f null -`）
 #   - 复用器：mp4 / mov / rawvideo / image2 / image2pipe / null
 #   - 协议：file / pipe / fd（FFmpeg 8 里命令行的 `-` 会映射到 fd: 协议，编码器 stdin 输入要用）；
 #           输入设备：lavfi（编码器自检用的 color 源）
@@ -240,6 +241,7 @@ else
     --disable-filters --disable-protocols --disable-muxers --disable-indevs \
     --enable-encoder=libx264 --enable-encoder=h264_nvenc --enable-encoder=h264_amf --enable-encoder=h264_qsv \
     --enable-encoder=aac --enable-encoder=png --enable-encoder=mjpeg --enable-encoder=rawvideo \
+    --enable-encoder=wrapped_avframe --enable-encoder=pcm_s16le \
     --enable-muxer=mp4 --enable-muxer=mov --enable-muxer=rawvideo --enable-muxer=image2 \
     --enable-muxer=image2pipe --enable-muxer=null \
     --enable-protocol=file --enable-protocol=pipe --enable-protocol=fd \
@@ -247,7 +249,7 @@ else
     --enable-filter=scale --enable-filter=pad --enable-filter=format --enable-filter=color \
     --enable-filter=aresample --enable-filter=aformat --enable-filter=null --enable-filter=anull \
     > "$VENDOR/build/configure.log" 2>&1 || { tail -20 "$VENDOR/build/configure.log" >&2; exit 1; }
-  for item in CONFIG_LIBX264 CONFIG_LIBAOM CONFIG_LIBAOM_AV1_DECODER CONFIG_H264_NVENC_ENCODER CONFIG_H264_AMF_ENCODER CONFIG_H264_QSV_ENCODER CONFIG_AAC_ENCODER CONFIG_PNG_ENCODER CONFIG_LAVFI_INDEV CONFIG_FD_PROTOCOL; do
+  for item in CONFIG_LIBX264 CONFIG_LIBAOM CONFIG_LIBAOM_AV1_DECODER CONFIG_H264_NVENC_ENCODER CONFIG_H264_AMF_ENCODER CONFIG_H264_QSV_ENCODER CONFIG_AAC_ENCODER CONFIG_PNG_ENCODER CONFIG_WRAPPED_AVFRAME_ENCODER CONFIG_PCM_S16LE_ENCODER CONFIG_LAVFI_INDEV CONFIG_FD_PROTOCOL; do
     if ! grep -q "^${item}=yes" ffbuild/config.mak; then
       echo "配置缺少 $item（见 $VENDOR/build/configure.log）" >&2
       exit 1

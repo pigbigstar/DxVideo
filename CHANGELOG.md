@@ -2,6 +2,26 @@
 
 格式参考 Keep a Changelog；版本号遵循语义化版本。
 
+## [0.9.0] - 2027-01-02（命令行与界面能力对齐 · AI 批量生产 · 输出自动校验）
+
+### Added
+- CLI 输出尺寸直出：`--out-size 1920x1080` / `--out-height 1080`（按源宽高比算另一边、取偶数），与 `--out-scale` 三选一。引擎新增 `PipelineJob.out_size`（`OutputSize`）：按目标尺寸挑能满足它的最小模型倍率，模型内部输出后用 Lanczos3 缩到目标尺寸，一次编码直出，不再“整数倍超分后再二次编码”；`validate()` 校验偶数、≤4096、与 `out_scale` 互斥且需要超分模型。
+- CLI 明确指定模型：`--upscale-model <id|none|auto>`、`--interp-model <id|none|auto>`（只写一个即只做该步骤），保留自动推荐 / 预设 / `--card`。
+- CLI 批量：`batch <清单> [--retry N] [--state 文件] [--force]`。清单支持 `.txt`（每行一个路径、`#` 注释）与 `.json`（数组或 `{jobs|inputs|videos}`，条目支持 `input/out/out_dir/id`）；逐视频状态写入 `<清单名>.state.json`（原子写）：已完成且输出存在的直接跳过，失败仅对可重试错误重试（默认 1 次），无记录但输出已存在的先校验、通过才收编、不通过报错并提示 `--force`；逐项事件 `item_result` 与最终 `batch_result` 汇总。
+- 结构化 JSON 输出：`--json`（stdout 单行，非 ASCII 一律 `\uXXXX` 转义，Windows PowerShell 5.1 可直接 `ConvertFrom-Json` 还原中文）、`--json-progress`（stderr 进度 / 批量逐项事件）、`--json-out <文件>`（UTF-8 无 BOM 缩进报告）；错误、进度、结果统一带 `type` 字段；`probe` / `models list` / `presets list` / `doctor` 也支持 `--json`。
+- 输出自动校验（`crates/engine/src/verify.rs`，`--verify full|basic|off`，默认 `full`）：写出成功后核对分辨率、帧率、时长、音轨存在与音画同步，并用 `ffmpeg -xerror -progress pipe:1 -f null -` 全量解码核对帧数；失败返回 `EngineError::Verify`（`code: verify_failed`），由输出守卫删除半成品、原素材不动。校验报告 `VerificationReport` 写入 `RunSummary.verification`、CLI JSON 与批量状态；桌面端同样默认 `full`。
+- `probe.rs` 新增 `MediaDetail` / `probe_detail`：读取视频流时长、音频流时长（stream duration → MKV tags.DURATION → 容器时长），供校验判断音画同步。
+
+### Changed
+- 补帧帧率统一：推荐规则（`recommend.rs`）对 1 < 帧率 < 59.5 的源统一给出 `target_fps = Some(60)`，理由“现在每秒 X 帧，补到每秒 60 帧后动作更顺滑”；CLI `--target-fps`（1–240）按输出时间网格真实补帧（24 / 25 / 30 → 60），不写时保留默认 2× 模式；`--dry-run` 的尺寸、帧率、帧数与理由和实际输出一致（按实际输出帧率覆盖理由，不补帧时去掉该理由）。
+- 便携版路径识别统一（`crates/core/src/paths.rs`）：新增 `resolve_models_dir` / `resolve_runtime_dll` / `resolve_worker` / `locate_tool`，顺序为环境变量 → exe 同目录（`models/`、`onnxruntime.dll`、`dxvideo-worker.exe`、`ffmpeg/`）→ 设置文件 → 数据目录 / 常见路径 / PATH；CLI 与桌面端共用，修复直接运行绿色版 CLI 时模型默认去 AppData、显示 0 个已安装的问题。
+- 精简 FFmpeg 重新编译（`scripts/build-ffmpeg.sh`）：启用 `wrapped_avframe` 与 `pcm_s16le` 编码器（null 复用器的全量解码校验需要，`-f null -` 不再报“Default encoder for format null is probably disabled”），配置检查同步这两项；`scripts/test-ffmpeg-min.py` 新增各样本的全量解码校验与截断文件拦截用例（共 140 项）。
+- 桌面端 `Ctx::resolve` 改用 core 统一路径解析；`PipelineJob` 新字段补默认值。
+
+### Tests
+- 单测 80 通过 / 1 ignored（core 27、engine 32、cli 4、inference 15+1 ignored、worker 2；新增 `validates_output_size_rules`、`portable_sidecar_wins_over_settings`、`detail_reports_stream_durations`、CLI 的 JSON 转义 / 尺寸解析 / 清单解析 / 批量状态往返等）；`cargo fmt` 与 `cargo clippy --workspace --all-targets -- -D warnings` 通过。
+- 精简 FFmpeg 格式回归 140 项通过（新增各样本 `-f null -` 全量解码校验与截断文件拦截）；桌面 e2e 157 项通过（开发布局 + 绿色版 BUNDLED，均用精简 FFmpeg）；实测 24→60 补帧、`--out-size 1920x1080`、竖屏 `--out-height 1080`（608×1080）、批量跳过 / 重试 / `--force` / 破坏输出拦截、校验失败删半成品且原素材 sha256 不变、PowerShell 5.1 解析中文 JSON、绿色版目录内 `doctor` / `models list` / `run` 自动识别同目录资源。
+
 ## [0.8.5] - 2026-12-30（启动不再闪黑框 · 720p 4× 默认 4K · 补帧改为补到 60 帧）
 
 ### Fixed

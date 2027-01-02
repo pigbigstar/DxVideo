@@ -20,6 +20,8 @@ pub enum EngineError {
     Inference(String),
     #[error("输出失败：{0}")]
     Output(String),
+    #[error("输出校验失败：{0}")]
+    Verify(String),
     #[error("读写文件失败：{0}")]
     Io(#[from] std::io::Error),
 }
@@ -36,6 +38,9 @@ impl EngineError {
                 "显卡内存不够用了，换个方案或先关掉其他占用显卡的程序再试。".into()
             }
             EngineError::Inference(_) => "这个视频处理失败了，换个方案试试。".into(),
+            EngineError::Verify(_) => {
+                "生成的视频校验没通过，已删除半成品并保留原视频；请重试或换个方案。".into()
+            }
             EngineError::Ffmpeg(_) | EngineError::Pipeline(_) | EngineError::Output(_) => {
                 "这个视频处理失败了，换个方案试试。".into()
             }
@@ -47,7 +52,23 @@ impl EngineError {
     pub fn retryable(&self) -> bool {
         !matches!(
             self,
-            EngineError::InputNotFound(_) | EngineError::Unsupported(_)
+            EngineError::InputNotFound(_) | EngineError::Unsupported(_) | EngineError::Cancelled
         )
+    }
+
+    /// 结构化错误代码（CLI JSON / 批量状态用）。
+    pub fn code(&self) -> &'static str {
+        match self {
+            EngineError::InputNotFound(_) => "input_not_found",
+            EngineError::Probe(_) => "probe_failed",
+            EngineError::Unsupported(_) => "unsupported",
+            EngineError::Cancelled => "cancelled",
+            EngineError::Pipeline(_) => "pipeline_failed",
+            EngineError::Ffmpeg(_) => "ffmpeg_failed",
+            EngineError::Inference(_) => "inference_failed",
+            EngineError::Output(_) => "output_failed",
+            EngineError::Verify(_) => "verify_failed",
+            EngineError::Io(_) => "io_error",
+        }
     }
 }

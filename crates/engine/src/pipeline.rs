@@ -17,9 +17,10 @@ use crate::control::Control;
 use crate::downscale::downscale_rgb_to;
 use crate::encoder::{amf_quality, nvenc_preset, qsv_preset, resolve_video_encoder};
 use crate::error::{EngineError, EngineResult};
-use crate::job::{PipelineJob, RunPaths};
-use crate::probe::probe;
+use crate::job::{PipelineJob, RunPaths, VerifyMode};
+use crate::probe::probe_detail;
 use crate::progress::{Progress, Stage};
+use crate::verify::{expected_audio_secs, verify_output, VerificationReport, VerifyExpect};
 
 const PROGRESS_INTERVAL: Duration = Duration::from_millis(200);
 
@@ -43,6 +44,9 @@ pub struct RunSummary {
     #[serde(default)]
     pub video_encoder: String,
     pub input_media: MediaInfo,
+    /// 输出自动校验结果（分辨率 / 帧率 / 时长 / 音频同步 / 全量解码）。
+    #[serde(default)]
+    pub verification: Option<VerificationReport>,
 }
 
 /// 跑完整管线：ffprobe → ffmpeg 解码 → [RIFE + 切镜守卫] → [分块超分] → ffmpeg 编码（音频直通/转 AAC）。
@@ -83,7 +87,8 @@ pub fn run_pipeline(
         )));
     }
     let (needs_upscale, needs_interp) = (job.upscale.is_some(), job.interp.is_some());
-    let media = probe(&paths.ffprobe, &job.input)?;
+    let detail = probe_detail(&paths.ffprobe, &job.input)?;
+    let media = detail.media.clone();
     let w = media.width as usize;
     let h = media.height as usize;
     let model_scale = job.upscale.as_ref().map(|u| u.scale as usize).unwrap_or(1);
@@ -95,10 +100,25 @@ pub fn run_pipeline(
         .map(|u| u.variant_downscale.max(1) as usize)
         .unwrap_or(1);
     let engine_scale = (model_scale / variant_downscale).max(1);
-    let (ow, oh) = (w * out_scale, h * out_scale);
-    if ow > MAX_OUTPUT_EDGE || oh > MAX_OUTPUT_EDGE {
+    // 目标尺寸：指定 out_size 时直出该尺寸（任意比例超采样，Lanczos3 收尾）；否则按 out_scale 整数倍。
+    let (ow, oh) = match job.out_size {
+        Some(s) => {
+            let (tw, th) = (s.width as usize, s.height as usize);
+            let (max_w, max_h) = (w * engine_scale, h * engine_scale);
+            if tw > max_w || th > max_h {
+                return Err(EngineError::Unsupported(format!(
+                    "输出尺寸 {tw}×{th} 超过当前模型的超分能力（最大 {max_w}×{max_h}）；请改用更大倍率的模型"
+                )));
+            }
+            (tw, th)
+        }
+        None => (w * out_scale, h * out_scale),
+    };
+    // yuv420p 编码要求偶数尺寸：奇数时编码器补 1 像素，校验与摘要按补齐后的实际尺寸
+    let (enc_w, enc_h) = (ow + ow % 2, oh + oh % 2);
+    if enc_w > MAX_OUTPUT_EDGE || enc_h > MAX_OUTPUT_EDGE {
         return Err(EngineError::Unsupported(format!(
-            "输出尺寸 {ow}×{oh} 超过硬件编码上限（最长边 {} 像素）；请改用「4K（3× 超采样）」或更小倍率的模型",
+            "输出尺寸 {enc_w}×{enc_h} 超过硬件编码上限（最长边 {} 像素）；请改用更小的输出尺寸或倍率",
             MAX_OUTPUT_EDGE
         )));
     }
@@ -376,7 +396,7 @@ pub fn run_pipeline(
                 writer_err,
                 enc_tail: Arc::clone(&enc_err),
                 do_upscale: needs_upscale,
-                out_scale,
+                target: (ow, oh),
                 last_out: Arc::new(Vec::new()),
                 has_last: false,
                 n_out: 0,
@@ -557,6 +577,32 @@ pub fn run_pipeline(
     if !job.output.is_file() {
         return Err(EngineError::Output("编码器没有生成输出文件".into()));
     }
+    // 输出自动校验：失败时 OutputGuard 仍处于 armed，会删除半成品；原始素材（输入文件）不被改动
+    let verification = if job.verify == VerifyMode::Off {
+        None
+    } else {
+        let expect_audio = if audio_plan.is_some() {
+            expected_audio_secs(&detail, job.trim_start, job.trim_duration)
+        } else {
+            None
+        };
+        let expect = VerifyExpect {
+            width: enc_w,
+            height: enc_h,
+            fps: out_fps,
+            output_frames: n_out,
+            video_duration_secs: n_out as f64 / out_fps.max(1e-6),
+            audio_duration_secs: expect_audio,
+            max_frames: job.max_frames.is_some(),
+        };
+        Some(verify_output(
+            &paths.ffmpeg,
+            &paths.ffprobe,
+            &job.output,
+            &expect,
+            job.verify,
+        )?)
+    };
     out_guard.armed = false;
     worker_restarts = worker.as_ref().map(|c| c.restarts_used()).unwrap_or(0);
 
@@ -588,14 +634,15 @@ pub fn run_pipeline(
         output_path: job.output.display().to_string(),
         input_frames: n_in,
         output_frames: n_out,
-        output_width: ow,
-        output_height: oh,
+        output_width: enc_w,
+        output_height: enc_h,
         output_fps: out_fps,
         scene_cuts,
         worker_restarts,
         elapsed_secs: elapsed,
         video_encoder,
         input_media: media,
+        verification,
     })
 }
 
@@ -972,8 +1019,8 @@ struct Sink<'a> {
     writer_err: Arc<Mutex<Option<String>>>,
     enc_tail: Arc<Mutex<String>>,
     do_upscale: bool,
-    /// 最终输出倍率（目标输出尺寸 = 输入 × out_scale）。
-    out_scale: usize,
+    /// 最终目标输出尺寸（宽, 高）；像素由模型输出经 Lanczos3 收尾到该尺寸。
+    target: (usize, usize),
     last_out: Arc<Vec<u8>>,
     has_last: bool,
     n_out: u64,
@@ -1002,12 +1049,11 @@ impl Sink<'_> {
                 .as_deref_mut()
                 .ok_or_else(|| EngineError::Pipeline("需要超分但 worker 未启动".into()))?;
             let (up, uw, uh) = wc.upscale_ex(rgb, w, h).map_err(map_worker_error)?;
-            let tw = w * self.out_scale;
-            let th = h * self.out_scale;
+            let (tw, th) = self.target;
             if uw == tw && uh == th {
                 Arc::new(up)
-            } else if uw > tw && uh > th {
-                // 模型变体只内置了一部分降采样（或超采样到 2× / 3× 4K），剩余 CPU 用 Lanczos 收尾
+            } else if uw >= tw && uh >= th {
+                // 模型变体只内置了一部分降采样，或超采样到 2× / 3× / 标准分辨率：剩余部分用 Lanczos 收尾
                 Arc::new(downscale_rgb_to(&up, uw, uh, tw, th))
             } else {
                 return Err(EngineError::Pipeline(format!(
@@ -1091,6 +1137,8 @@ mod tests {
             trim_start: None,
             trim_duration: None,
             out_scale: None,
+            out_size: None,
+            verify: VerifyMode::Full,
         }
     }
 

@@ -13,6 +13,9 @@ pub use catalog::{Catalog, ModelKind, ModelSpec, ModelStatus};
 pub use error::CoreError;
 pub use media::MediaInfo;
 pub use preset::{builtin_presets, preset_for_card, AudioMode, Card, Preset, PresetStore};
-pub use recommend::{recommend, suggest_upscale_model, ContentHint, Recommendation};
+pub use recommend::{
+    recommend, smoothness_reason, suggest_upscale_model, ContentHint, Recommendation,
+    SMOOTH_SOURCE_MIN_FPS, SMOOTH_TARGET_FPS,
+};
 pub use settings::{Performance, Quality, Settings};
 pub use task::{Task, TaskStatus, TaskStore};

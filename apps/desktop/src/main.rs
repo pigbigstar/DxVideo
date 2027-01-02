@@ -116,120 +116,22 @@ struct Ctx {
     device_id: i32,
 }
 
-/// 环境变量路径：新名字 `DXVIDEO_*` 优先，兼容旧 `10VE_*`。
-fn env_path(key: &str) -> Option<PathBuf> {
-    let legacy = key
-        .strip_prefix("DXVIDEO_")
-        .map(|rest| format!("10VE_{rest}"))
-        .unwrap_or_default();
-    paths::env_compat(key, &legacy).map(PathBuf::from)
-}
-
-/// 依次在：环境变量 → 设置 → exe 同目录 → exe 同目录下的 ffmpeg/ → 常见安装位置 中查找可执行文件；
-/// 都找不到就用裸名字走 PATH。
-fn locate_tool(
-    name: &str,
-    env_key: &str,
-    from_settings: Option<String>,
-    exe_dir: &Path,
-) -> PathBuf {
-    if let Some(p) = env_path(env_key) {
-        return p;
-    }
-    if let Some(s) = from_settings {
-        let t = s.trim().to_string();
-        if !t.is_empty() {
-            return PathBuf::from(t);
-        }
-    }
-    let file = format!("{name}.exe");
-    let mut candidates = vec![exe_dir.join(&file), exe_dir.join("ffmpeg").join(&file)];
-    if let Ok(pf) = std::env::var("ProgramFiles") {
-        candidates.push(Path::new(&pf).join("FFmpeg").join("bin").join(&file));
-        candidates.push(Path::new(&pf).join("FFmpeg").join(&file));
-    }
-    if let Ok(pf86) = std::env::var("ProgramFiles(x86)") {
-        candidates.push(Path::new(&pf86).join("FFmpeg").join("bin").join(&file));
-        candidates.push(Path::new(&pf86).join("FFmpeg").join(&file));
-    }
-    for dir in ["C:/ffmpeg/bin", "C:/ffmpeg"] {
-        candidates.push(Path::new(dir).join(&file));
-    }
-    for c in candidates {
-        if c.is_file() {
-            return c;
-        }
-    }
-    PathBuf::from(name)
-}
-
 impl Ctx {
+    /// 与命令行一致的路径解析：环境变量 → exe 同目录（便携版随包 models/、ffmpeg/、
+    /// onnxruntime.dll、dxvideo-worker.exe）→ 设置 → 常见位置 / 数据目录。
     fn resolve(settings: &Settings) -> Self {
-        let exe_dir = std::env::current_exe()
-            .ok()
-            .and_then(|p| p.parent().map(Path::to_path_buf))
-            .unwrap_or_else(|| PathBuf::from("."));
-
-        let bundled_models = exe_dir.join("models");
-        let models_dir = env_path("DXVIDEO_MODELS_DIR")
-            .or_else(|| {
-                settings
-                    .models_dir
-                    .as_ref()
-                    .map(|s| s.trim())
-                    .filter(|s| !s.is_empty())
-                    .map(PathBuf::from)
-            })
-            .or_else(|| {
-                if bundled_models.is_dir() {
-                    Some(bundled_models)
-                } else {
-                    None
-                }
-            })
-            .unwrap_or_else(paths::models_dir);
-
-        let ffmpeg = locate_tool(
-            "ffmpeg",
-            "DXVIDEO_FFMPEG",
-            settings.ffmpeg_path.clone(),
-            &exe_dir,
+        let models_dir = paths::resolve_models_dir(
+            paths::env_path("DXVIDEO_MODELS_DIR"),
+            settings.models_dir.as_deref(),
         );
-        let ffprobe = locate_tool(
-            "ffprobe",
-            "DXVIDEO_FFPROBE",
-            settings.ffprobe_path.clone(),
-            &exe_dir,
+        let ffmpeg = paths::locate_tool("ffmpeg", "DXVIDEO_FFMPEG", settings.ffmpeg_path.as_deref());
+        let ffprobe =
+            paths::locate_tool("ffprobe", "DXVIDEO_FFPROBE", settings.ffprobe_path.as_deref());
+        let runtime_dll = paths::resolve_runtime_dll(
+            paths::env_path("DXVIDEO_ORT_DLL"),
+            settings.runtime_dll.as_deref(),
         );
-
-        let bundled_runtime = exe_dir.join("onnxruntime.dll");
-        let runtime_dll = settings
-            .runtime_dll
-            .as_ref()
-            .map(|s| s.trim())
-            .filter(|s| !s.is_empty())
-            .map(PathBuf::from)
-            .or_else(|| env_path("DXVIDEO_ORT_DLL"))
-            .or_else(|| {
-                if bundled_runtime.is_file() {
-                    Some(bundled_runtime)
-                } else {
-                    None
-                }
-            })
-            .unwrap_or_else(|| paths::runtime_dir().join("onnxruntime.dll"));
-
-        let bundled_worker = exe_dir.join("dxvideo-worker.exe");
-        let worker_exe = env_path("DXVIDEO_WORKER")
-            .or_else(|| {
-                if bundled_worker.is_file() {
-                    Some(bundled_worker)
-                } else {
-                    None
-                }
-            })
-            .unwrap_or_else(|| exe_dir.join("dxvideo-worker.exe"));
-
+        let worker_exe = paths::resolve_worker(paths::env_path("DXVIDEO_WORKER"));
         Self {
             models_dir,
             ffmpeg,
@@ -1479,6 +1381,8 @@ fn start_run(
         trim_start: None,
         trim_duration: None,
         out_scale: req.out_scale,
+        out_size: None,
+        verify: dxvideo_engine::VerifyMode::Full,
     };
     job.validate().map_err(|e| format!("方案不合法：{e}"))?;
 

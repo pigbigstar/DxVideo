@@ -35,6 +35,42 @@ pub struct InterpModelConfig {
     pub target_fps: Option<f64>,
 }
 
+/// 最终输出像素尺寸（标准分辨率直出用）。
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
+pub struct OutputSize {
+    pub width: u32,
+    pub height: u32,
+}
+
+impl OutputSize {
+    pub fn new(width: u32, height: u32) -> Self {
+        Self { width, height }
+    }
+}
+
+/// 输出自动校验级别。
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum VerifyMode {
+    /// 探测（分辨率 / 帧率 / 时长 / 音频同步）+ 全量解码输出文件（默认）。
+    #[default]
+    Full,
+    /// 只探测，不做全量解码。
+    Basic,
+    /// 跳过校验（仅调试用）。
+    Off,
+}
+
+impl VerifyMode {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            VerifyMode::Full => "full",
+            VerifyMode::Basic => "basic",
+            VerifyMode::Off => "off",
+        }
+    }
+}
+
 /// 一次已解析好模型路径的任务。
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct PipelineJob {
@@ -62,6 +98,13 @@ pub struct PipelineJob {
     /// 必须能整除模型倍率（例如 4× 模型可设 2 或 1）；None = 与模型倍率相同。
     #[serde(default)]
     pub out_scale: Option<u32>,
+    /// 最终输出像素尺寸（如 1920×1080）：允许任意比例超采样直出标准分辨率；
+    /// 与 `out_scale` 二选一。
+    #[serde(default)]
+    pub out_size: Option<OutputSize>,
+    /// 输出自动校验级别；默认 full（探测 + 全量解码校验）。
+    #[serde(default)]
+    pub verify: VerifyMode,
 }
 
 fn default_video_encoder() -> String {
@@ -76,6 +119,30 @@ impl PipelineJob {
         }
         if self.upscale.is_none() && self.interp.is_none() {
             return Err("没有选择任何增强步骤".into());
+        }
+        if let Some(s) = self.out_size {
+            if self.out_scale.is_some() {
+                return Err("输出尺寸（out_size）与输出倍率（out_scale）不能同时设置".into());
+            }
+            if self.upscale.is_none() {
+                return Err("指定输出尺寸需要选择超分模型".into());
+            }
+            if s.width == 0 || s.height == 0 {
+                return Err("输出尺寸必须大于 0".into());
+            }
+            if s.width % 2 != 0 || s.height % 2 != 0 {
+                return Err(format!(
+                    "输出尺寸需为偶数（yuv420p 编码要求），收到 {}×{}",
+                    s.width, s.height
+                ));
+            }
+            const MAX_EDGE: u32 = 4096;
+            if s.width > MAX_EDGE || s.height > MAX_EDGE {
+                return Err(format!(
+                    "输出尺寸 {}×{} 超过硬件编码上限（最长边 {MAX_EDGE} 像素）",
+                    s.width, s.height
+                ));
+            }
         }
         if let Some(o) = self.out_scale {
             match &self.upscale {
@@ -200,6 +267,8 @@ mod tests {
             trim_start: None,
             trim_duration: None,
             out_scale: None,
+            out_size: None,
+            verify: VerifyMode::Full,
         }
     }
 
@@ -264,6 +333,34 @@ mod tests {
         assert!(j.validate().is_err());
         let mut j = job();
         j.out_scale = Some(2);
+        j.upscale = None;
+        j.interp = Some(InterpModelConfig {
+            id: "r".into(),
+            path: "r.onnx".into(),
+            pad_multiple: 64,
+            fps_multiplier: 2,
+            target_fps: None,
+        });
+        assert!(j.validate().is_err());
+    }
+
+    #[test]
+    fn validates_output_size_rules() {
+        let mut j = job();
+        j.out_size = Some(OutputSize::new(1920, 1080));
+        assert!(j.validate().is_ok(), "{:?}", j.validate());
+        // 与 out_scale 互斥
+        j.out_scale = Some(2);
+        assert!(j.validate().is_err());
+        j.out_scale = None;
+        // 奇数宽高不行（yuv420p）
+        j.out_size = Some(OutputSize::new(1921, 1080));
+        assert!(j.validate().is_err());
+        // 超过 4096 上限
+        j.out_size = Some(OutputSize::new(5120, 2880));
+        assert!(j.validate().is_err());
+        // 没有超分模型时不能指定输出尺寸
+        j.out_size = Some(OutputSize::new(1920, 1080));
         j.upscale = None;
         j.interp = Some(InterpModelConfig {
             id: "r".into(),

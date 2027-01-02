@@ -30,10 +30,24 @@ pub struct Recommendation {
     pub target_fps: Option<f64>,
 }
 
+/// 默认补帧目标：源帧率不足 60 帧时统一补到 60 帧（与界面「补到 60 帧」一致）。
+pub const SMOOTH_TARGET_FPS: f64 = 60.0;
+/// 源帧率达到该值视为已经足够流畅，不再推荐补帧（与界面 `targetOutFps` 一致）。
+pub const SMOOTH_SOURCE_MIN_FPS: f64 = 59.5;
+
+/// 给用户看的补帧理由（不含术语）；CLI 在默认 2× 模式下会按实际输出帧率重新生成同一句。
+pub fn smoothness_reason(src_fps: f64, out_fps: f64) -> String {
+    format!(
+        "现在每秒 {} 帧，补到每秒 {} 帧后动作更顺滑",
+        src_fps.round() as u32,
+        out_fps.round() as u32
+    )
+}
+
 /// 首版推荐规则（纯函数，便于单测）：
 /// - 画面偏小（高度 < 1080）→ 需要更清楚
 /// - 1080p 但码率偏低（< 2.5 Mbps）→ 需要更清楚
-/// - 帧率 < 50 且 > 1 → 需要更流畅
+/// - 帧率 < 59.5 且 > 1 → 需要更流畅（推荐补到 60 帧）
 /// - 两个都要 → “两个都要”；只有一个满足 → 对应卡片；都不满足 → 仍推荐“更清楚”但置信度低
 /// - 模型：动画优先动漫模型；实拍优先实拍模型（若未验证则回退到已验证的超分模型）
 pub fn recommend(media: &MediaInfo, hint: ContentHint, catalog: &Catalog) -> Recommendation {
@@ -44,7 +58,7 @@ pub fn recommend(media: &MediaInfo, hint: ContentHint, catalog: &Catalog) -> Rec
         .map(|b| b > 0 && b < 2_500_000)
         .unwrap_or(false);
     let needs_clarity = h <= 1080 && (low_res || low_bitrate);
-    let needs_smoothness = media.fps > 1.0 && media.fps < 50.0;
+    let needs_smoothness = media.fps > 1.0 && media.fps < SMOOTH_SOURCE_MIN_FPS;
 
     let mut reasons = Vec::new();
     if low_res {
@@ -56,11 +70,7 @@ pub fn recommend(media: &MediaInfo, hint: ContentHint, catalog: &Catalog) -> Rec
         reasons.push("画面压缩得比较厉害，修复一下会更清楚".into());
     }
     if needs_smoothness {
-        reasons.push(format!(
-            "现在每秒 {} 帧，补到每秒 {} 帧后动作更顺滑",
-            media.fps.round() as u32,
-            (media.fps * 2.0).round() as u32
-        ));
+        reasons.push(smoothness_reason(media.fps, SMOOTH_TARGET_FPS));
     }
     if !needs_clarity && !needs_smoothness {
         reasons.push("这个视频已经又清晰又流畅；想再提升也可以手动选择".into());
@@ -91,7 +101,7 @@ pub fn recommend(media: &MediaInfo, hint: ContentHint, catalog: &Catalog) -> Rec
         None
     };
     let target_fps = if needs_smoothness {
-        Some((media.fps * 2.0 * 1000.0).round() / 1000.0)
+        Some(SMOOTH_TARGET_FPS)
     } else {
         None
     };
@@ -216,7 +226,13 @@ mod tests {
         let r = recommend(&media(640, 360, 24.0, None), ContentHint::LiveAction, &c);
         // 实拍默认给快速档 nomosuni-2x；实拍精修 4×（realplksr-webphoto-4x）可在界面里手动选
         assert_eq!(r.suggested_upscale_model.as_deref(), Some("nomosuni-2x"));
-        assert_eq!(r.target_fps, Some(48.0));
+        // 24/25/30 帧统一推荐补到 60 帧（真实 RIFE 非整数倍），理由与实际输出帧率一致
+        assert_eq!(r.target_fps, Some(60.0));
+        assert!(
+            r.reasons.iter().any(|s| s.contains("补到每秒 60 帧")),
+            "{:?}",
+            r.reasons
+        );
         assert_eq!(
             suggest_upscale_model(&c, ContentHint::LiveAction).as_deref(),
             Some("nomosuni-2x")
